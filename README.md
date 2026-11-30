@@ -32,7 +32,7 @@ Packages come from the signed apt repository at
 
 | Directory | What it holds |
 |---|---|
-| [`vpn-gateway/`](vpn-gateway/) | The product: Go code, packaging, the install ISO, the tests. Its [README](vpn-gateway/README.md) says how it is built. |
+| [`roswell-vpn-gateway/`](roswell-vpn-gateway/) | The product: Go code, packaging, the install ISO, the tests. Its [README](roswell-vpn-gateway/README.md) says how it is built. |
 | [`design/`](design/) | The specification ([`SPEC.md`](design/SPEC.md)), what the installer does ([`INSTALL.md`](design/INSTALL.md)), notes on the Go stack and on a vendor's IPsec for comparison. |
 
 References such as "D292" in the code and the specification name entries of
