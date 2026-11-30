@@ -1,0 +1,60 @@
+# Two IPSec Tunnels on one gateway (per-subnet SAs, as Check Point peers use),
+# explicit Proxy IDs mixing raw CIDRs and Address objects plus a
+# port-restricted selector, an FQDN peer object, FQDN identities, AEAD crypto
+# without PFS, DPD "hold", and a PSK that needs base64 encoding.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+addresses:
+  - {name: hq_lan, value: 10.20.0.0/16, comment: "HQ LAN"}
+  - {name: dc_web, value: 192.168.50.10, comment: "DC web server"}
+fqdns:
+  - {name: dc_gw, value: vpn.dc.example.net, comment: "DC Check Point cluster"}
+ike_profiles:
+  - name: cp-ike
+    version: 2
+    encryption: [aes256gcm16]
+    prf: [prfsha384]
+    dh: [ecp384, modp3072]
+    lifetime: 1d
+    nat_traversal: true
+    fragmentation: true
+    dpd: {enabled: true, interval: 30s, action: hold}
+ipsec_profiles:
+  - name: cp-esp
+    protocol: esp
+    encryption: [aes256gcm16]
+    lifetime: 8h
+    anti_replay: {enabled: true, window: 256}
+    copy_df: false
+    copy_tos: true
+tunnel_interfaces:
+  - {name: xfrm-10, if_id: 10, mtu: 1400}
+  - {name: xfrm-11, if_id: 11, mtu: 1400}
+gateways:
+  - name: dc-checkpoint
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: dc_gw
+    ike_profile: cp-ike
+    auth:
+      local: {method: psk}
+      peer: {method: psk}
+      psk: 'p@ss "with" quotes\and-backslash-0123456789'
+    ids:
+      local: {type: fqdn, value: gw1.example.com}
+      peer: {type: fqdn, value: dc-cluster.example.net}
+tunnels:
+  - name: dc-web
+    gateway: dc-checkpoint
+    ipsec_profile: cp-esp
+    tunnel_interface: xfrm-10
+    proxy_id_local: [hq_lan]
+    proxy_id_remote: [dc_web, "192.168.60.0/24[tcp/443]"]
+    negotiation: on_demand
+  - name: dc-mgmt
+    gateway: dc-checkpoint
+    ipsec_profile: p2-swanctl-tui-Default  # built-in IPSec Crypto Profile
+    tunnel_interface: xfrm-11
+    proxy_id_local: ["10.20.99.0/24"]
+    proxy_id_remote: ["192.168.99.0/24"]
+    negotiation: wait

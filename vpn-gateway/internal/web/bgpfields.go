@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
+
+package web
+
+import (
+	"fmt"
+	"html"
+	"html/template"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"roswell-vpn-gateway/internal/bgpopt"
+)
+
+// The fields of the settings in the table of package bgpopt (D211) are
+// made here, one way for every kind, and read back the same way. A field
+// is named <prefix><key>.
+
+// optFields returns the fields of one tab of a scope, a box per section.
+// more is added to the heading of each box (the family, on a page that
+// shows both).
+func optFields(scope, tab string, set bgpopt.Set, prefix, more string, d *netData, vr string) template.HTML {
+	var b strings.Builder
+	esc := html.EscapeString
+	section, open := "", false
+	for _, o := range bgpopt.Options(bgpopt.Scope(scope)) {
+		if o.Tab != tab || o.Hidden {
+			continue
+		}
+		if !open || o.Section != section {
+			if open {
+				b.WriteString("</fieldset>\n")
+			}
+			section, open = o.Section, true
+			// A box whose title would only repeat its tab has none
+			// (D215); on a page that shows both families it names the family.
+			switch title := strings.TrimPrefix(o.Section+more, " · "); title {
+			case "":
+				b.WriteString("<fieldset>\n")
+			default:
+				b.WriteString("<fieldset><legend>" + esc(title) + "</legend>\n")
+			}
+		}
+		name, id := prefix+o.Key, "f-"+strings.ReplaceAll(prefix, ".", "-")+o.Key
+		if o.When != "" {
+			b.WriteString(`<div class="dep" data-when="` + esc(prefix+o.When) + `">`)
+		}
+		hint := func() {
+			text := o.Hint
+			// A setting of OSPF that only one of its versions has says so.
+			if strings.HasPrefix(scope, "ospf") {
+				switch {
+				case o.V4Only():
+					text = strings.TrimSpace(text + " OSPFv2 only.")
+				case o.V6Only():
+					text = strings.TrimSpace(text + " OSPFv3 only.")
+				}
+			}
+			// A field that takes numbers says which ones (D259).
+			if (o.Kind == bgpopt.Int || (o.Kind == bgpopt.List && o.Ref == "")) && o.Max > 0 {
+				text = strings.TrimSpace(text + fmt.Sprintf(" Range: %d to %d.", o.Min, o.Max))
+			}
+			if text != "" {
+				b.WriteString(`<p class="hint">` + esc(text) + "</p>\n")
+			}
+		}
+		choose := func(empty string, values, labels []string) {
+			// Few and short choices are shown all at once, as buttons, by
+			// the page's script (D219); without it, a list as before.
+			seg := ""
+			if (o.Kind == bgpopt.Tri || o.Kind == bgpopt.Enum) && len(values) <= 3 && len(strings.Join(labels, "")) <= 44 {
+				seg = " data-seg"
+				if o.Kind == bgpopt.Tri {
+					seg += ` data-seg-default`
+				}
+			}
+			b.WriteString(`<label for="` + id + `">` + esc(o.Label) + `</label><div class="row narrow"><select id="` + id + `" name="` + esc(name) + `"` + seg + `>`)
+			b.WriteString(`<option value="">` + esc(empty) + `</option>`)
+			cur := set.Show(o.Key)
+			if o.Kind == bgpopt.Tri {
+				cur = set.Tri(o.Key)
+			}
+			found := cur == ""
+			for i, v := range values {
+				sel := ""
+				if v == cur {
+					sel, found = " selected", true
+				}
+				b.WriteString(`<option value="` + esc(v) + `"` + sel + `>` + esc(labels[i]) + `</option>`)
+			}
+			if !found {
+				b.WriteString(`<option value="` + esc(cur) + `" selected>` + esc(cur) + ` (no longer there)</option>`)
+			}
+			b.WriteString("</select></div>\n")
+		}
+		switch o.Kind {
+		case bgpopt.Bool:
+			checked := ""
+			if set.Bool(o.Key) || set.Show(o.Key) == "1" {
+				checked = " checked"
+			}
+			b.WriteString(`<label class="check"><input type="checkbox" name="` + esc(name) + `" value="1"` + checked + `><span>` + esc(o.Label) + "</span></label>\n")
+		case bgpopt.Tri:
+			choose("Default", []string{"on", "off"}, []string{"Enabled", "Disabled"})
+		case bgpopt.Enum:
+			var vs, ls []string
+			for _, c := range o.Choices {
+				vs, ls = append(vs, c.Value), append(ls, c.Label)
+			}
+			choose("Not set", vs, ls)
+		case bgpopt.Ref:
+			var names []string
+			switch o.Ref {
+			case bgpopt.RefRouteMap:
+				for _, m := range d.RouteMaps {
+					names = append(names, m.Name)
+				}
+			case bgpopt.RefPrefixList:
+				for _, l := range d.PrefixLists {
+					names = append(names, l.Name)
+				}
+			case bgpopt.RefBFD:
+				for _, f := range d.BFDProfiles {
+					names = append(names, f.Name)
+				}
+			case bgpopt.RefASPath:
+				for _, l := range d.ASPathLists {
+					names = append(names, l.Name)
+				}
+			case bgpopt.RefCommunity, bgpopt.RefLargeCommunity, bgpopt.RefExtCommunity:
+				kind := map[string]string{bgpopt.RefCommunity: "standard", bgpopt.RefLargeCommunity: "large", bgpopt.RefExtCommunity: "extended"}[o.Ref]
+				for _, l := range d.CommunityLists {
+					if l.Kind == kind {
+						names = append(names, l.Name)
+					}
+				}
+			}
+			empty := o.Empty
+			if empty == "" {
+				empty = "none"
+			}
+			choose(empty, names, names)
+		case bgpopt.List:
+			if o.Ref == bgpopt.RefVR {
+				b.WriteString(`<div class="label">` + esc(o.Label) + "</div>\n")
+				n := 0
+				for _, v := range d.VRs {
+					if v.Name == vr {
+						continue
+					}
+					n++
+					checked := ""
+					if has(set.Strs(o.Key), v.Name) || has(strings.Fields(set.Show(o.Key)), v.Name) {
+						checked = " checked"
+					}
+					b.WriteString(`<label class="check"><input type="checkbox" name="` + esc(name) + `" value="` + esc(v.Name) + `"` + checked + `><span>` + esc(v.Name) + "</span></label>\n")
+				}
+				if n == 0 {
+					b.WriteString(`<p class="muted small">There is no other Virtual Router.</p>` + "\n")
+				}
+				break
+			}
+			fallthrough
+		default: // Int, Text, and a List of numbers
+			mode := ""
+			if o.Kind == bgpopt.Int {
+				mode = ` inputmode="numeric"`
+			}
+			b.WriteString(`<label for="` + id + `">` + esc(o.Label) + `</label><input class="narrow" id="` + id + `" name="` + esc(name) + `" type="text" spellcheck="false"` + mode +
+				` placeholder="` + esc(o.Empty) + `" value="` + esc(set.Show(o.Key)) + `">` + "\n")
+		}
+		hint()
+		if o.When != "" {
+			b.WriteString("</div>\n")
+		}
+	}
+	if open {
+		b.WriteString("</fieldset>\n")
+	}
+	return template.HTML(b.String())
+}
+
+// optRead reads the fields of some tabs of a scope from a form (all tabs
+// when none is named) into keep, which holds the settings of the other
+// tabs. The values are as typed: the API checks them.
+func optRead(r *http.Request, scope bgpopt.Scope, prefix string, keep bgpopt.Set, tabs ...string) bgpopt.Set {
+	_ = r.ParseForm()
+	out := bgpopt.Set{}
+	for k, v := range keep {
+		out[k] = v
+	}
+	for _, o := range bgpopt.Options(scope) {
+		// A setting the page does not offer stays as it is (D258).
+		if (len(tabs) > 0 && !has(tabs, o.Tab)) || o.Hidden {
+			continue
+		}
+		delete(out, o.Key)
+		vals := r.PostForm[prefix+o.Key]
+		v := ""
+		if len(vals) > 0 {
+			v = strings.TrimSpace(vals[0])
+		}
+		switch {
+		case o.Kind == bgpopt.Bool:
+			if v != "" {
+				out[o.Key] = true
+			}
+		case o.Kind == bgpopt.List && len(vals) > 1:
+			out[o.Key] = vals
+		case v != "":
+			out[o.Key] = v
+		}
+	}
+	return out
+}
+
+// tidy brings the settings of a BGP instance, as the API gave them, to
+// the form the fields show (numbers come as floating point from JSON).
+func (b *netBGP) tidy() {
+	fix := func(scope bgpopt.Scope, s *bgpopt.Set) {
+		*s, _ = bgpopt.Clean(scope, *s)
+		if *s == nil {
+			*s = bgpopt.Set{}
+		}
+	}
+	peer := func(p *netPeer) {
+		fix(bgpopt.ScopePeer, &p.Options)
+		fix(bgpopt.ScopePeerAF, &p.IPv4)
+		fix(bgpopt.ScopePeerAF, &p.IPv6)
+	}
+	fix(bgpopt.ScopeInstance, &b.Options)
+	fix(bgpopt.ScopeInstanceAF, &b.IPv4)
+	fix(bgpopt.ScopeInstanceAF, &b.IPv6)
+	for i := range b.Networks {
+		fix(bgpopt.ScopeNetwork, &b.Networks[i].Options)
+	}
+	for i := range b.Aggregates {
+		fix(bgpopt.ScopeAggregate, &b.Aggregates[i].Options)
+	}
+	for i := range b.Neighbors {
+		peer(&b.Neighbors[i].netPeer)
+	}
+	if b.RedMaps == nil {
+		b.RedMaps = map[string]string{}
+	}
+	if b.RedMetrics == nil {
+		b.RedMetrics = map[string]uint32{}
+	}
+}
+
+// tidyProfiles does for the profiles what tidy does for an instance.
+func (d *netData) tidyProfiles() {
+	for i := range d.PeerProfiles {
+		p := &d.PeerProfiles[i].netPeer
+		for scope, set := range map[bgpopt.Scope]*bgpopt.Set{bgpopt.ScopePeer: &p.Options} {
+			*set, _ = bgpopt.Clean(scope, *set)
+		}
+		p.IPv4, _ = bgpopt.Clean(bgpopt.ScopePeerAF, p.IPv4)
+		p.IPv6, _ = bgpopt.Clean(bgpopt.ScopePeerAF, p.IPv6)
+		for _, set := range []*bgpopt.Set{&p.Options, &p.IPv4, &p.IPv6} {
+			if *set == nil {
+				*set = bgpopt.Set{}
+			}
+		}
+	}
+	for i := range d.BFDProfiles {
+		if d.BFDProfiles[i].Options, _ = bgpopt.Clean(bgpopt.ScopeBFD, d.BFDProfiles[i].Options); d.BFDProfiles[i].Options == nil {
+			d.BFDProfiles[i].Options = bgpopt.Set{}
+		}
+	}
+}
+
+func (d *netData) peerProfile(name string) *netPeerProfile {
+	for i := range d.PeerProfiles {
+		if name != "" && d.PeerProfiles[i].Name == name {
+			return &d.PeerProfiles[i]
+		}
+	}
+	return nil
+}
+
+// Maps returns the route maps of a neighbor in one direction ("in",
+// "out"), over both families and with those of its peer profile.
+func (d *netData) Maps(n netNeighbor, dir string) []string {
+	var out []string
+	add := func(p *netPeer) {
+		for _, set := range []bgpopt.Set{p.IPv4, p.IPv6} {
+			if m := set.Str("route_map_" + dir); m != "" && !has(out, m) {
+				out = append(out, m)
+			}
+		}
+	}
+	add(&n.netPeer)
+	if g := d.peerProfile(n.Profile); g != nil {
+		add(&g.netPeer)
+	}
+	return out
+}
+
+// AS returns the AS of a neighbor as the list shows it: its own, or that
+// of its peer profile.
+func (d *netData) AS(n netNeighbor) string {
+	p := &n.netPeer
+	if g := d.peerProfile(n.Profile); g != nil && p.RemoteAS == 0 && !p.Options.Has("remote_as_type") {
+		p = &g.netPeer
+	}
+	return p.AS()
+}
+
+// AS is the AS of a neighbor or peer profile, as a number or by kind.
+func (p *netPeer) AS() string {
+	if p.RemoteAS != 0 {
+		return strconv.FormatUint(uint64(p.RemoteAS), 10)
+	}
+	return p.Options.Str("remote_as_type")
+}
+
+// Summary says what a BFD profile sets, for the list.
+func (f netBFD) Summary() string {
+	var out []string
+	for _, o := range bgpopt.Options(bgpopt.ScopeBFD) {
+		if f.Options.Has(o.Key) {
+			if o.Kind == bgpopt.Bool {
+				out = append(out, o.Label)
+			} else {
+				out = append(out, o.Label+" "+f.Options.Show(o.Key))
+			}
+		}
+	}
+	return strings.Join(out, " · ")
+}
+
+// Flags are the settings of an entry that are set, as words for a list.
+func (e netEntry) Flags(scope string) string {
+	var out []string
+	for _, o := range bgpopt.Options(bgpopt.Scope(scope)) {
+		if !e.Options.Has(o.Key) {
+			continue
+		}
+		if o.Kind == bgpopt.Bool {
+			out = append(out, strings.ToLower(o.Label[:1])+o.Label[1:])
+		} else {
+			out = append(out, strings.ToLower(o.Label[:1])+o.Label[1:]+" "+e.Options.Show(o.Key))
+		}
+	}
+	return strings.Join(out, " · ")
+}

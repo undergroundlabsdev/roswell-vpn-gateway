@@ -1,0 +1,62 @@
+# Roswell VPN Gateway: an IKE daemon, one per Outside interface (SPEC §9,
+# §10, D297). Its service starts it in this profile: ip puts it in its
+# routing instance, then it runs charon-systemd, which faces the Internet.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile roswell-ike flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+
+  # ip vrf exec: a control group of the service's own, with a BPF program
+  # that binds its sockets to the routing instance.
+  /usr/bin/ip mrix,
+  capability sys_admin,
+  capability bpf,
+  / r,
+  /sys/fs/cgroup/ r,
+  /sys/fs/cgroup/system.slice/roswell-ike-*.service/ rw,
+  /sys/fs/cgroup/system.slice/roswell-ike-*.service/** rw,
+  @{PROC}/mounts r,
+  @{PROC}/@{pid}/mounts r,
+  @{PROC}/@{pid}/cgroup r,
+
+  # The daemon, its plugins and its settings.
+  /usr/sbin/charon-systemd mrix,
+  /usr/lib/ipsec/ r,
+  /usr/lib/ipsec/** mr,
+  /etc/roswell/ike/*/strongswan.conf r,
+  /etc/strongswan.d/ r,
+  /etc/strongswan.d/** r,
+  @{PROC}/sys/net/core/xfrm_acq_expires rw,
+  @{PROC}/@{pid}/fd/ r,
+  @{PROC}/sys/kernel/random/boot_id r,
+  /run/systemd/notify w,
+  /run/systemd/userdb/ r,
+
+  # It becomes its own user, with NET_ADMIN only.
+  capability net_admin,
+  capability net_bind_service,
+  capability net_raw,
+  capability setuid,
+  capability setgid,
+  capability setpcap,
+  capability chown,
+  capability dac_override,
+
+  # IKE and NAT traversal; the kernel's IPsec; its control socket, which
+  # vgwd and swanctl use.
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  network netlink dgram,
+  network unix stream,
+  network unix dgram,
+  /run/roswell/ike/*/ r,
+  /run/roswell/ike/*/charon.vici rw,
+
+  signal (receive) set=(term kill hup) peer=unconfined,
+
+  include if exists <local/roswell-ike>
+}

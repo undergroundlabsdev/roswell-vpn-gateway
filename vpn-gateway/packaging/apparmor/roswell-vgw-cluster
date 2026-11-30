@@ -1,0 +1,35 @@
+# Roswell VPN Gateway: the cluster channel (SPEC §8.3, §9, D297). It talks
+# with the other member over TLS and with vgwd over its own socket.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile roswell-vgw-cluster /usr/sbin/vgw-cluster {
+  include <abstractions/base>
+
+  /usr/sbin/vgw-cluster mrix,
+
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  /run/roswell/cluster.sock rw,
+  # The certificates and key vgwd opens for it, root's alone (D297).
+  /var/lib/roswell/identity/{gateway,cluster-ca}.crt r,
+  /var/lib/roswell/identity/gateway.key r,
+
+  # What the Go runtime reads: the time zone, the process's own state,
+  # the size of huge pages and the control group's processor limit.
+  /etc/localtime r,
+  /usr/share/zoneinfo/** r,
+  @{PROC}/@{pid}/status r,
+  @{PROC}/@{pid}/cgroup r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{sys}/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  @{sys}/fs/cgroup/system.slice/roswell-vgwd.service/{,**/}cpu.max r,
+
+  signal (receive) set=(term kill) peer=roswell-vgwd,
+  # The watch asks it to end when it runs replaced files (D315); vgwd
+  # starts it again.
+  signal (receive) set=(term) peer=roswell-vgw-watch,
+
+  include if exists <local/roswell-vgw-cluster>
+}

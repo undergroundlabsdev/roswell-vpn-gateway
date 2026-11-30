@@ -1,0 +1,45 @@
+# IKEv1 (legacy peer): reauth instead of rekey, DPD timeout (IKEv1 only),
+# IPv4-only gateway so an empty Proxy ID side defaults to 0.0.0.0/0 only,
+# email identity, CBC IPSec profile with PFS.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+ike_profiles:
+  - name: cisco-v1
+    version: 1
+    encryption: [aes256]
+    integrity: [sha256]
+    dh: [modp2048]
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: false
+    dpd: {enabled: true, interval: 10s, timeout: 30s, action: restart}
+ipsec_profiles:
+  - name: cisco-v1-esp
+    protocol: esp
+    encryption: [aes128]
+    integrity: [sha256]
+    pfs_dh: modp2048
+    lifetime: 1h
+    anti_replay: {enabled: true, window: 64}
+    copy_df: true
+    copy_tos: true
+tunnel_interfaces:
+  - {name: xfrm-20, if_id: 20}
+gateways:
+  - name: old-cisco
+    address_family: ipv4
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: 203.0.113.99
+    ike_profile: cisco-v1
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "legacy-peer-key-0123456789"}
+    ids:
+      local: {type: email, value: vpn@example.com}
+tunnels:
+  - name: old-lan
+    gateway: old-cisco
+    ipsec_profile: cisco-v1-esp
+    tunnel_interface: xfrm-20
+    proxy_id_local: []
+    proxy_id_remote: ["10.99.0.0/16"]
+    negotiation: initiate

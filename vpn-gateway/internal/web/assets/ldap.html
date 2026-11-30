@@ -1,0 +1,90 @@
+{{define "authtabs"}}
+<div class="pagehead"><div class="titles"><h1>Authentication</h1>
+  <p class="lead">Admins that a server outside the gateway knows. An account of the gateway's own always comes first and works while no server answers.</p></div></div>
+{{template "notes" .}}
+<nav class="tabs" aria-label="Kinds of server">
+  <a href="/authentication/ldap"{{if eq $.Tab "ldap"}} aria-current="page"{{end}}>LDAP</a>
+  <a href="/authentication/radius"{{if eq $.Tab "radius"}} aria-current="page"{{end}}>RADIUS</a>
+  <a href="/authentication/tacacs"{{if eq $.Tab "tacacs"}} aria-current="page"{{end}}>TACACS+</a>
+</nav>
+{{end}}
+{{template "top" .}}
+{{template "authtabs" .}}
+<p class="lead">An LDAP directory, or Active Directory through LDAP. Asked before RADIUS when both are enabled.</p>
+{{with .LDAP}}{{if .Forbidden}}
+<div class="card"><div class="empty"><strong>Only a superuser sets who may log in.</strong></div></div>
+{{else}}{{$d := .}}{{$l := .LDAP}}
+<form method="post" action="/authentication/ldap" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Server</legend>
+    <label for="enabled">Administrative State</label>
+    <div class="row"><select id="enabled" name="enabled" data-seg>
+      <option value="1"{{if $l.Enabled}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $l.Enabled}} selected{{end}}>Disabled</option></select></div>
+    <label>Servers</label>
+    {{listbox "servers" "" $l.Servers true}}
+    <p class="hint">Host name or IP address, tried in order. With a port after a colon when it is not 636 (LDAPS) or 389 (StartTLS). The name must be in the server's certificate.</p>
+    <label for="security">Connection Security</label>
+    <div class="row"><select id="security" name="security" data-seg>
+      <option value="ldaps"{{if eq $l.Security "ldaps"}} selected{{end}}>LDAPS</option>
+      <option value="starttls"{{if eq $l.Security "starttls"}} selected{{end}}>StartTLS</option></select></div>
+    <label for="trusted_ca">Trusted CA</label>
+    <select id="trusted_ca" name="trusted_ca">
+      <option value=""{{if not $l.TrustedCA}} selected{{end}}>Operating system's certificate authorities</option>
+      {{range .TrustedCAs}}<option value="{{.}}"{{if eq . $l.TrustedCA}} selected{{end}}>{{.}}</option>{{end}}</select>
+    <p class="hint">The CA that signed the servers' certificates. The certificate is always verified.</p>
+  </fieldset>
+  <fieldset><legend>Search</legend>
+    <label for="bind_dn">Bind DN</label>
+    <input id="bind_dn" name="bind_dn" type="text" value="{{$l.BindDN}}" spellcheck="false" autocapitalize="none">
+    <label for="bind_password">Bind Password</label>
+    <input id="bind_password" name="bind_password" type="password" autocomplete="new-password">
+    <p class="hint">The account the gateway searches with; it needs to read admins and groups only. {{if $l.BindPassword}}A password is set; leave the field empty to keep it.{{else}}Both empty: search without an account.{{end}}</p>
+    <label for="base_dn">Base DN</label>
+    <input id="base_dn" name="base_dn" type="text" value="{{$l.BaseDN}}" spellcheck="false" autocapitalize="none">
+    <label for="login_attribute">Login Attribute</label>
+    <input id="login_attribute" name="login_attribute" type="text" value="{{$l.LoginAttribute}}" spellcheck="false" autocapitalize="none">
+    <p class="hint">The attribute that holds the name an admin logs in with: uid, or sAMAccountName or userPrincipalName in Active Directory.</p>
+    <label for="second_factor">Two-Step Login</label>
+    <div class="row"><select id="second_factor" name="second_factor" data-seg>
+      <option value="1"{{if $l.SecondFactor}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $l.SecondFactor}} selected{{end}}>Disabled</option></select></div>
+    <p class="hint">The gateway's own code after the directory's password. A directory password carries no second factor.</p>
+  </fieldset>
+  <fieldset><legend>Role Mapping</legend>
+    <label for="nested_groups">Nested Groups</label>
+    <div class="row"><select id="nested_groups" name="nested_groups" data-seg>
+      <option value="1"{{if $l.NestedGroups}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $l.NestedGroups}} selected{{end}}>Disabled</option></select></div>
+    <p class="hint">Also counts groups an admin is in through other groups. Active Directory only.</p>
+    {{range .Roles}}<label for="group-{{.}}">{{.}}</label>
+    <input id="group-{{.}}" name="group-{{.}}" type="text" value="{{$d.GroupsOf .}}" spellcheck="false" autocapitalize="none">
+    {{end}}
+    <p class="hint">The DN of the group whose members get the role; several groups with a semicolon between. An admin in several groups gets the highest role; one in none cannot log in.</p>
+  </fieldset>
+  <div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster.</p>
+</form>
+<form method="post" action="/authentication/ldap" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Test</legend>
+    <div class="grid">
+      <div><label for="test_name">Name</label><input id="test_name" name="test_name" type="text" value="{{with .Test}}{{.Name}}{{end}}" spellcheck="false" autocapitalize="none" required></div>
+      <div><label for="test_password">Password</label><input id="test_password" name="test_password" type="password" autocomplete="off"></div>
+    </div>
+    <p class="hint">Asks the directory with the saved settings, before a commit. Without a password it looks the admin up; with one it also proves it. Nobody is logged in.</p>
+    {{with .Test}}
+    {{if .Message}}<p class="note {{if and .OK .Role}}ok{{else}}bad{{end}}" role="status">{{.Message}}</p>{{end}}
+    {{if .DN}}<table class="facts"><tbody>
+      <tr><th scope="row">Server</th><td>{{.Server}}</td></tr>
+      <tr><th scope="row">Entry</th><td>{{.DN}}</td></tr>
+      <tr><th scope="row">Password</th><td>{{if .Proved}}accepted{{else if .OK}}not asked{{else}}not accepted{{end}}</td></tr>
+      <tr><th scope="row">Groups</th><td>{{range .Groups}}{{.}}<br>{{else}}none{{end}}</td></tr>
+      <tr><th scope="row">Role</th><td>{{if .Role}}{{.Role}}{{else}}none{{end}}</td></tr>
+    </tbody></table>{{end}}
+    {{end}}
+    <div class="actions"><button class="quiet" type="submit" name="action" value="test">Test</button></div>
+  </fieldset>
+</form>
+{{end}}{{end}}
+{{template "bottom" .}}

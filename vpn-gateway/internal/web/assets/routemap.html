@@ -1,0 +1,42 @@
+{{template "top" .}}
+{{with .MapForm}}{{$name := .Name}}
+<div class="pagehead"><div class="titles"><p class="crumb">Routing Profiles › <a href="/routing-profiles/route-maps">Route Maps</a> ›</p>
+  <h1>{{if .New}}Add route map{{else}}Route map {{.Name}}{{end}}</h1>
+  <p class="lead">{{if .New}}A route map begins with its first rule: the next page is that rule.{{else}}Rules are tried in order. The first that matches a route decides; a route that matches none is denied.{{end}}</p></div></div>
+{{template "notes" $}}
+{{if not .New}}
+<div class="card flush">
+  <div class="scroll"><table>
+    <thead><tr><th class="num">Rule</th><th>Action</th><th>Match</th><th>Set</th></tr></thead>
+    <tbody>
+    {{range $i, $r := .Rules}}
+      <tr><td class="num">{{if $.CanWrite}}<a href="/routing-profiles/route-map/rule?name={{$name}}&amp;index={{$i}}"><strong>{{inc $i}}</strong></a>{{else}}{{inc $i}}{{end}}</td>
+        <td>{{if $r.Deny}}<span class="state down">deny</span>{{else}}<span class="state up">permit</span>{{end}}{{range $r.Flow}}<div class="muted small">{{.}}</div>{{end}}</td>
+        <td>{{range $r.Matches}}<div>{{.}}</div>{{else}}<span class="muted">every route</span>{{end}}</td>
+        <td>{{range $r.Sets}}<div>{{.}}</div>{{else}}<span class="muted">nothing</span>{{end}}</td></tr>
+    {{end}}
+      <tr class="off"><td class="num"></td><td>deny</td><td>every other route</td><td></td></tr>
+    </tbody></table></div>
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing-profiles/route-map/rule?name={{$name}}&amp;new=1">Add rule</a></div>{{end}}
+</div>
+{{end}}
+<form method="post" action="/routing-profiles/route-map" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <fieldset>
+    {{if .New}}<label for="name">Name</label>
+    <input class="narrow" id="name" name="name" type="text" spellcheck="false" maxlength="32" value="{{.Name}}">
+    <p class="hint">Letters, digits, hyphens and underscores. It cannot be changed later.</p>{{else}}<input type="hidden" name="name" value="{{.Name}}">{{end}}
+    <label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+  </fieldset>
+  {{if not .New}}<p class="muted small">{{if .UsedBy}}Used by: {{range $i, $u := .UsedBy}}{{if $i}}; {{end}}{{$u}}{{end}}.{{else}}Not used yet.{{end}}</p>{{end}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Continue{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/routing-profiles/route-maps">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  {{if not .New}}<p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

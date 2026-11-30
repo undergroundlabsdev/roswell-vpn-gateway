@@ -1,0 +1,61 @@
+# On the disc beside what the gateway's packages need, not installed by
+# simple-cdd. The installer installs some of these itself (zstd for the
+# initramfs, the boot loader, keyboard and console set-up, ...): the amd64
+# part of debian-cd's "debian-installer+kernel" task, which a Debian
+# netinst disc carries for that purpose.
+acpi
+acpid
+acpi-support-base
+apt-transport-https
+btrfs-progs
+busybox
+ca-certificates
+console-setup
+cryptsetup
+cryptsetup-initramfs
+discover
+dmraid
+dmsetup
+dosfstools
+e2fsprogs
+eject
+efibootmgr
+grub-efi
+grub-efi-amd64
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+grub-pc
+grub-pc-bin
+initramfs-tools
+installation-report
+iucode-tool
+jfsutils
+keyboard-configuration
+laptop-detect
+linux-image-amd64
+locales
+lvm2
+mdadm
+mokutil
+multipath-tools-boot
+open-iscsi
+os-prober
+pciutils
+shim-signed
+sudo
+systemd-cryptsetup
+tasksel
+tasksel-data
+udev
+usbutils
+xfsprogs
+zstd
+# Firmware for network cards, for the installer and the installed system.
+firmware-linux-free
+firmware-misc-nonfree
+firmware-realtek
+firmware-bnx2
+firmware-bnx2x
+firmware-intel-misc
+firmware-qlogic
+firmware-netronome

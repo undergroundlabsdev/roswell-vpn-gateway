@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
+
+package preflight
+
+import (
+	"context"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"roswell-vpn-gateway/internal/platform"
+)
+
+func good() *platform.Fake {
+	f := platform.NewFake()
+	f.HostInfo = platform.FakeHost{ID: "debian", Version: "13", Architecture: "amd64", Memory: 2 << 30, Disk: 20 << 30, Root: true}
+	f.PortList = []platform.Port{
+		{Name: "enX0", AdminUp: true, LinkUp: true, InDefault: true, DefaultRoute: true},
+		{Name: "enX1", InDefault: true},
+		{Name: "enX2", InDefault: true},
+	}
+	f.Routes = []platform.DefaultRoute{{Port: "enX0", Gateway: netip.MustParseAddr("10.0.0.1")}}
+	return f
+}
+
+func failed(r *Report) string {
+	var s []string
+	for _, f := range r.Findings {
+		if !f.OK {
+			s = append(s, f.Check+": "+f.Detail)
+		}
+	}
+	return strings.Join(s, "\n")
+}
+
+func TestGoodMachinePasses(t *testing.T) {
+	f := good()
+	r, err := Run(context.Background(), f.HostInfo, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.OK() {
+		t.Fatalf("failed:\n%s", failed(r))
+	}
+	if r.Management == nil || r.Management.Name != "enX0" {
+		t.Fatalf("management = %+v", r.Management)
+	}
+	if len(f.Log) != 0 {
+		t.Fatalf("the checks changed the system: %v", f.Log)
+	}
+}
+
+func TestMemoryOfATwoGigabyteMachine(t *testing.T) {
+	f := good()
+	f.HostInfo.Memory = 1970 << 20 // what a 2 GB virtual machine reports
+	if r, _ := Run(context.Background(), f.HostInfo, f); !r.OK() {
+		t.Fatalf("failed:\n%s", failed(r))
+	}
+}
+
+func TestFailures(t *testing.T) {
+	cases := map[string]struct {
+		change func(*platform.Fake)
+		want   string
+	}{
+		"not root":       {func(f *platform.Fake) { f.HostInfo.Root = false }, "Run as root"},
+		"debian 12":      {func(f *platform.Fake) { f.HostInfo.Version = "12" }, "required Debian 13"},
+		"ubuntu":         {func(f *platform.Fake) { f.HostInfo.ID = "ubuntu" }, "required Debian 13"},
+		"32 bit":         {func(f *platform.Fake) { f.HostInfo.Architecture = "386" }, "supported: amd64"},
+		"arm64":          {func(f *platform.Fake) { f.HostInfo.Architecture = "arm64" }, "supported: amd64"},
+		"1 GB":           {func(f *platform.Fake) { f.HostInfo.Memory = 1 << 30 }, "required 2 GB"},
+		"full disk":      {func(f *platform.Fake) { f.HostInfo.Disk = 1 << 20 }, "Disk space"},
+		"two ports":      {func(f *platform.Fake) { f.PortList = f.PortList[:2] }, "required at least 3"},
+		"two with link":  {func(f *platform.Fake) { f.PortList[1].AdminUp, f.PortList[1].LinkUp = true, true }, "A maximum of one interface with link up is allowed"},
+		"none with link": {func(f *platform.Fake) { f.PortList[0].LinkUp = false }, "no interface has link up"},
+		"default elsewhere": {func(f *platform.Fake) {
+			f.Routes = append(f.Routes, platform.DefaultRoute{Port: "enX2", V6: true})
+		}, "also leaves through enX2"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := good()
+			c.change(f)
+			r, err := Run(context.Background(), f.HostInfo, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.OK() || !strings.Contains(failed(r), c.want) {
+				t.Fatalf("failed checks:\n%s\nwant one mentioning %q", failed(r), c.want)
+			}
+		})
+	}
+}
+
+// A converted machine has its other ports switched on in the hold instance.
+// They do not count as "interfaces with link up", so a re-run passes.
+func TestRerunOnConvertedMachine(t *testing.T) {
+	f := good()
+	hold := platform.Instance{Kind: platform.Hold}
+	for i := 1; i < len(f.PortList); i++ {
+		f.PortList[i].AdminUp, f.PortList[i].LinkUp, f.PortList[i].InDefault, f.PortList[i].In = true, true, false, &hold
+	}
+	r, _ := Run(context.Background(), f.HostInfo, f)
+	if !r.OK() || r.Management.Name != "enX0" {
+		t.Fatalf("failed:\n%s", failed(r))
+	}
+}
+
+// No default route passes with a warning (D302): an offline gateway is
+// reached from its own subnet.
+func TestNoDefaultRouteWarns(t *testing.T) {
+	f := good()
+	f.Routes = nil
+	r, _ := Run(context.Background(), f.HostInfo, f)
+	if !r.OK() {
+		t.Fatalf("failed:\n%s", failed(r))
+	}
+	warned := false
+	for _, x := range r.Findings {
+		warned = warned || (x.Check == "Default route" && x.Warn && x.Network)
+	}
+	if !warned {
+		t.Fatalf("no warning: %+v", r.Findings)
+	}
+}
+
+// The machine's own checks are told from those of the management network,
+// which the setup wizard shows before that network exists (D305).
+func TestMachineOKWithoutNetwork(t *testing.T) {
+	f := good()
+	f.PortList[0].LinkUp = false
+	r, _ := Run(context.Background(), f.HostInfo, f)
+	if r.OK() || !r.MachineOK() {
+		t.Fatalf("OK %v, MachineOK %v:\n%s", r.OK(), r.MachineOK(), failed(r))
+	}
+	f.HostInfo.Memory = 1 << 30
+	if r, _ := Run(context.Background(), f.HostInfo, f); r.MachineOK() {
+		t.Fatal("too little memory passed the machine's checks")
+	}
+}

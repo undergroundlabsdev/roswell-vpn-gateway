@@ -1,0 +1,44 @@
+# IKEv1 certificate authentication against a commercial peer that matches
+# on Distinguished Names (M6): our ID is left as "DN, empty" so strongSwan
+# uses our certificate's subject; the peer's ID is its subject DN (quoted in
+# the config: it contains commas). Our certificate is always sent (with its
+# intermediate CAs); certificate requests are left at the default (sent).
+# IKEv1 negotiates one subnet pair per tunnel, so the gateway is IPv4-only
+# and each side has one Proxy ID. CBC only: strongSwan's IKEv1 has no GCM
+# for Phase 1.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+ike_profiles:
+  - name: ckp-v1-cert
+    version: 1
+    encryption: [aes256]
+    integrity: [sha256]
+    dh: [ecp256]
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd: {enabled: true, interval: 10s, timeout: 30s, action: restart}
+tunnel_interfaces:
+  - {name: xfrm-60, if_id: 60}
+gateways:
+  - name: ckp-v1
+    address_family: ipv4
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: 198.51.100.7
+    ike_profile: ckp-v1-cert
+    auth:
+      local: {method: certificate, cert: gw1-dn-cert}
+      peer: {method: certificate, ca: ckp-root}
+    ids:
+      local: {type: dn}
+      peer: {type: dn, value: "C=US, O=Example Corp, CN=ckp-gw.example.com"}
+    certificates: {send: always}
+tunnels:
+  - name: ckp-v1-t1
+    gateway: ckp-v1
+    ipsec_profile: p2-NSA-SuiteB-GCM-256
+    tunnel_interface: xfrm-60
+    proxy_id_local: ["10.20.0.0/16"]
+    proxy_id_remote: ["10.60.0.0/16"]
+    negotiation: initiate

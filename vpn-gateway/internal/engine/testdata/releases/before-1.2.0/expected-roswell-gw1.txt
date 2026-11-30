@@ -1,0 +1,513 @@
+==== interfaces ====
+enX0 in default []
+enX1 in VR-OUT-0001 [10.30.104.11/24 fd00:7ac0:face:3104::11/64]
+enX2 in VR-01 [10.201.20.1/24 fd00:201:20::1/64]
+enX3 in VR-OUT-0002 [31.5.0.11/24 3105::11/64]
+enX4 in VR-OUT-0003 [31.6.0.11/24 3106::11/64]
+enX5 in VR-OUT-0004 [31.7.0.11/24 3107::11/64]
+enX6 in VR-02 [10.202.20.1/24 fd00:202:20::1/64]
+enX7 in VR-01 [10.204.20.1/24]
+==== management ====
+{Hostname: Addrs:[] Gateways:[] Routes:[] DNS:[] Search:[] More:[]}
+==== devices made ====
+LO-0001: in VR-01 [10.221.1.1/32]
+==== tunnel interfaces ====
+TUN-0001: VR-01 via VR-OUT-0001 [169.254.1.1/30 fd00:ffff:1::1/64]
+TUN-0002: VR-01 via VR-OUT-0001 []
+TUN-0003: VR-01 via VR-OUT-0001 []
+TUN-0006: VR-01 via VR-OUT-0002 []
+TUN-0007: VR-01 via VR-OUT-0003 []
+TUN-0009: VR-01 via VR-OUT-0004 []
+TUN-0010: VR-02 via VR-OUT-0002 []
+==== kernel routes ====
+
+==== routing daemon ====
+protocols {BGP:true BFD:true OSPF:false OSPF6:false SNMP:false}
+! Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit.
+frr defaults traditional
+log syslog informational
+service integrated-vtysh-config
+!
+vrf VR-01
+ ip route 10.208.0.0/24 TUN-0007 10
+ ip route 10.210.0.0/24 TUN-0009 10
+ ip route 172.16.101.0/24 TUN-0003 10
+ ip route 192.168.102.0/24 TUN-0006 10
+ ip route 192.168.103.0/24 TUN-0002 10
+ ipv6 route fd10:201::/64 TUN-0003 10
+exit-vrf
+!
+vrf VR-02
+ ip route 192.168.101.0/24 TUN-0010 10
+exit-vrf
+!
+vrf VR-OUT-0001
+ ip route 0.0.0.0/0 10.30.104.1 enX1
+ ipv6 route ::/0 fd00:7ac0:face:3104::1 enX1
+exit-vrf
+!
+vrf VR-OUT-0002
+ ip route 0.0.0.0/0 31.5.0.1 enX3
+ ipv6 route ::/0 3105::1 enX3
+exit-vrf
+!
+vrf VR-OUT-0003
+ ip route 0.0.0.0/0 31.6.0.1 enX4
+ ipv6 route ::/0 3106::1 enX4
+exit-vrf
+!
+vrf VR-OUT-0004
+ ip route 0.0.0.0/0 31.7.0.1 enX5
+ ipv6 route ::/0 3107::1 enX5
+exit-vrf
+!
+router bgp 65001 vrf VR-01
+ bgp router-id 10.201.20.1
+ no bgp default ipv4-unicast
+ no bgp ebgp-requires-policy
+ neighbor 169.254.1.2 remote-as 65003
+ neighbor 169.254.1.2 description site B over TUN-01
+ neighbor 169.254.1.2 bfd
+ neighbor fd00:ffff:1::2 remote-as 65003
+ neighbor fd00:ffff:1::2 bfd
+ address-family ipv4 unicast
+  network 10.201.20.0/24
+  neighbor 169.254.1.2 activate
+ exit-address-family
+ address-family ipv6 unicast
+  network fd00:201:20::/64
+  neighbor fd00:ffff:1::2 activate
+ exit-address-family
+exit
+!
+==== packet filter ====
+# Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit.
+table inet roswell
+delete table inet roswell
+table inet roswell {
+  chain raw_in {
+    comment "No connection state for traffic that is not management (arriving)"
+    type filter hook prerouting priority raw; policy accept;
+    iifname != "enX0" notrack
+  }
+  chain raw_out {
+    comment "No connection state for traffic that is not management (leaving)"
+    type filter hook output priority raw; policy accept;
+    oifname != "enX0" notrack
+  }
+  chain input {
+    comment "Everything addressed to the gateway itself"
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    iifname "enX0" jump management
+    iifname "VR-OUT-0001" jump outside_1
+    iifname { "enX1" } jump outside_1
+    iifname "VR-OUT-0002" jump outside_2
+    iifname { "enX3" } jump outside_2
+    iifname "VR-OUT-0003" jump outside_3
+    iifname { "enX4" } jump outside_3
+    iifname "VR-OUT-0004" jump outside_4
+    iifname { "enX5" } jump outside_4
+    iifname "VR-HOLD" counter drop comment "Ports without a role: dropped"
+    meta nfproto ipv6 meta l4proto 89 ip6 daddr != { fe80::/10, ff02::5, ff02::6 } counter drop comment "OSPFv3 to an address that is not on the link: dropped"
+    iifname "VR-*" counter accept comment "From Inside and Tunnel interfaces, to routing daemons only"
+    iifname { "enX2", "enX6", "enX7" } icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "IPv6 neighbour discovery on Inside interfaces"
+    iifname "TUN-*" icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "IPv6 neighbour discovery on Tunnel Interfaces"
+    counter drop comment "Everything else: dropped"
+  }
+  chain management {
+    comment "Management interface"
+    ct state established,related counter accept comment "Connections already open, and replies to what the gateway asked"
+    ct state invalid counter drop comment "Packets that belong to no connection: dropped"
+    icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Ping and error messages, IPv4"
+    icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "Ping, error messages and neighbour discovery, IPv6"
+    udp sport 67 udp dport 68 counter accept comment "DHCP answers"
+    ip6 saddr fe80::/10 udp sport 547 udp dport 546 counter accept comment "DHCPv6 answers"
+    tcp dport { 22, 443 } counter accept comment "Web interface and SSH, from any address"
+    counter drop comment "Everything else: dropped"
+  }
+  chain outside_1 {
+    comment "Outside interface OUT-0001"
+    ip saddr { 10.30.101.101, 10.30.103.103, 10.30.104.13 } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv4)"
+    ip saddr { 10.30.101.101, 10.30.103.103, 10.30.104.13 } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv4)"
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Error messages, IPv4 (path MTU discovery)"
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "Error messages and neighbour discovery, IPv6"
+    icmp type echo-reply counter accept comment "Answers to the gateway's own ping, IPv4"
+    icmpv6 type echo-reply counter accept comment "Answers to the gateway's own ping, IPv6"
+    counter drop comment "Everything else: dropped"
+  }
+  chain outside_2 {
+    comment "Outside interface OUT-0002"
+    ip saddr { 10.30.101.101, 10.30.102.102 } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv4)"
+    ip saddr { 10.30.101.101, 10.30.102.102 } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv4)"
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Error messages, IPv4 (path MTU discovery)"
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "Error messages and neighbour discovery, IPv6"
+    icmp type echo-reply counter accept comment "Answers to the gateway's own ping, IPv4"
+    icmpv6 type echo-reply counter accept comment "Answers to the gateway's own ping, IPv6"
+    counter drop comment "Everything else: dropped"
+  }
+  chain outside_3 {
+    comment "Outside interface OUT-0003"
+    ip saddr { 31.8.0.21 } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv4)"
+    ip saddr { 31.8.0.21 } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv4)"
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Error messages, IPv4 (path MTU discovery)"
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "Error messages and neighbour discovery, IPv6"
+    icmp type echo-reply counter accept comment "Answers to the gateway's own ping, IPv4"
+    icmpv6 type echo-reply counter accept comment "Answers to the gateway's own ping, IPv6"
+    counter drop comment "Everything else: dropped"
+  }
+  chain outside_4 {
+    comment "Outside interface OUT-0004"
+    ip saddr { 31.8.0.21 } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv4)"
+    ip saddr { 31.8.0.21 } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv4)"
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Error messages, IPv4 (path MTU discovery)"
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "Error messages and neighbour discovery, IPv6"
+    icmp type echo-reply counter accept comment "Answers to the gateway's own ping, IPv4"
+    icmpv6 type echo-reply counter accept comment "Answers to the gateway's own ping, IPv6"
+    counter drop comment "Everything else: dropped"
+  }
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+    comment "Traffic passing through the gateway"
+    iifname "enX0" counter drop comment "Nothing is forwarded from management"
+    oifname "enX0" counter drop comment "Nothing is forwarded to management"
+    oifname "TUN-*" tcp flags syn / syn,rst tcp option maxseg size set rt mtu comment "TCP through a tunnel is told the tunnel's packet size"
+  }
+}
+==== failover ====
+on false
+==== LLDP ====
+on false
+==== SNMP ====
+on false
+==== IKE daemons ====
+VR-OUT-0001
+VR-OUT-0002
+VR-OUT-0003
+VR-OUT-0004
+==== IKE certificates ====
+OUT-0001: local [cp-gw1 gw1], peer [], CA [cp-ica lab-ca]
+OUT-0002: local [], peer [], CA []
+OUT-0003: local [], peer [], CA []
+OUT-0004: local [], peer [], CA []
+==== IKE configuration ====
+VR-OUT-0001: 
+[enX1]
+# Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit.
+connections {
+    checkpoint {
+        version = 2
+        local_addrs = 10.30.104.11
+        remote_addrs = 10.30.103.103
+        proposals = aes256-sha256-modp2048
+        mobike = no
+        keyingtries = 0
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        send_cert = always
+        local {
+            auth = pubkey
+            certs = cp-gw1.pem
+            id = 10.30.104.11
+        }
+        remote {
+            auth = pubkey
+            cacerts = cp-ica.pem
+            id = 10.30.103.103
+        }
+        children {
+            checkpoint {
+                mode = tunnel
+                esp_proposals = aes256-sha256
+                local_ts = 0.0.0.0/0
+                remote_ts = 0.0.0.0/0
+                if_id_in = 2
+                if_id_out = 2
+                rekey_time = 1h
+                replay_window = 128
+                copy_df = no
+                copy_ecn = no
+                copy_dscp = no
+                dpd_action = restart
+                start_action = trap|start
+                close_action = start
+            }
+        }
+    }
+    p1-lab-pq {
+        version = 2
+        local_addrs = 10.30.104.11
+        remote_addrs = 10.30.101.101
+        proposals = aes256gcm16-prfsha384-ecp384-ke1_mlkem1024
+        mobike = no
+        keyingtries = 0
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        local {
+            auth = psk
+            id = roswell-gw1.lab.test
+        }
+        remote {
+            auth = psk
+            id = dev01.lab.test
+        }
+        children {
+            p1-lab-pq {
+                mode = tunnel
+                esp_proposals = aes256gcm16-ecp384
+                local_ts = 10.201.20.0/24,fd00:201:20::/64
+                remote_ts = 172.16.101.0/24,fd10:201::/64
+                if_id_in = 3
+                if_id_out = 3
+                rekey_time = 1h
+                replay_window = 4096
+                copy_df = yes
+                copy_ecn = yes
+                copy_dscp = out
+                dpd_action = restart
+                start_action = trap|start
+                close_action = start
+            }
+        }
+    }
+    site-b {
+        version = 2
+        local_addrs = 10.30.104.11
+        remote_addrs = 10.30.104.13
+        proposals = aes256-sha256-ecp256-modp2048
+        mobike = no
+        keyingtries = 0
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        send_cert = always
+        local {
+            auth = pubkey
+            certs = gw1.pem
+            id = gw1.lab.test
+        }
+        remote {
+            auth = pubkey
+            cacerts = lab-ca.pem
+            id = gw2.lab.test
+        }
+        children {
+            site-b {
+                mode = tunnel
+                esp_proposals = aes256-sha256-ecp256
+                local_ts = 0.0.0.0/0,::/0
+                remote_ts = 0.0.0.0/0,::/0
+                if_id_in = 1
+                if_id_out = 1
+                rekey_time = 1h
+                replay_window = 4096
+                copy_df = yes
+                copy_ecn = yes
+                copy_dscp = out
+                dpd_action = restart
+                start_action = trap|start
+                close_action = start
+            }
+        }
+    }
+}
+secrets {
+    ike-p1-lab-pq {
+        id-local = roswell-gw1.lab.test
+        id-peer = dev01.lab.test
+        secret = "fixture-secret-01-not-a-real-one"
+    }
+}
+
+VR-OUT-0002: 
+[enX3]
+# Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit.
+connections {
+    p1-site2-out2 {
+        version = 2
+        local_addrs = 31.5.0.11
+        remote_addrs = 10.30.102.102
+        proposals = aes256gcm16-aes128gcm16-prfsha384-prfsha256-ecp384-ecp256
+        mobike = no
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        local {
+            auth = psk
+            id = 31.5.0.11
+        }
+        remote {
+            auth = psk
+            id = 10.30.102.102
+        }
+        children {
+            p1-site2-out2 {
+                mode = tunnel
+                esp_proposals = aes256gcm16-aes128gcm16-ecp384
+                local_ts = 10.201.20.0/24
+                remote_ts = 192.168.102.0/24
+                if_id_in = 6
+                if_id_out = 6
+                rekey_time = 1h
+                replay_window = 4096
+                copy_df = yes
+                copy_ecn = yes
+                copy_dscp = out
+                dpd_action = restart
+                start_action = trap
+            }
+        }
+    }
+    p1-lab-vr2 {
+        version = 2
+        local_addrs = 31.5.0.11
+        remote_addrs = 10.30.101.101
+        proposals = aes256gcm16-aes128gcm16-prfsha384-prfsha256-ecp384bp-ecp256bp-ecp384-ecp256
+        mobike = no
+        keyingtries = 0
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        local {
+            auth = psk
+            id = 31.5.0.11
+        }
+        remote {
+            auth = psk
+            id = 10.30.101.101
+        }
+        children {
+            p1-lab-vr2 {
+                mode = tunnel
+                esp_proposals = aes256gcm16-aes128gcm16-ecp384bp
+                local_ts = 10.202.20.0/24
+                remote_ts = 192.168.101.0/24
+                if_id_in = 10
+                if_id_out = 10
+                rekey_time = 1h
+                replay_window = 4096
+                copy_df = yes
+                copy_ecn = yes
+                copy_dscp = out
+                dpd_action = restart
+                start_action = trap|start
+                close_action = start
+            }
+        }
+    }
+}
+secrets {
+    ike-p1-site2-out2 {
+        id-local = 31.5.0.11
+        id-peer = 10.30.102.102
+        secret = "fixture-secret-04-not-a-real-one"
+    }
+    ike-p1-lab-vr2 {
+        id-local = 31.5.0.11
+        id-peer = 10.30.101.101
+        secret = "fixture-secret-07-not-a-real-one"
+    }
+}
+
+VR-OUT-0003: 
+[enX4]
+# Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit.
+connections {
+    libreswan-out3 {
+        version = 2
+        local_addrs = 31.6.0.11
+        remote_addrs = 31.8.0.21
+        proposals = aes256gcm16-aes128gcm16-prfsha384-prfsha256-ecp384-ecp256
+        mobike = no
+        keyingtries = 0
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        local {
+            auth = psk
+            id = 31.6.0.11
+        }
+        remote {
+            auth = psk
+            id = 31.8.0.21
+        }
+        children {
+            libreswan-out3 {
+                mode = tunnel
+                esp_proposals = aes256gcm16-aes128gcm16-ecp384
+                local_ts = 10.201.20.0/24
+                remote_ts = 10.208.0.0/24
+                if_id_in = 7
+                if_id_out = 7
+                rekey_time = 1h
+                replay_window = 4096
+                copy_df = yes
+                copy_ecn = yes
+                copy_dscp = out
+                dpd_action = restart
+                start_action = trap|start
+                close_action = start
+            }
+        }
+    }
+}
+secrets {
+    ike-libreswan-out3 {
+        id-local = 31.6.0.11
+        id-peer = 31.8.0.21
+        secret = "fixture-secret-05-not-a-real-one"
+    }
+}
+
+VR-OUT-0004: 
+[enX5]
+# Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit.
+connections {
+    libreswan-out4 {
+        version = 2
+        local_addrs = 31.7.0.11
+        remote_addrs = 31.8.0.21
+        proposals = aes256-sha512-ecp521
+        mobike = no
+        keyingtries = 0
+        fragmentation = yes
+        dpd_delay = 10s
+        rekey_time = 8h
+        local {
+            auth = psk
+            id = 31.7.0.11
+        }
+        remote {
+            auth = psk
+            id = 31.8.0.21
+        }
+        children {
+            libreswan-out4 {
+                mode = tunnel
+                esp_proposals = aes256-sha512-ecp521
+                local_ts = 10.204.20.0/24
+                remote_ts = 10.210.0.0/24
+                if_id_in = 9
+                if_id_out = 9
+                rekey_time = 1h
+                replay_window = 128
+                copy_df = no
+                copy_ecn = no
+                copy_dscp = no
+                dpd_action = restart
+                start_action = trap|start
+                close_action = start
+            }
+        }
+    }
+}
+secrets {
+    ike-libreswan-out4 {
+        id-local = 31.7.0.11
+        id-peer = 31.8.0.21
+        secret = "fixture-secret-06-not-a-real-one"
+    }
+}
+

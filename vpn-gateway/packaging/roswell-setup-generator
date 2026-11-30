@@ -1,0 +1,26 @@
+#!/bin/sh
+# Roswell VPN Gateway: a systemd generator (D308). At every boot, until the
+# machine is converted to the end (vgwd enabled at boot, D306), it starts
+# the setup wizard on each console the kernel writes to: the first virtual
+# console for the screen, and each serial console named by "console=" on
+# the kernel's command line, as systemd's own getty generator does for the
+# login prompts. Nothing is written outside the directory systemd gives.
+set -eu
+dir="${1:-/run/systemd/generator}"
+[ -e /etc/systemd/system/multi-user.target.wants/roswell-vgwd.service ] && exit 0
+[ -x /usr/sbin/vgw-setup ] || exit 0
+consoles=$(cat /sys/class/tty/console/active 2>/dev/null || true)
+[ -n "$consoles" ] || consoles=tty0
+done=""
+for c in $consoles; do
+    case "$c" in
+        tty|tty[0-9]*) t=tty1 ;;
+        ttyS[0-9]*|ttyAMA[0-9]*|ttyUSB[0-9]*|ttyAML[0-9]*|ttymxc[0-9]*|ttySAC[0-9]*|hvc[0-9]*) t=$c ;;
+        *) continue ;;
+    esac
+    case " $done " in *" $t "*) continue ;; esac
+    done="$done $t"
+    mkdir -p "$dir/getty.target.wants"
+    ln -sf /usr/lib/systemd/system/roswell-setup@.service "$dir/getty.target.wants/roswell-setup@$t.service"
+done
+exit 0

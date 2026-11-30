@@ -1,0 +1,36 @@
+# IKEv1 with a Pre-Shared Key over IPv6 outer addresses (1.0 matrix): one
+# IPv6 subnet pair (IKEv1 negotiates one per tunnel), FQDN IDs, CBC only
+# (strongSwan's IKEv1 has no GCM for Phase 1), negotiation on demand.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+ike_profiles:
+  - name: v1-cbc
+    version: 1
+    encryption: [aes256]
+    integrity: [sha256]
+    dh: [modp2048]
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd: {enabled: true, interval: 15s, timeout: 60s, action: restart}
+tunnel_interfaces:
+  - {name: xfrm-71, if_id: 71}
+gateways:
+  - name: legacy6
+    address_family: ipv6
+    local_address: {interface: eth0, ip: "2001:db8:10::1"}
+    peer_address: "2001:db8:71::1"
+    ike_profile: v1-cbc
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "legacy-v6-key-0123456789abcdef"}
+    ids:
+      local: {type: fqdn, value: gw1.example.net}
+      peer: {type: fqdn, value: legacy6.example.net}
+tunnels:
+  - name: legacy6-t1
+    gateway: legacy6
+    ipsec_profile: p2-swanctl-tui-Default
+    tunnel_interface: xfrm-71
+    proxy_id_local: ["fd10:1::/64"]
+    proxy_id_remote: ["fd10:71::/64"]
+    negotiation: on_demand

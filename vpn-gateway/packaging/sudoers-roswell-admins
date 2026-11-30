@@ -1,0 +1,3 @@
+# Roswell VPN Gateway (D321): the gateway's superusers (D322: not admins) who log
+# in over SSH are in this group; sudo asks their gateway password again.
+%roswell-admins ALL=(ALL:ALL) ALL

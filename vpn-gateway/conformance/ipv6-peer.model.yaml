@@ -1,0 +1,27 @@
+# IPv6 outer addresses, IPv6-only gateway (empty Proxy IDs default to ::/0),
+# key-ID local identity, peer ID defaulting to the peer address, custom IKE
+# ports, built-in profiles.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+tunnel_interfaces:
+  - {name: xfrm-30, if_id: 30, address6: "fd00:30::1/126"}
+gateways:
+  - name: lab-forti
+    address_family: ipv6
+    local_address: {interface: eth0, ip: "2001:db8::10"}
+    peer_address: "2001:db8:100::40"
+    ike_profile: p1-swanctl-tui-PQ-Hybrid
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "forti-v6-key-abcdefghijklmnop"}
+    ids:
+      local: {type: keyid, value: gw1-v6}
+    local_port: 4500
+    remote_port: 4500
+tunnels:
+  - name: lab-v6
+    gateway: lab-forti
+    ipsec_profile: p2-NSA-SuiteB-GCM-256
+    tunnel_interface: xfrm-30
+    proxy_id_local: []
+    proxy_id_remote: []
+    negotiation: initiate

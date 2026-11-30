@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
+
+package web
+
+import (
+	"net/http"
+	"strings"
+)
+
+type pkiItem struct {
+	Kind     string   `json:"kind"`
+	Name     string   `json:"name"`
+	Subject  string   `json:"subject"`
+	NotAfter string   `json:"not_after"`
+	Names    []string `json:"names"`
+	Issued   int      `json:"issued"`
+	CRLUntil string   `json:"crl_until"`
+	// Certs: what a CA of this gateway issued (D323).
+	Certs []issuedItem `json:"certs"`
+}
+
+type issuedItem struct {
+	Serial   string `json:"serial"`
+	Name     string `json:"name"`
+	Subject  string `json:"subject"`
+	NotAfter string `json:"not_after"`
+	Signed   bool   `json:"signed"`
+	Revoked  bool   `json:"revoked"`
+}
+
+// pkiShow asks for one certificate as text: an object by its name, or,
+// with ca, one that CA signed from a request, by its serial (D323).
+func (s *Server) pkiShow(tok, name, ca string, p *page) string {
+	var ans struct {
+		apiError
+		PEM string `json:"pem"`
+	}
+	status, err := s.API.Do("POST", "/api/v1/pki", tok, map[string]any{"action": "show", "name": name, "ca": ca}, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The gateway did not answer."
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	}
+	return ans.PEM
+}
+
+type accountRow struct {
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	MFA    bool   `json:"mfa"`
+	Locked bool   `json:"locked"`
+	Source string `json:"source"` // "" the gateway's own, "ldap" a directory's
+}
+
+func (s *Server) fillPKI(tok string, p *page) {
+	var ans struct {
+		apiError
+		Items []pkiItem `json:"items"`
+	}
+	status, err := s.API.Do("GET", "/api/v1/pki", tok, nil, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The certificates could not be read."
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	default:
+		p.PKI = ans.Items
+	}
+}
+
+func (s *Server) pkiPage(w http.ResponseWriter, r *http.Request) {
+	view, title, section := pkiView(r)
+	tok, p, ok := s.authed(w, r, title, section)
+	if !ok {
+		return
+	}
+	p.PKIView, p.PKIPath = view, r.URL.Path
+	// A name clicked in the list shows that certificate as text. It holds
+	// no secret: a key is never part of what is shown. A CA shown lists
+	// what it issued; a serial of it shows one it signed (D323).
+	q := r.URL.Query()
+	if name := strings.TrimSpace(q.Get("show")); name != "" {
+		if serial := strings.TrimSpace(q.Get("serial")); serial != "" && view == "cas" {
+			if pem := s.pkiShow(tok, serial, name, &p); pem != "" {
+				p.PEM, p.PEMName, p.PEMKeep = pem, name+", certificate "+serial, true
+			}
+		} else if pem := s.pkiShow(tok, name, "", &p); pem != "" {
+			p.PEM, p.PEMName = pem, name
+		}
+		if view == "cas" {
+			p.ShownCA = name
+		}
+	}
+	s.fillPKI(tok, &p)
+	s.render(w, http.StatusOK, "pki.html", p)
+}
+
+func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request) {
+	view, title, section := pkiView(r)
+	tok, p, ok := s.action(w, r, title, section)
+	if !ok {
+		return
+	}
+	p.PKIView, p.PKIPath = view, r.URL.Path
+	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
+	action := f("action")
+	if action == "import" {
+		action = f("kind")
+	}
+	kind := ""
+	if action == "delete" {
+		kind = map[string]string{"cas": "ca", "trusted": "trusted"}[view]
+		if kind == "" {
+			kind = "cert"
+		}
+	}
+	name := f("name")
+	if action == "revoke" {
+		name = f("serial")
+	}
+	body := map[string]any{"action": action, "kind": kind, "name": name, "ca": f("ca"), "cn": f("cn"),
+		"sans": lines(r.PostFormValue("sans")), "pem": r.PostFormValue("pem"), "key_pem": r.PostFormValue("key_pem")}
+	var ans struct {
+		apiError
+		PEM string `json:"pem"`
+	}
+	status, err := s.API.Do("POST", "/api/v1/pki", tok, body, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The gateway did not answer."
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	case action == "show":
+		p.PEM, p.PEMName = ans.PEM, f("name")
+	case action == "sign":
+		// The certificate, and the CA's beside it: both go to the peer's
+		// administrator (D323).
+		p.PEM, p.PEMName, p.PEMKeep = ans.PEM, "Signed: "+name, true
+		p.CAPEM = s.pkiShow(tok, f("ca"), "", &p)
+		p.ShownCA = f("ca")
+	case action == "revoke":
+		p.Notice = "Certificate " + name + " is revoked. A peer that shows it is refused from now on."
+		p.ShownCA = f("ca")
+	default:
+		p.Notice = map[string]string{"ca-create": "CA created.", "issue": "Certificate issued.", "delete": f("name") + " was deleted."}[action]
+		if p.Notice == "" {
+			p.Notice = "Imported."
+		}
+	}
+	s.fillPKI(tok, &p)
+	s.render(w, http.StatusOK, "pki.html", p)
+}
+
+// fillAccounts lists the accounts for a superuser; for anyone else the
+// page has only the form for their own password.
+func (s *Server) fillAccounts(tok string, p *page) {
+	if p.Role != "superuser" {
+		return
+	}
+	var ans struct {
+		apiError
+		Accounts []accountRow `json:"accounts"`
+		Roles    []string     `json:"roles"`
+	}
+	status, err := s.API.Do("GET", "/api/v1/accounts", tok, nil, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The accounts could not be read."
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	default:
+		p.Accounts, p.Roles = ans.Accounts, ans.Roles
+	}
+}
+
+func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.authed(w, r, "Accounts", "accounts")
+	if !ok {
+		return
+	}
+	s.fillAccounts(tok, &p)
+	s.render(w, http.StatusOK, "accounts.html", p)
+}
+
+func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+	if !ok {
+		return
+	}
+	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
+	var ans apiError
+	status, err := s.API.Do("POST", "/api/v1/accounts", tok, map[string]string{
+		"action": f("action"), "name": f("name"), "role": f("role"), "password": r.PostFormValue("password")}, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The gateway did not answer."
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	default:
+		p.Notice = map[string]string{"create": "Account added. Its first login sets the second factor up.", "password": "Password set.",
+			"role": "Role changed. The account's sessions were ended.", "reset-mfa": "Second factor reset. The next login sets a new one up.",
+			"delete": "Account deleted."}[f("action")]
+	}
+	s.fillAccounts(tok, &p)
+	s.render(w, http.StatusOK, "accounts.html", p)
+}
+
+func (s *Server) ownPassword(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+	if !ok {
+		return
+	}
+	if r.PostFormValue("new") != r.PostFormValue("again") {
+		p.Error = "The two entries of the new password differ."
+	} else {
+		var ans apiError
+		status, err := s.API.Do("POST", "/api/v1/password", tok, map[string]string{"old": r.PostFormValue("old"), "new": r.PostFormValue("new")}, &ans)
+		switch {
+		case err != nil:
+			p.Error = "The gateway did not answer."
+		case status != http.StatusOK:
+			p.Error = ans.Message
+		default:
+			p.Notice = "Your password is changed."
+		}
+	}
+	s.fillAccounts(tok, &p)
+	s.render(w, http.StatusOK, "accounts.html", p)
+}
+
+// themeChoice is one colour theme on the Accounts page.
+type themeChoice struct{ Key, Name, Note string }
+
+// Themes are the colour themes an admin can choose (D219).
+func (p page) Themes() []themeChoice {
+	return []themeChoice{
+		{"", "Automatic", "Light or dark, as your computer is set"},
+		{"roswell", "Roswell", "Navy menu, blue and amber"},
+		{"daybreak", "Daybreak", "Warm: orange and blue"},
+		{"forest", "Forest", "Green and amber"},
+		{"graphite", "Graphite", "Almost no colour"},
+		{"dusk", "Dusk", "Dark"},
+	}
+}
+
+// ownTheme stores the colour theme of the admin who is logged in.
+func (s *Server) ownTheme(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+	if !ok {
+		return
+	}
+	var ans apiError
+	theme := r.PostFormValue("theme")
+	status, err := s.API.Do("PUT", "/api/v1/session/theme", tok, map[string]string{"theme": theme}, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The gateway did not answer."
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	default:
+		http.Redirect(w, r, "/accounts", http.StatusSeeOther)
+		return
+	}
+	s.fillAccounts(tok, &p)
+	s.render(w, http.StatusOK, "accounts.html", p)
+}

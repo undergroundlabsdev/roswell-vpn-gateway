@@ -1,0 +1,210 @@
+{{define "diag-from"}}
+    <label for="inst">Routing Instance</label>
+    <div class="row narrow"><select id="inst" name="instance" data-noseg>{{$cur := .Instance}}{{range .Instances}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <p class="hint">A Virtual Router, an Outside interface, or Management.</p>
+    <label for="target">Destination</label>
+    <input class="narrow" id="target" name="target" type="text" spellcheck="false" autocapitalize="none" required value="{{.Target}}">
+    <p class="hint">IPv4 or IPv6 address, or a host name. A name is looked up with the gateway's name servers.</p>
+    <label for="source">Source Address</label>
+    <input class="narrow" id="source" name="source" type="text" spellcheck="false" autocapitalize="none" placeholder="automatic" value="{{.Source}}">
+    <p class="hint">One of the gateway's own addresses in that routing instance.</p>
+{{end}}
+{{define "diag-output"}}
+<div class="card">
+  <h2>Result</h2>
+  <p class="muted small">{{if .Result.Resolved}}{{.Result.Resolved}} · {{end}}<code>{{.Result.Command}}</code></p>
+  {{if .Result.Output}}<pre class="box">{{.Result.Output}}</pre>{{else}}<div class="empty"><strong>The tool wrote nothing.</strong></div>{{end}}
+</div>
+{{end}}
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Troubleshooting</h1>
+  <p class="lead">The tools run on {{with .Diag}}<strong>{{.Gateway}}</strong>{{end}}{{if gt (len .Over.Members) 1}}, the gateway chosen with Gateway above{{end}}.</p></div></div>
+{{template "notes" .}}
+<nav class="tabs" aria-label="Tools">
+  <a href="/troubleshooting/ping"{{if eq .Tab "ping"}} aria-current="page"{{end}}>Ping</a>
+  <a href="/troubleshooting/traceroute"{{if eq .Tab "traceroute"}} aria-current="page"{{end}}>Traceroute</a>
+  <a href="/troubleshooting/arp"{{if eq .Tab "arp"}} aria-current="page"{{end}}>ARP Table</a>
+  <a href="/troubleshooting/route"{{if eq .Tab "route"}} aria-current="page"{{end}}>Route Lookup</a>
+  <a href="/troubleshooting/counters"{{if eq .Tab "counters"}} aria-current="page"{{end}}>Interface Counters</a>
+  <a href="/troubleshooting/ike-log"{{if eq .Tab "ike-log"}} aria-current="page"{{end}}>IKE Log</a>
+  <a href="/troubleshooting/capture"{{if eq .Tab "capture"}} aria-current="page"{{end}}>Packet Capture</a>
+</nav>
+{{with .Diag}}{{$d := .}}
+{{if eq $.Tab "ping"}}
+{{if .CanAct}}<form method="post" action="/troubleshooting/ping" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset>
+    {{template "diag-from" .}}
+    <label for="count">Count</label>
+    <input class="narrow" id="count" name="count" type="text" inputmode="numeric" value="{{.Count}}">
+    <p class="hint">Range: 1 to {{.MaxCount}}.</p>
+    <label for="size">Size</label>
+    <input class="narrow" id="size" name="size" type="text" inputmode="numeric" value="{{.Size}}">
+    <p class="hint">Bytes of data in each packet. Range: 1 to {{.MaxSize}}.</p>
+    <label class="check"><input type="checkbox" name="no_fragment" value="1" data-seg-yes{{if .NoFragment}} checked{{end}}><span>Do Not Fragment</span></label>
+    <p class="hint">With a size, finds the largest packet a path carries.</p>
+  </fieldset>
+  <div class="actions"><button type="submit">Ping</button></div>
+</form>{{else}}<div class="card"><div class="empty"><strong>Your role may not run this tool.</strong></div></div>{{end}}
+{{if .Ran}}{{template "diag-output" .}}{{end}}
+{{end}}
+
+{{if eq $.Tab "traceroute"}}
+{{if .CanAct}}<form method="post" action="/troubleshooting/traceroute" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset>
+    {{template "diag-from" .}}
+    <label for="probe">Probe</label>
+    <div class="row narrow"><select id="probe" name="probe" data-seg>
+      <option value="udp"{{if not .ICMP}} selected{{end}}>UDP</option>
+      <option value="icmp"{{if .ICMP}} selected{{end}}>ICMP</option>
+    </select></div>
+  </fieldset>
+  <div class="actions"><button type="submit">Traceroute</button></div>
+  <p class="muted small gap-top">Up to 30 hops; it can take a minute.</p>
+</form>{{else}}<div class="card"><div class="empty"><strong>Your role may not run this tool.</strong></div></div>{{end}}
+{{if .Ran}}{{template "diag-output" .}}{{end}}
+{{end}}
+
+{{if eq $.Tab "arp"}}
+{{if .Ran}}
+<div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: an address, a MAC address, an interface, a state.</span></div>
+<div class="card flush">
+  <h2>ARP (IPv4)</h2>
+  {{if .ARP}}<div class="scroll"><table>
+    <thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>Routing Instance</th><th>State</th></tr></thead>
+    <tbody>{{range .ARP}}
+      <tr data-find="{{.Find}}"><td><code>{{.Address}}</code></td><td>{{if .MAC}}<code>{{.MAC}}</code>{{else}}<span class="muted">–</span>{{end}}</td>
+        <td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span> {{end}}<code>{{.Device}}</code></td><td>{{.Instance}}</td>
+        <td>{{if .Bad}}<span class="state down">{{.State}}</span>{{else}}{{.State}}{{end}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>The table is empty.</strong></div>{{end}}
+</div>
+<div class="card flush">
+  <h2>Neighbor Discovery (IPv6)</h2>
+  {{if .NDP}}<div class="scroll"><table>
+    <thead><tr><th>IP Address</th><th>MAC Address</th><th>Interface</th><th>Routing Instance</th><th>State</th></tr></thead>
+    <tbody>{{range .NDP}}
+      <tr data-find="{{.Find}}"><td><code>{{.Address}}</code></td><td>{{if .MAC}}<code>{{.MAC}}</code>{{else}}<span class="muted">–</span>{{end}}</td>
+        <td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span> {{end}}<code>{{.Device}}</code></td><td>{{.Instance}}</td>
+        <td>{{if .Bad}}<span class="state down">{{.State}}</span>{{else}}{{.State}}{{end}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>The table is empty.</strong></div>{{end}}
+</div>
+<p class="muted small">The states are the kernel's: reachable, stale (not confirmed lately; still used), delay and probe (being confirmed), failed and incomplete (no answer), permanent.</p>
+{{end}}
+{{end}}
+
+{{if eq $.Tab "route"}}
+<form method="get" action="/troubleshooting/route" autocomplete="off">
+  <fieldset>
+    {{template "diag-from" .}}
+  </fieldset>
+  <div class="actions"><button type="submit">Look Up</button></div>
+</form>
+{{if .Ran}}{{with .Result.Route}}
+<div class="card flush">
+  <h2>Result</h2>
+  {{if $d.Result.Output}}<div class="empty"><strong>No route to {{.Destination}} in {{.Instance}}.</strong>{{$d.Result.Output}}</div>
+  {{else}}<table class="facts"><tbody>
+    <tr><th scope="row">Destination</th><td><code>{{.Destination}}</code>{{if $d.Result.Resolved}} <span class="muted small">{{$d.Result.Resolved}}</span>{{end}}</td></tr>
+    <tr><th scope="row">Routing Instance</th><td>{{.Instance}}</td></tr>
+    {{if .Type}}<tr><th scope="row">Type</th><td>{{.Type}}</td></tr>{{end}}
+    <tr><th scope="row">Next Hop</th><td>{{if .Gateway}}<code>{{.Gateway}}</code>{{else}}<span class="muted">none: on the link</span>{{end}}</td></tr>
+    <tr><th scope="row">Interface</th><td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span> {{end}}<code>{{.Device}}</code></td></tr>
+    <tr><th scope="row">Source Address</th><td>{{if .Source}}<code>{{.Source}}</code>{{else}}<span class="muted">–</span>{{end}}</td></tr>
+  </tbody></table>{{end}}
+</div>
+<p class="muted small">The route the gateway would use now for a packet to this destination, as its kernel answers.</p>
+{{end}}{{end}}
+{{end}}
+
+{{if eq $.Tab "counters"}}
+{{if .Ran}}
+<div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: an interface, a routing instance, a state.</span></div>
+<div class="card flush">
+  {{if .Result.Counters}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Routing Instance</th><th>State</th><th class="num">MTU</th><th class="num">Rx Packets</th><th class="num">Rx Bytes</th><th class="num">Rx Errors</th><th class="num">Rx Dropped</th><th class="num">Tx Packets</th><th class="num">Tx Bytes</th><th class="num">Tx Errors</th><th class="num">Tx Dropped</th></tr></thead>
+    <tbody>{{range .Result.Counters}}
+      <tr data-find="{{.Find}}"><td><span class="{{chipOf "chip" .Label}}">{{.Label}}</span> <code>{{.Device}}</code></td><td>{{.Instance}}</td>
+        <td><span class="state {{.StateClass}}">{{.State}}</span></td><td class="num">{{.MTU}}</td>
+        <td class="num">{{.RxPackets}}</td><td class="num">{{.RxBytes}}</td><td class="num">{{if .RxErrors}}<span class="state down">{{.RxErrors}}</span>{{else}}0{{end}}</td><td class="num">{{.RxDropped}}</td>
+        <td class="num">{{.TxPackets}}</td><td class="num">{{.TxBytes}}</td><td class="num">{{if .TxErrors}}<span class="state down">{{.TxErrors}}</span>{{else}}0{{end}}</td><td class="num">{{.TxDropped}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No interface.</strong></div>{{end}}
+</div>
+<p class="muted small">The kernel's counters since the gateway started. Reload the page to read them again. A tunnel or loopback interface has the state UNKNOWN while it works: it has no link to report.</p>
+{{end}}
+{{end}}
+
+{{if eq $.Tab "ike-log"}}
+<form method="get" action="/troubleshooting/ike-log" autocomplete="off">
+  <fieldset>
+    <label for="vpn">VPN Connection</label>
+    <div class="row narrow"><select id="vpn" name="vpn" data-noseg>{{$cur := .VPN}}{{range .VPNs}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <label for="show">Show</label>
+    <div class="row narrow"><select id="show" name="show" data-seg>
+      <option value="vpn"{{if not .All}} selected{{end}}>This VPN Connection</option>
+      <option value="all"{{if .All}} selected{{end}}>Whole Outside Interface</option>
+    </select></div>
+    <p class="hint">One IKE daemon serves every VPN Connection of an Outside interface.</p>
+    <label for="contains">Contains</label>
+    <input class="narrow" id="contains" name="contains" type="text" spellcheck="false" autocapitalize="none" value="{{.Contains}}">
+    <p class="hint">Only lines with this text.</p>
+    <label for="lines">Lines</label>
+    <input class="narrow" id="lines" name="lines" type="text" inputmode="numeric" value="{{.Lines}}">
+    <p class="hint">The last ones. Range: 1 to {{.MaxLines}}.</p>
+  </fieldset>
+  <div class="actions"><button type="submit">Show</button></div>
+</form>
+{{if .Ran}}
+<div class="card">
+  <h2>Log</h2>
+  <p class="muted small">{{.Result.Command}}, since it started; the oldest line first.</p>
+  {{if .Result.Output}}<pre class="box">{{.Result.Output}}</pre>{{else}}<div class="empty"><strong>No line.</strong></div>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{if eq $.Tab "capture"}}
+{{if .CanAct}}<form method="post" action="/troubleshooting/capture" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset>
+    <label for="iface">Interface</label>
+    <div class="row narrow"><select id="iface" name="interface" data-noseg>{{$cur := .Interface}}{{range .Interfaces}}<option value="{{.Label}}"{{if eq .Label $cur}} selected{{end}}>{{.Label}}{{if .Instance}} ({{.Instance}}){{end}}</option>{{end}}</select></div>
+    <p class="hint">On a Tunnel or Inside interface the traffic is seen in the clear; on an Outside interface, encrypted.</p>
+    <label for="filter">Filter</label>
+    <input class="narrow" id="filter" name="filter" type="text" spellcheck="false" autocapitalize="none" placeholder="all packets" value="{{.Filter}}">
+    <p class="hint">A capture filter as tcpdump and Wireshark write it: host, net, port, icmp, tcp, udp, esp, with and, or, not.</p>
+    <label for="packets">Packets</label>
+    <input class="narrow" id="packets" name="packets" type="text" inputmode="numeric" value="{{.Packets}}">
+    <p class="hint">The capture ends when it has this many. Range: 1 to {{.MaxPackets}}.</p>
+    <label for="seconds">Seconds</label>
+    <input class="narrow" id="seconds" name="seconds" type="text" inputmode="numeric" value="{{.Seconds}}">
+    <p class="hint">Or after this time. Range: 1 to {{.MaxSeconds}}.</p>
+  </fieldset>
+  <div class="actions"><button type="submit" name="action" value="run">Capture</button></div>
+  <p class="muted small gap-top">The page answers when the capture has ended. The first {{.Snap}} bytes of each packet are kept. One capture is kept, in memory, until the next one, a restart, or its deletion.</p>
+</form>
+{{with .Result.Capture}}
+<div class="card">
+  <div class="cardhead"><h2>Capture</h2><span class="muted small">{{.WhenText}}</span></div>
+  <table class="facts"><tbody>
+    <tr><th scope="row">Interface</th><td><span class="{{chipOf "chip" .Interface}}">{{.Interface}}</span> <code>{{.Device}}</code></td></tr>
+    <tr><th scope="row">Filter</th><td>{{if .Filter}}<code>{{.Filter}}</code>{{else}}<span class="muted">all packets</span>{{end}}</td></tr>
+    <tr><th scope="row">Result</th><td>{{if .Said}}{{.Said}}{{else}}<span class="muted">–</span>{{end}}</td></tr>
+    <tr><th scope="row">File</th><td>{{.Bytes}} bytes</td></tr>
+  </tbody></table>
+  {{if .Text}}<pre class="box gap-top">{{.Text}}</pre>{{if .More}}<p class="muted small">The first {{$d.Shown}} packets; the file has them all.</p>{{end}}
+  {{else}}<div class="empty"><strong>No packet was captured.</strong></div>{{end}}
+  <form method="post" action="/troubleshooting/capture" class="actions">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <a class="button" href="/troubleshooting/capture/file">Download pcap</a>
+    <button class="danger right" type="submit" name="action" value="delete">Delete</button>
+  </form>
+</div>
+{{end}}
+{{else}}<div class="card"><div class="empty"><strong>Your role may not run this tool.</strong></div></div>{{end}}
+{{end}}
+{{end}}
+{{template "bottom" .}}

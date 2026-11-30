@@ -1,0 +1,42 @@
+# Roswell VPN Gateway: the API server (SPEC §9, §10, D297). It keeps the
+# accounts, asks the directories, RADIUS and TACACS+ servers, and asks vgwd.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile roswell-vgw-api /usr/sbin/vgw-api {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  /usr/sbin/vgw-api mrix,
+
+  # LDAP and TACACS+ over TCP, RADIUS over UDP; vgw-web and vgwd over Unix
+  # sockets.
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network unix stream,
+  /run/roswell/vgwd.sock rw,
+
+  # The account store and the login page, SQLite's files included.
+  /var/lib/roswell-api/ r,
+  /var/lib/roswell-api/** rwk,
+
+  # What the Go runtime reads: the time zone, the process's own state,
+  # the size of huge pages and the control group's processor limit.
+  /etc/localtime r,
+  /usr/share/zoneinfo/** r,
+  @{PROC}/@{pid}/status r,
+  @{PROC}/@{pid}/cgroup r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{sys}/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  @{sys}/fs/cgroup/system.slice/roswell-vgwd.service/{,**/}cpu.max r,
+
+  signal (receive) set=(term kill) peer=roswell-vgwd,
+  # The watch asks it to end when it runs replaced files (D315); vgwd
+  # starts it again.
+  signal (receive) set=(term) peer=roswell-vgw-watch,
+
+  include if exists <local/roswell-vgw-api>
+}

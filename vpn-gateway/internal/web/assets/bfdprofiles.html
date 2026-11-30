@@ -1,0 +1,19 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>BFD Profiles</h1>
+  <p class="lead">Timers for BFD sessions. A BGP neighbor or peer profile with BFD names one; without a profile, BFD uses its default timers. The built-in profiles carry the default timers of other vendors, to match a peer of that make.</p></div></div>
+{{template "notes" .}}
+<div class="card flush">
+  {{if .Net.BFDProfiles}}<div class="scroll"><table>
+    <thead><tr><th>Profile</th><th>Settings</th><th>Used by</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range .Net.BFDProfiles}}
+      <tr><td><a href="/routing-profiles/bfd-profile?name={{.Name}}"><strong>{{.Name}}</strong></a>{{if .Builtin}} <span class="chip plain">built-in</span>{{end}}</td>
+        <td>{{if .Summary}}{{.Summary}}{{else}}<span class="muted">default timers</span>{{end}}</td>
+        <td>{{range .UsedBy}}<div class="small">{{.}}</div>{{else}}<span class="state unused">unused</span>{{end}}</td>
+        <td>{{.Comment}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No BFD profile.</strong></div>{{end}}
+  {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing-profiles/bfd-profile?new=1">Add BFD Profile</a></div>{{end}}
+</div>
+{{template "bottom" .}}

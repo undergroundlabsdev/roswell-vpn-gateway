@@ -1,0 +1,26 @@
+# Certificate authentication both ways: our certificate "gw1-cert" (issued by
+# a CA, key on this host), the peer validated against trusted CA "peer-root"
+# and additionally pinned to its certificate "peer-cert"; IDs default to the
+# addresses (the certificates carry them as IP SANs). No secrets file.
+# The certificates themselves live in /etc/swanctl/x509, x509ca (SPEC §8).
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+tunnel_interfaces:
+  - {name: xfrm-50, if_id: 50}
+gateways:
+  - name: hq-pan-cert
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: 192.0.2.50
+    ike_profile: p1-NSA-CNSA1-GCM-256
+    auth:
+      local: {method: certificate, cert: gw1-cert}
+      peer: {method: certificate, ca: peer-root, cert: peer-cert}
+tunnels:
+  - name: hq-pan-cert-t1
+    gateway: hq-pan-cert
+    ipsec_profile: p2-NSA-SuiteB-GCM-256
+    tunnel_interface: xfrm-50
+    proxy_id_local: ["10.20.0.0/16"]
+    proxy_id_remote: ["10.0.0.0/8"]
+    negotiation: initiate

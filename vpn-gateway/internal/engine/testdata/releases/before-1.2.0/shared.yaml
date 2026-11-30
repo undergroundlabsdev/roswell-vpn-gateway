@@ -1,0 +1,529 @@
+schema_version: 2
+interfaces:
+  - label: OUT-01
+  - label: OUT-02
+    comment: second outside network, VLAN-3105
+  - label: OUT-03
+    comment: third outside network, VLAN-3106
+  - label: OUT-04
+    comment: fourth outside network, VLAN-3107
+  - label: IN-01
+    virtual_router: VR-01
+  - label: IN-02
+    virtual_router: VR-02
+    comment: second inside network in its own Virtual Router, VLAN-2002
+  - label: IN-03
+    virtual_router: VR-01
+    comment: third inside network, VLAN-2003
+virtual_routers:
+  - name: VR-01
+  - name: VR-02
+    comment: a second Virtual Router, so far with one inside network only
+tunnel_interfaces:
+  - id: 1
+    virtual_router: VR-01
+  - id: 2
+    virtual_router: VR-01
+    comment: to the Check Point
+  - id: 3
+    virtual_router: VR-01
+    comment: to project 1's dev-debian13-01
+  - id: 4
+    virtual_router: VR-01
+    comment: to project 1's dev-debian13-02
+  - id: 5
+    virtual_router: VR-01
+    comment: to dev-debian13-01 over IPv6 outside addresses
+  - id: 6
+    virtual_router: VR-01
+    comment: to dev-debian13-02 from the second outside interface
+  - id: 7
+    virtual_router: VR-01
+    comment: to the Libreswan peer from the third outside interface
+  - id: 8
+    virtual_router: VR-01
+    comment: to the Libreswan peer with certificates
+  - id: 9
+    virtual_router: VR-01
+    comment: to the Libreswan peer from the fourth outside interface
+  - id: 10
+    virtual_router: VR-02
+    comment: to dev-debian13-01, ending in the second Virtual Router
+loopbacks:
+  - id: 1
+    virtual_router: VR-01
+    comment: each member's network behind the Check Point tunnel
+ike_profiles:
+  - name: p1-strong-cbc
+    version: 2
+    encryption:
+      - aes256
+    integrity:
+      - sha512
+    dh:
+      - ecp521
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd:
+      enabled: true
+      interval: 10s
+      action: restart
+    comment: AES-256-CBC, SHA-512, group 21
+  - name: p1-checkpoint
+    version: 2
+    encryption:
+      - aes256
+    integrity:
+      - sha256
+    dh:
+      - modp2048
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd:
+      enabled: true
+      interval: 10s
+      action: restart
+    comment: what the Check Point community Roswell-Cluster is set to
+  - name: p1-ikev1-lab
+    version: 1
+    encryption:
+      - aes256
+    integrity:
+      - sha256
+    dh:
+      - modp2048
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd:
+      enabled: true
+      interval: 10s
+      action: restart
+    comment: IKEv1 for the lab
+ipsec_profiles:
+  - name: p2-strong-cbc
+    protocol: esp
+    encryption:
+      - aes256
+    integrity:
+      - sha512
+    pfs_dh: ecp521
+    lifetime: 1h
+    anti_replay:
+      enabled: true
+      window: 128
+    copy_df: false
+    copy_tos: false
+  - name: p2-checkpoint
+    protocol: esp
+    encryption:
+      - aes256
+    integrity:
+      - sha256
+    lifetime: 1h
+    anti_replay:
+      enabled: true
+      window: 128
+    copy_df: false
+    copy_tos: false
+  - name: p2-ikev1-lab
+    protocol: esp
+    encryption:
+      - aes256
+    integrity:
+      - sha256
+    pfs_dh: modp2048
+    lifetime: 1h
+    anti_replay:
+      enabled: true
+      window: 128
+    copy_df: false
+    copy_tos: false
+vpn_connections:
+  - name: checkpoint
+    peer_address: 10.30.103.103
+    auth:
+      local:
+        method: certificate
+      peer:
+        method: certificate
+        ca: cp-ica
+    ike_profile: p1-checkpoint
+    ipsec_profile: p2-checkpoint
+    tunnel_interface: TUN-02
+    proxy_id_family: ipv4
+    comment: Check Point R82, certificates, one tunnel from each member
+  - name: p1-lab-pq
+    peer_address: 10.30.101.101
+    peer_id:
+      type: fqdn
+      value: dev01.lab.test
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-01-not-a-real-one
+    ike_profile: p1-NSA-CNSA2-GCM-256
+    ipsec_profile: p2-NSA-CNSA2-GCM-256
+    tunnel_interface: TUN-03
+    proxy_id_family: both
+    proxy_id_local:
+      - 10.201.20.0/24
+      - fd00:201:20::/64
+    proxy_id_remote:
+      - 172.16.101.0/24
+      - fd10:201::/64
+    comment: project 1 lab gateway, CNSA 2.0 with ML-KEM-1024, from gw1 only
+  - name: p1-site2-v1
+    peer_address: 10.30.102.102
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-02-not-a-real-one
+    ike_profile: p1-ikev1-lab
+    ipsec_profile: p2-ikev1-lab
+    tunnel_interface: TUN-04
+    proxy_id_family: ipv4
+    proxy_id_local:
+      - 10.201.21.0/24
+    proxy_id_remote:
+      - 172.16.102.0/24
+    comment: project 1 site 2, IKEv1, from gw2 only
+  - name: p1-lab-v6
+    peer_address: fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-03-not-a-real-one
+    ike_profile: p1-IETF-RFC8247
+    ipsec_profile: p2-IETF-RFC8221
+    tunnel_interface: TUN-05
+    proxy_id_family: ipv6
+    proxy_id_local:
+      - fd00:201:21::/64
+    proxy_id_remote:
+      - fd10:101::/64
+    comment: project 1 lab gateway over IPv6 outside addresses, RFC 8247 profile, from gw2 only
+  - name: p1-site2-out2
+    peer_address: 10.30.102.102
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-04-not-a-real-one
+    ike_profile: p1-NIST-SP800-77r1
+    ipsec_profile: p2-NIST-SP800-77r1
+    tunnel_interface: TUN-06
+    proxy_id_family: ipv4
+    proxy_id_local:
+      - 10.201.20.0/24
+    proxy_id_remote:
+      - 192.168.102.0/24
+    negotiation: on_demand
+    comment: project 1 site 2 from the second outside interface, NIST profile, starts on demand, from gw1 only
+  - name: libreswan-out3
+    peer_address: 31.8.0.21
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-05-not-a-real-one
+    ike_profile: p1-NIST-SP800-77r1
+    ipsec_profile: p2-NIST-SP800-77r1
+    tunnel_interface: TUN-07
+    proxy_id_family: ipv4
+    proxy_id_local:
+      - 10.201.20.0/24
+    proxy_id_remote:
+      - 10.208.0.0/24
+    comment: Libreswan 5 on AlmaLinux 10 (roswell-libreswan), from the third outside interface, from gw1 only
+  - name: libreswan-cert
+    peer_address: 31.8.0.21
+    peer_id:
+      type: fqdn
+      value: lsw.roswell.test
+    auth:
+      local:
+        method: certificate
+      peer:
+        method: certificate
+        ca: lsw-ca
+    ike_profile: p1-swanctl-tui-Default
+    ipsec_profile: p2-swanctl-tui-Default
+    tunnel_interface: TUN-08
+    proxy_id_family: ipv4
+    proxy_id_local:
+      - 10.201.21.0/24
+    proxy_id_remote:
+      - 10.209.0.0/24
+    negotiation: wait
+    comment: Libreswan with certificates (its RSA, ours ECDSA); the peer starts it, from gw2 only
+  - name: libreswan-out4
+    peer_address: 31.8.0.21
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-06-not-a-real-one
+    ike_profile: p1-strong-cbc
+    ipsec_profile: p2-strong-cbc
+    tunnel_interface: TUN-09
+    proxy_id_family: ipv4
+    proxy_id_local:
+      - 10.204.20.0/24
+    proxy_id_remote:
+      - 10.210.0.0/24
+    comment: second path to the Libreswan peer, from the fourth outside interface, from gw1 only
+  - name: p1-lab-vr2
+    peer_address: 10.30.101.101
+    auth:
+      local:
+        method: psk
+      peer:
+        method: psk
+      psk: fixture-secret-07-not-a-real-one
+    ike_profile: p1-BSI-TR02102-3
+    ipsec_profile: p2-BSI-TR02102-3
+    tunnel_interface: TUN-10
+    proxy_id_family: ipv4
+    proxy_id_local:
+      - 10.202.20.0/24
+    proxy_id_remote:
+      - 192.168.101.0/24
+    comment: ends in VR-02; BSI profile with Brainpool curves; from gw1's second outside interface
+  - name: site-b
+    peer_address: siteb.lab.test
+    peer_id:
+      type: fqdn
+      value: gw2.lab.test
+    auth:
+      local:
+        method: certificate
+      peer:
+        method: certificate
+        ca: lab-ca
+    ike_profile: p1-swanctl-tui-Default
+    ipsec_profile: p2-swanctl-tui-Default
+    tunnel_interface: TUN-01
+    proxy_id_family: both
+gateways:
+  - uuid: cf61d42d-5d44-4c47-9bd8-63845817669d
+    name: roswell-gw1
+    interfaces:
+      - label: OUT-01
+        addresses:
+          - 10.30.104.11/24
+          - fd00:7ac0:face:3104::11/64
+        gateways:
+          - 10.30.104.1
+          - fd00:7ac0:face:3104::1
+      - label: OUT-02
+        addresses:
+          - 31.5.0.11/24
+          - 3105::11/64
+        gateways:
+          - 31.5.0.1
+          - 3105::1
+      - label: OUT-03
+        addresses:
+          - 31.6.0.11/24
+          - 3106::11/64
+        gateways:
+          - 31.6.0.1
+          - 3106::1
+      - label: OUT-04
+        addresses:
+          - 31.7.0.11/24
+          - 3107::11/64
+        gateways:
+          - 31.7.0.1
+          - 3107::1
+      - label: IN-01
+        addresses:
+          - 10.201.20.1/24
+          - fd00:201:20::1/64
+      - label: IN-02
+        addresses:
+          - 10.202.20.1/24
+          - fd00:202:20::1/64
+      - label: IN-03
+        addresses:
+          - 10.204.20.1/24
+    tunnel_interfaces:
+      - id: 1
+        addresses:
+          - 169.254.1.1/30
+          - fd00:ffff:1::1/64
+    loopbacks:
+      - id: 1
+        addresses:
+          - 10.221.1.1/32
+    virtual_routers:
+      - name: VR-01
+        static_routes:
+          - destination: 192.168.103.0/24
+            next_hop: interface
+            interface: TUN-02
+            comment: behind the Check Point
+          - destination: 172.16.101.0/24
+            next_hop: interface
+            interface: TUN-03
+            comment: behind dev-debian13-01
+          - destination: fd10:201::/64
+            next_hop: interface
+            interface: TUN-03
+          - destination: 10.208.0.0/24
+            next_hop: interface
+            interface: TUN-07
+            comment: behind the Libreswan peer
+          - destination: 10.210.0.0/24
+            next_hop: interface
+            interface: TUN-09
+            comment: behind the Libreswan peer by the fourth outside
+          - destination: 192.168.102.0/24
+            next_hop: interface
+            interface: TUN-06
+            comment: behind dev-debian13-02 by the second outside
+        bgp:
+          asn: 65001
+          router_id: 10.201.20.1
+          networks:
+            - 10.201.20.0/24
+            - fd00:201:20::/64
+          neighbors:
+            - address: 169.254.1.2
+              remote_as: 65003
+              description: site B over TUN-01
+              bfd: true
+            - address: fd00:ffff:1::2
+              remote_as: 65003
+              bfd: true
+      - name: VR-02
+        static_routes:
+          - destination: 192.168.101.0/24
+            next_hop: interface
+            interface: TUN-10
+            comment: behind dev-debian13-01
+    vpn_connections:
+      - name: checkpoint
+        outside_interface: OUT-01
+        local_address: 10.30.104.11
+        local_cert: cp-gw1
+      - name: p1-lab-pq
+        outside_interface: OUT-01
+        local_address: 10.30.104.11
+        local_id:
+          type: fqdn
+          value: roswell-gw1.lab.test
+      - name: p1-site2-out2
+        outside_interface: OUT-02
+        local_address: 31.5.0.11
+      - name: libreswan-out3
+        outside_interface: OUT-03
+        local_address: 31.6.0.11
+      - name: libreswan-out4
+        outside_interface: OUT-04
+        local_address: 31.7.0.11
+      - name: p1-lab-vr2
+        outside_interface: OUT-02
+        local_address: 31.5.0.11
+      - name: site-b
+        outside_interface: OUT-01
+        local_address: 10.30.104.11
+        local_id:
+          type: fqdn
+          value: gw1.lab.test
+        local_cert: gw1
+  - uuid: 6a3f3c69-7b58-4281-91e5-21804272c91e
+    name: roswell-gw2
+    interfaces:
+      - label: OUT-01
+        addresses:
+          - 10.30.104.12/24
+          - fd00:7ac0:face:3104::12/64
+        gateways:
+          - 10.30.104.1
+          - fd00:7ac0:face:3104::1
+      - label: OUT-02
+        addresses:
+          - 31.5.0.12/24
+          - 3105::12/64
+        gateways:
+          - 31.5.0.1
+          - 3105::1
+      - label: OUT-03
+        addresses:
+          - 31.6.0.12/24
+          - 3106::12/64
+        gateways:
+          - 31.6.0.1
+          - 3106::1
+      - label: OUT-04
+        addresses:
+          - 31.7.0.12/24
+          - 3107::12/64
+        gateways:
+          - 31.7.0.1
+          - 3107::1
+      - label: IN-01
+        addresses:
+          - 10.201.21.2/24
+          - fd00:201:21::2/64
+      - label: IN-02
+        addresses:
+          - 10.202.21.2/24
+          - fd00:202:21::2/64
+      - label: IN-03
+        addresses:
+          - 10.204.21.2/24
+    loopbacks:
+      - id: 1
+        addresses:
+          - 10.221.2.1/32
+    virtual_routers:
+      - name: VR-01
+        static_routes:
+          - destination: 192.168.103.0/24
+            next_hop: interface
+            interface: TUN-02
+            comment: behind the Check Point
+          - destination: 172.16.102.0/24
+            next_hop: interface
+            interface: TUN-04
+            comment: behind dev-debian13-02
+          - destination: fd10:101::/64
+            next_hop: interface
+            interface: TUN-05
+            comment: behind dev-debian13-01 over IPv6
+          - destination: 10.209.0.0/24
+            next_hop: interface
+            interface: TUN-08
+            comment: behind the Libreswan peer
+    vpn_connections:
+      - name: checkpoint
+        outside_interface: OUT-01
+        local_address: 10.30.104.12
+        local_cert: cp-gw2
+      - name: p1-site2-v1
+        outside_interface: OUT-01
+        local_address: 10.30.104.12
+      - name: libreswan-cert
+        outside_interface: OUT-01
+        local_address: 10.30.104.12
+        local_id:
+          type: fqdn
+          value: gw2.roswell.test
+        local_cert: lsw-gw2
+      - name: p1-lab-v6
+        outside_interface: OUT-01
+        local_address: fd00:7ac0:face:3104::12

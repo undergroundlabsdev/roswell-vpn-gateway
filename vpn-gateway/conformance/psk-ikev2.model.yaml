@@ -1,0 +1,52 @@
+# Authoritative worked example of the model file (SPEC §2.2). Cross-references are by object name.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true, description: "WAN"}
+addresses:
+  - {name: aws_use1_t1, value: 198.51.100.7, comment: "AWS us-east-1 tunnel 1 outside IP", tags: [aws]}
+tags:
+  - {name: aws, color: orange, comment: "Amazon VPNs"}
+ike_profiles:
+  - name: default
+    version: 2
+    encryption: [aes256]
+    integrity: [sha256]
+    dh: [ecp256]
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd: {enabled: true, interval: 10s, action: restart}
+ipsec_profiles:
+  - name: default
+    protocol: esp
+    encryption: [aes256]
+    integrity: [sha256]
+    pfs_dh: ecp256
+    lifetime: 1h
+    anti_replay: {enabled: true, window: 128}
+    copy_df: true
+    copy_tos: false
+tunnel_interfaces:
+  - {name: xfrm-1, if_id: 1, address: 10.200.0.2/30, mtu: 1400}
+gateways:
+  - name: aws-use1-1
+    enabled: true
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: aws_use1_t1          # object name; a raw IP is also valid
+    ike_profile: default
+    auth:
+      local:  {method: psk}
+      peer:   {method: psk}
+      psk: "CHANGE-ME-example-secret"   # stored 0600; never rendered into the main conf
+    ids:
+      local: {type: ipv4, value: 203.0.113.10}
+      peer:  {type: ipv4, value: 198.51.100.7}
+tunnels:
+  - name: aws-use1-1-t1
+    enabled: true
+    gateway: aws-use1-1
+    ipsec_profile: default
+    tunnel_interface: xfrm-1
+    proxy_id_local: []                 # empty => default 0.0.0.0/0, ::/0 rendered explicitly
+    proxy_id_remote: []
+    negotiation: initiate              # initiate | on_demand | wait

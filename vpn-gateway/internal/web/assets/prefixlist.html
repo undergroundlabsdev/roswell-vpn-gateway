@@ -1,0 +1,30 @@
+{{template "top" .}}
+{{with .PrefixForm}}
+<div class="pagehead"><div class="titles"><p class="crumb">Routing Profiles › <a href="/routing-profiles/prefix-lists">Prefix Lists</a> ›</p>
+  <h1>{{if .New}}Add prefix list{{else}}Prefix list {{.Name}}{{end}}</h1>
+  <p class="lead">Entries are tried in order; the first that fits a network decides. A network that fits none is not matched. A list may hold IPv4 and IPv6.</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/routing-profiles/prefix-list" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <fieldset>
+    {{if .New}}<label for="name">Name</label>
+    <input class="narrow" id="name" name="name" type="text" spellcheck="false" maxlength="32" value="{{.Name}}">
+    <p class="hint">Letters, digits, hyphens and underscores. It cannot be changed later.</p>{{else}}<input type="hidden" name="name" value="{{.Name}}">{{end}}
+    <label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+  </fieldset>
+  <fieldset><legend>Entries</legend>
+    {{listbox "entries" "" .Shown true}}
+    <p class="hint">A network alone fits that network exactly. With ge and le it fits the networks inside it whose prefix length is in that range: 10.2.0.0/16 le 24 fits 10.2.0.0/16 and 10.2.9.0/24, not 10.2.9.128/25. Every route: 0.0.0.0/0 le 32 and ::/0 le 128. An entry permits; begin it with the word deny to make it deny.</p>
+  </fieldset>
+  {{if not .New}}<p class="muted small">{{if .UsedBy}}Used by: {{range $i, $u := .UsedBy}}{{if $i}}; {{end}}{{$u}}{{end}}.{{else}}Not used yet.{{end}}</p>{{end}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/routing-profiles/prefix-lists">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

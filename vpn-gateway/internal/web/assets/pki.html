@@ -1,0 +1,115 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles">
+{{if eq .PKIView "cas"}}<h1>Certificate Authorities</h1>
+  <p class="lead">CAs this gateway runs. They issue this gateway's certificates and sign the requests of peers (an ASA, a FortiGate, a Check Point, another gateway); certificates they issue are accepted from peers. A CA's key never leaves the gateway.</p>
+{{else if eq .PKIView "trusted"}}<h1>Trusted CAs</h1>
+  <p class="lead">CAs of other organisations. A VPN Connection that names one accepts the peer certificates it issued.</p>
+{{else}}<h1>Certificates</h1>
+  <p class="lead">This gateway's certificates with their keys, and single peer certificates. Needed only for VPN Connections that use certificates.</p>{{end}}
+</div></div>
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+{{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
+{{if .PEM}}<div class="card" id="shown"><h2>{{.PEMName}}</h2><p class="muted">Give this to the peer's administrator. It holds no secret.</p><pre class="box">{{.PEM}}</pre>
+  {{if .CAPEM}}<h3>The CA's certificate</h3><p class="muted">The peer trusts this CA, so that it accepts this gateway's certificate too. It holds no secret.</p><pre class="box">{{.CAPEM}}</pre>{{end}}
+  <form method="post" action="{{.PKIPath}}" class="actions"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="name" value="{{.PEMName}}">
+    <a class="button quiet" href="{{.PKIPath}}">Close</a>
+    {{if and .CanWrite (not .PEMKeep)}}<button class="danger right" type="submit" name="action" value="delete">Delete</button>{{end}}
+  </form></div>{{end}}
+
+{{$here := .PKIPath}}
+{{$shown := 0}}
+<div class="card flush">
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th>{{if eq .PKIView "certs"}}<th>Owner</th>{{end}}<th>Subject</th>
+      <th>{{if eq .PKIView "cas"}}Certificates issued{{else if eq .PKIView "trusted"}}Revocation list{{else}}Names in it{{end}}</th><th>Valid until</th></tr></thead>
+    <tbody>
+    {{range .PKI}}{{if inView $.PKIView .Kind}}{{$shown = inc $shown}}
+      <tr><td><a href="{{$here}}?show={{.Name}}#shown"><strong>{{.Name}}</strong></a></td>
+        {{if eq $.PKIView "certs"}}<td>{{if eq .Kind "cert"}}this gateway's{{else}}a peer's{{end}}</td>{{end}}
+        <td class="small">{{.Subject}}</td>
+        <td>{{if eq $.PKIView "cas"}}{{.Issued}}{{else if eq $.PKIView "trusted"}}{{if .CRLUntil}}valid until {{.CRLUntil}}{{else}}<span class="muted">none</span>{{end}}
+          {{else}}{{range .Names}}<code>{{.}}</code><br>{{end}}{{end}}</td>
+        <td>{{.NotAfter}}</td></tr>
+    {{end}}{{end}}
+    </tbody>
+  </table></div>
+  {{if not $shown}}<div class="empty">{{if eq .PKIView "cas"}}<strong>No CA on this gateway.</strong>Create one to issue certificates for this gateway and its peers.
+    {{else if eq .PKIView "trusted"}}<strong>No trusted CA.</strong>Import the CA of a peer's organisation to accept the certificates it issued.
+    {{else}}<strong>No certificates yet.</strong>They are only needed for VPN Connections that use certificates. A pre-shared key needs none.{{end}}</div>{{end}}
+</div>
+
+{{if and (eq .PKIView "cas") .ShownCA}}{{range .PKI}}{{if and (eq .Kind "ca") (eq .Name $.ShownCA)}}
+<div class="card flush"><h2 class="pad">Certificates it issued</h2>
+  {{if .Certs}}<div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Serial</th><th>Subject</th><th>For</th><th>Valid until</th><th>State</th>{{if $.CanWrite}}<th></th>{{end}}</tr></thead>
+    <tbody>{{$ca := .Name}}{{range .Certs}}
+      <tr><td>{{if .Signed}}<a href="{{$here}}?show={{$ca}}&amp;serial={{.Serial}}#shown"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}</td>
+        <td><code>{{.Serial}}</code></td><td class="small">{{.Subject}}</td>
+        <td>{{if .Signed}}a peer, signed from a request{{else}}this gateway's{{end}}</td>
+        <td>{{.NotAfter}}</td><td>{{if .Revoked}}<span class="bad">revoked</span>{{else}}valid{{end}}</td>
+        {{if $.CanWrite}}<td>{{if not .Revoked}}<form method="post" action="{{$here}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ca" value="{{$ca}}"><input type="hidden" name="serial" value="{{.Serial}}">
+          <button class="danger small" type="submit" name="action" value="revoke">Revoke</button></form>{{end}}</td>{{end}}</tr>
+    {{end}}</tbody></table></div>
+  <p class="hint pad">A revoked certificate is on the CA's revocation list: a peer that shows it is refused at once. Signed from a request: the key is the peer's and never came here.</p>
+  {{else}}<div class="empty">It has issued none.</div>{{end}}
+</div>{{end}}{{end}}{{end}}
+{{if .CanWrite}}
+{{if eq .PKIView "cas"}}
+<details><summary>Create a CA on this gateway</summary>
+  <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="grid"><div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
+      <div><label>Common name (optional)<input name="cn" type="text"></label></div></div>
+    <div class="actions"><button type="submit" name="action" value="ca-create">Create</button></div>
+  </form></details>
+<details><summary>Sign a certificate request</summary>
+  <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p class="hint">For a peer that makes its own key and a request (CSR): an ASA, a FortiGate, a Check Point, another gateway. The key stays on the peer; you get its certificate back, and this gateway accepts it from that peer.</p>
+    <div class="grid"><div><label>CA<select name="ca">{{range .PKI}}{{if eq .Kind "ca"}}<option>{{.Name}}</option>{{end}}{{end}}</select></label></div>
+      <div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label>
+        <p class="hint">What the certificate is called here, for instance the peer's name.</p></div></div>
+    <label>The request: paste the PEM text<textarea name="pem" rows="8" spellcheck="false" required></textarea></label>
+    <label>Names in the certificate, one per line (optional)<textarea name="sans" rows="3" spellcheck="false"></textarea></label>
+    <p class="hint">Empty: the names in the request. Fill them in when the request has a common name alone: the peer's IKE identity (its address or host name) must be one of them. Valid for two years.</p>
+    <div class="actions"><button type="submit" name="action" value="sign">Sign</button></div>
+  </form></details>
+{{else if eq .PKIView "trusted"}}
+<details><summary>Import a CA to trust</summary>
+  <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="kind" value="import-trust">
+    <label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label>
+    <label>The CA's certificate: paste the PEM text<textarea name="pem" rows="6" spellcheck="false" required></textarea></label>
+    <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
+  </form></details>
+<details><summary>Import a revocation list for a trusted CA</summary>
+  <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="kind" value="import-crl">
+    <label>Trusted CA<select name="name">{{range .PKI}}{{if eq .Kind "trusted"}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
+    <label>Revocation list: paste the PEM text<textarea name="pem" rows="6" spellcheck="false" required></textarea></label>
+    <p class="hint">Certificates on the list are refused from then on.</p>
+    <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
+  </form></details>
+{{else}}
+<details><summary>Issue a certificate for this gateway</summary>
+  <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="grid"><div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
+      <div><label>CA<select name="ca">{{range .PKI}}{{if eq .Kind "ca"}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
+        <p class="hint">One of this gateway's <a href="/objects/cas">Certificate Authorities</a>.</p></div>
+      <div><label>Common name (optional)<input name="cn" type="text"></label></div></div>
+    <label>Names in the certificate, one per line<textarea name="sans" rows="3" spellcheck="false"></textarea></label>
+    <p class="hint">Addresses and host names. A VPN Connection's local ID must be one of them.</p>
+    <div class="actions"><button type="submit" name="action" value="issue">Issue</button></div>
+  </form></details>
+<details><summary>Import a certificate</summary>
+  <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="grid"><div><label>Whose<select name="kind" data-seg>
+        <option value="import-cert">This gateway's, with its key</option>
+        <option value="import-peer">A peer's own certificate</option></select></label></div>
+      <div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div></div>
+    <label>Certificate: paste the PEM text<textarea name="pem" rows="6" spellcheck="false" required></textarea></label>
+    <label>Private key (PEM text), only with this gateway's certificate<textarea name="key_pem" rows="4" spellcheck="false"></textarea></label>
+    <p class="hint">The key is kept by the gateway and never shown again.</p>
+    <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
+  </form></details>
+{{end}}
+{{end}}
+{{template "bottom" .}}

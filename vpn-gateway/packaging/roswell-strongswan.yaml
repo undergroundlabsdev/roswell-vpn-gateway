@@ -1,0 +1,32 @@
+# nfpm definition: the lab's own strongSwan build (D10, D78, D110). Not part
+# of the product since D268: a gateway runs the distribution's strongSwan.
+# Built by "make lab-strongswan" for lab peers that test newer algorithms.
+# STAGE is the directory "make install DESTDIR=..." of strongSwan wrote to.
+# Its own package, so a strongSwan security fix ships without a product
+# release. Installed under /opt/roswell/strongswan: it does not clash with
+# a distribution strongSwan, and nothing starts it but vgwd.
+name: roswell-strongswan
+arch: ${GOARCH}
+platform: linux
+version: ${STRONGSWAN_VERSION}
+release: ${STRONGSWAN_RELEASE}
+section: net
+priority: optional
+maintainer: undergroundlabs <undergroundlabsdev@protonmail.com>
+description: |
+  strongSwan IKE daemon, built for the Roswell VPN Gateway
+  Plain charon with swanctl, IKEv1 and IKEv2, all cryptography through
+  OpenSSL. Started only by the gateway's supervisor, once per outside
+  routing instance.
+homepage: https://www.strongswan.org
+license: GPL-2.0-or-later
+depends:
+  - libssl3t64 (>= 3.5.0)
+  - libcap2
+contents:
+  - src: ${STAGE}/opt/roswell/strongswan
+    dst: /opt/roswell/strongswan
+    type: tree
+  - src: ${STAGE}/etc/roswell/strongswan
+    dst: /etc/roswell/strongswan
+    type: tree

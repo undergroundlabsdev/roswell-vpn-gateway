@@ -1,0 +1,33 @@
+{{template "top" .}}
+{{template "mgmttabs" .}}
+<p class="lead">Read-only monitoring of this gateway by a network management system. SNMP version 3 only, with every user authenticated and encrypted; nothing can be changed through it.</p>
+{{with .SNMP}}
+<form method="post" action="/management/snmp" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Administrative State</strong></span></label>
+    <p class="hint">Beside the system and its interfaces, the routing daemon shows what its SNMP module has: the BGP neighbors with their state, and little of OSPF. Enabling or disabling SNMP restarts the routing daemons once: BGP and OSPF sessions drop for a few seconds. It answers on the management interfaces that are open to SNMP (the IP Address tab, the interface's page), to the managers below, and to nobody else.</p>
+    <label for="contact">Contact</label>
+    <input id="contact" name="contact" type="text" maxlength="120" value="{{.Contact}}"{{if not $.CanWrite}} readonly{{end}}>
+    <label for="location">Location</label>
+    <input id="location" name="location" type="text" maxlength="120" value="{{.Location}}"{{if not $.CanWrite}} readonly{{end}}>
+  </fieldset>
+  <fieldset><legend>Managers</legend>
+    {{listbox "managers" "" .Managers $.CanWrite}}
+    <p class="hint">The monitoring systems that may ask: an address such as 10.1.2.3, or a network such as 10.1.2.0/24. IPv4 and IPv6.</p>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster.</p>{{end}}
+</form>
+<div class="card flush">
+  <h2>Users</h2>
+  {{if .Users}}<div class="scroll"><table>
+    <thead><tr><th>User</th><th>Authentication</th><th>Privacy</th><th>Comment</th></tr></thead>
+    <tbody>{{range .Users}}
+      <tr><td>{{if $.CanWrite}}<a href="/management/snmp/user?name={{.Name}}"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}</td><td>{{.AuthText}}</td><td>{{.PrivacyText}}</td><td>{{.Comment}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No SNMP user.</strong>SNMP cannot be enabled without one.</div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/management/snmp/user?new=1">Add User</a></div>{{end}}
+</div>
+{{end}}
+{{template "bottom" .}}

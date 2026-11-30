@@ -1,0 +1,82 @@
+{{template "top" .}}
+{{with .RuleForm}}
+<div class="pagehead"><div class="titles"><p class="crumb">Routing Profiles › <a href="/routing-profiles/route-maps">Route Maps</a> › {{if .NewMap}}{{.Map}}{{else}}<a href="/routing-profiles/route-map?name={{.Map}}">{{.Map}}</a>{{end}} ›</p>
+  <h1>{{if .NewMap}}First rule of route map {{.Map}}{{else if .New}}Add rule to {{.Map}}{{else}}Rule {{inc .Index}} of {{.Map}}{{end}}</h1>
+  <p class="lead">A route must fit everything on the Match tab. With nothing there, the rule matches every route.</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/routing-profiles/route-map/rule" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="name" value="{{.Map}}">
+  <input type="hidden" name="comment" value="{{.MapComment}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="index" value="{{.Index}}">
+  <input type="hidden" name="tab" value="{{$.Tab}}">
+  <div class="tabs" role="group" aria-label="Parts of the rule">
+    <button type="submit" name="action" value="tab-general" data-tab="general" formnovalidate{{if eq $.Tab "general"}} aria-current="page"{{end}}>General</button>
+    <button type="submit" name="action" value="tab-match" data-tab="match" formnovalidate{{if eq $.Tab "match"}} aria-current="page"{{end}}>Match</button>
+    <button type="submit" name="action" value="tab-set" data-tab="set" formnovalidate{{if eq $.Tab "set"}} aria-current="page"{{end}}>Set</button>
+    <button type="submit" name="action" value="tab-flow" data-tab="flow" formnovalidate{{if eq $.Tab "flow"}} aria-current="page"{{end}}>Flow</button>
+  </div>
+  <div class="panel" data-panel="general"{{if ne $.Tab "general"}} hidden{{end}}>
+  <fieldset>
+    <label for="act">Action</label>
+    <div class="row narrow"><select id="act" name="rule_action" data-seg>
+      <option value="permit"{{if not .Deny}} selected{{end}}>Permit</option>
+      <option value="deny"{{if .Deny}} selected{{end}}>Deny</option>
+    </select></div>
+    <p class="hint">Permit: the routes pass, with what the Set tab changes. Deny: they are dropped.</p>
+    {{if not .NewMap}}<label for="place">Position</label>
+    <input class="narrow" id="place" name="place" type="text" inputmode="numeric" value="{{.Place}}">
+    <p class="hint">Rules are tried in order. Range: 1 to {{.MaxPlace}}.</p>{{end}}
+  </fieldset>
+{{opts "route-map" "general" .Options "o." "" $.Net ""}}
+  </div>
+  <div class="panel" data-panel="match"{{if ne $.Tab "match"}} hidden{{end}}>
+  <fieldset><legend>Networks</legend>
+    <label for="pl">Prefix List</label>
+    <div class="row narrow"><select id="pl" name="match_prefix_list" data-noseg><option value="">any</option>{{$cur := .PrefixList}}{{range $.Net.PrefixLists}}<option{{if eq .Name $cur}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+    <p class="hint">The destination network of the route.</p>
+  </fieldset>
+  <fieldset><legend>BGP Shortcuts</legend>
+    <label for="com">Community</label>
+    <input class="narrow" id="com" name="community" type="text" spellcheck="false" placeholder="any" value="{{.Community}}">
+    <p class="hint">One community the route carries, without making a list: 65001:100, no-export, no-advertise or local-AS.</p>
+    <label for="oas">Origin AS</label>
+    <input class="narrow" id="oas" name="origin_as" type="text" inputmode="numeric" placeholder="any" value="{{if .OriginAS}}{{.OriginAS}}{{end}}">
+    <p class="hint">The AS that originated the route. Range: 1 to 4294967295.</p>
+    <label for="tas">Transit AS</label>
+    <input class="narrow" id="tas" name="through_as" type="text" inputmode="numeric" placeholder="any" value="{{if .ThroughAS}}{{.ThroughAS}}{{end}}">
+    <p class="hint">An AS anywhere in the path. Range: 1 to 4294967295.</p>
+  </fieldset>
+{{opts "route-map" "match" .Options "o." "" $.Net ""}}
+  </div>
+  <div class="panel" data-panel="set"{{if ne $.Tab "set"}} hidden{{end}}>
+  <fieldset><legend>Common</legend>
+    <label for="lp">Local Preference</label>
+    <input class="narrow" id="lp" name="local_preference" type="text" inputmode="numeric" placeholder="unchanged" value="{{if .LocalPreference}}{{.LocalPreference}}{{end}}">
+    <p class="hint">BGP, inbound. The higher one wins. Range: 1 to 4294967295.</p>
+    <label for="med">Metric</label>
+    <input class="narrow" id="med" name="metric" type="text" inputmode="numeric" placeholder="unchanged" value="{{with .Metric}}{{.}}{{end}}">
+    <p class="hint">MED of a BGP route, cost of a route redistributed into OSPF. The lower one wins. Range: 0 to 4294967295.</p>
+    <div class="label">AS Path Prepend</div>
+    {{listbox "prepend" "" .PrependList $.CanWrite}}
+    <p class="hint">AS numbers put at the front of the path, in this order. A longer path is less preferred. Up to 10 numbers. Range: 1 to 4294967295.</p>
+    <label for="sc">Communities</label>
+    <input class="narrow" id="sc" name="set_communities" type="text" spellcheck="false" placeholder="none" value="{{range $i, $c := .Communities}}{{if $i}} {{end}}{{$c}}{{end}}">
+    <label class="check"><input type="checkbox" name="replace_communities" value="1" data-seg-yes{{if .ReplaceComms}} checked{{end}}><span>Replace the communities the route carries</span></label>
+    <p class="hint">Otherwise they are added to the ones it carries.</p>
+  </fieldset>
+{{opts "route-map" "set" .Options "o." "" $.Net ""}}
+  </div>
+  <div class="panel" data-panel="flow"{{if ne $.Tab "flow"}} hidden{{end}}>
+{{opts "route-map" "flow" .Options "o." "" $.Net ""}}
+  </div>
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="{{if .NewMap}}/routing-profiles/route-maps{{else}}/routing-profiles/route-map?name={{.Map}}{{end}}">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

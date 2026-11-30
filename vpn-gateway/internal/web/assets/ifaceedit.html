@@ -1,0 +1,88 @@
+{{template "top" .}}
+{{with .Net}}
+<div class="pagehead"><div class="titles">
+  <h1>{{if .Port}}Interface {{.Port}}{{else if .New}}{{if .Form.Label}}Set up {{.Form.Label}}{{else}}Add a VLAN interface{{end}}{{else}}Interface {{.Form.Label}}{{end}}</h1>
+  <p class="lead">{{if .IsOutside}}An Outside interface is where VPNs end. It is alone in its own routing instance.
+    {{else if .Form.Label}}An Inside interface faces the networks behind this gateway and belongs to a Virtual Router.
+    {{else if .Port}}This interface is unused. Give it a label: <strong>OUT</strong> faces the peers, <strong>IN</strong> faces your own networks.
+    {{end}}</p></div></div>
+{{end}}
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+{{if .Problems}}<div class="note bad" role="alert"><strong>Saved to the candidate, but it has problems and cannot be committed yet:</strong>
+  <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{with .Net}}
+<form method="post" action="/interfaces/edit" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="fixed" value="{{if .LabelFixed}}1{{end}}">
+  <input type="hidden" name="port" value="{{.Port}}">
+  <input type="hidden" name="type" value="{{.Type}}">
+  <input type="hidden" name="tab" value="{{.Tab}}">
+  <fieldset><legend>Interface</legend>
+    {{if .PortParent}}<p class="muted">VLAN {{.PortVLAN}} on <code>{{.PortParent}}</code>.</p>{{end}}
+    <label for="label">Label</label>
+    {{if .Port}}<div class="row narrow"><select id="label" name="label" data-refresh data-seg>
+        <option value="">no label (unused)</option>
+        {{$cur := .Form.Label}}{{range .Choices}}<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Text}}</option>{{end}}
+      </select><button class="quiet small nojs" type="submit" name="action" value="refresh" formnovalidate>Update</button></div>
+    <p class="hint">Outside faces the peers, Inside faces your own networks. The label is the next free one of its type. Takes effect at the next commit.</p>
+    {{else}}<input class="narrow" id="label" name="label" type="text" value="{{.Form.Label}}" list="labels" spellcheck="false" autocapitalize="characters" required{{if .LabelFixed}} readonly{{end}}>
+    <datalist id="labels">{{range .Assigned}}<option value="{{.}}">{{end}}</datalist>
+    {{end}}
+  </fieldset>
+  <fieldset class="line"><label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Form.Comment}}" maxlength="120">
+  </fieldset>
+  <div class="tabs" role="group" aria-label="Parts of the interface">
+    <button type="submit" name="action" value="tab-ip" data-tab="ip" formnovalidate{{if eq .Tab "ip"}} aria-current="page"{{end}}>IP Addresses</button>
+    {{if or .IsOutside (and (not .Port) (not .Form.Label))}}<button type="submit" name="action" value="tab-gateway" data-tab="gateway" formnovalidate{{if eq .Tab "gateway"}} aria-current="page"{{end}}>Default Gateway</button>{{end}}
+    <button type="submit" name="action" value="tab-advanced" data-tab="advanced" formnovalidate{{if eq .Tab "advanced"}} aria-current="page"{{end}}>Advanced</button>
+    <button type="submit" name="action" value="tab-tags" data-tab="tags" formnovalidate{{if eq .Tab "tags"}} aria-current="page"{{end}}>Tags{{if .Form.Tags}} <span class="count">{{len .Form.Tags}}</span>{{end}}</button>
+  </div>
+  <div class="panel" data-panel="ip"{{if ne .Tab "ip"}} hidden{{end}}>
+  <fieldset>
+    {{if and .Port (not .Form.Label)}}<p class="muted">Choose a label first.</p>
+    {{else}}
+    {{if not .IsOutside}}
+    <label for="vr">Virtual Router</label>
+    <select id="vr" name="virtual_router">{{if not .Form.Label}}<option value="">(none: for a VLAN on an Outside interface)</option>{{end}}
+      {{range .VRs}}<option value="{{.Name}}"{{if eq .Name $.Net.Form.VirtualRouter}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+    <p class="hint">The routing table this interface belongs to.</p>
+    {{end}}
+    {{listbox "addresses" "" .AddressText true}}
+    <p class="hint">IPv4 and IPv6, each with its mask: <code>192.0.2.1/24</code> or <code>192.0.2.1/255.255.255.0</code>.</p>
+    {{end}}
+  </fieldset>
+  </div>
+  {{if or .IsOutside (and (not .Port) (not .Form.Label))}}
+  <div class="panel" data-panel="gateway"{{if ne .Tab "gateway"}} hidden{{end}}>
+  <fieldset>
+    {{if not .IsOutside}}<p class="muted">For a VLAN on an Outside interface only.</p>{{end}}
+    {{listbox "gateways" "" .GatewayText true}}
+    <p class="hint">The router on this network that leads to the VPN peers. One for IPv4, one for IPv6; none if the peers are on this network.</p>
+  </fieldset>
+  </div>
+  {{end}}
+  <div class="panel" data-panel="advanced"{{if ne .Tab "advanced"}} hidden{{end}}>
+  <fieldset class="line">
+    <label for="mtu">MTU</label>
+    <input class="narrow" id="mtu" name="mtu" type="text" inputmode="numeric" value="{{if .Form.MTU}}{{.Form.MTU}}{{end}}" maxlength="5">
+    <p class="hint">Largest packet, in bytes. Empty: 1500.</p>
+  </fieldset>
+  </div>
+  <div class="panel" data-panel="tags"{{if ne .Tab "tags"}} hidden{{end}}>
+  <fieldset>
+    {{tagPicks .Tags .Form.Tags}}
+    <p class="hint">A tag narrows the list of interfaces to those that carry it. It changes nothing the gateway does.</p>
+  </fieldset>
+  </div>
+  <div class="actions">
+    <button type="submit" name="action" value="save">Save</button>
+    <a class="button quiet" href="/interfaces">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete">Delete</button>
+    {{else if and .PortParent (not .Form.Label)}}<button class="danger right" type="submit" name="action" value="delete-vlan" formnovalidate>Delete VLAN</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>
+</form>
+{{end}}
+{{template "bottom" .}}

@@ -1,0 +1,138 @@
+# nfpm definition: the product package (D68). Built by "make package".
+name: roswell-vpn-gateway
+arch: ${GOARCH}
+platform: linux
+version: ${PKG_VERSION}
+release: "1"
+section: net
+priority: optional
+maintainer: undergroundlabs <undergroundlabsdev@protonmail.com>
+description: |
+  Roswell VPN Gateway
+  Turns a minimal Debian 13 install into a site-to-site VPN gateway.
+  Run "vgw-setup" after installing.
+homepage: https://undergroundlabs.dev/roswell-vpn-gateway/
+license: GPL-3.0-or-later
+depends:
+  # The operating system's strongSwan (D267): the daemon the service
+  # manager runs, and swanctl.
+  - charon-systemd
+  - strongswan-swanctl
+  # Part of a minimal Debian install, and stated all the same (D252): the
+  # gateway is managed over SSH, and fetches over HTTPS.
+  - openssh-server
+  # The account store's database engine is the operating system's (D290).
+  - libsqlite3-0
+  - libc6
+  - ca-certificates
+  - frr
+  - frr-pythontools
+  - nftables
+  - chrony
+  - snmpd
+  - frr-snmp
+  - lldpd
+  # Remote syslog (D319): the daemon, and its TLS.
+  - rsyslog
+  - rsyslog-gnutls
+  - keepalived
+  - cryptsetup-bin
+  # The setup wizard's Blink, which makes a port's light flash (D305).
+  - ethtool
+  # The administrator does root's work with sudo; root does not log in (D311).
+  - sudo
+  # The troubleshooting tools (D261).
+  - iputils-ping
+  - traceroute
+  - tcpdump
+contents:
+  - src: bin/vgwd
+    dst: /usr/sbin/vgwd
+    file_info: {mode: 0755}
+  - src: bin/vgw-init
+    dst: /usr/sbin/vgw-init
+    file_info: {mode: 0755}
+  - src: bin/vgw-setup
+    dst: /usr/sbin/vgw-setup
+    file_info: {mode: 0755}
+  # The setup wizard on every console the kernel writes to, the screen's
+  # and a serial one, until the machine is converted (D305, D308).
+  - src: packaging/roswell-setup@.service
+    dst: /usr/lib/systemd/system/roswell-setup@.service
+    file_info: {mode: 0644}
+  # The logo's flying saucer on the console's login screen, and as the
+  # boot loader's background where the install disc sets it (D311);
+  # both drawn by cmd/vgw-setup/ufo_art.py.
+  - src: packaging/roswell.issue
+    dst: /etc/issue.d/roswell.issue
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/roswell-ufo.png
+    dst: /usr/share/roswell-vpn-gateway/ufo.png
+    file_info: {mode: 0644}
+  - src: packaging/roswell-setup-generator
+    dst: /usr/lib/systemd/system-generators/roswell-setup-generator
+    file_info: {mode: 0755}
+  - src: bin/vgw
+    dst: /usr/sbin/vgw
+    file_info: {mode: 0755}
+  - src: bin/vgw-api
+    dst: /usr/sbin/vgw-api
+    file_info: {mode: 0755}
+  - src: bin/vgw-web
+    dst: /usr/sbin/vgw-web
+    file_info: {mode: 0755}
+  - src: bin/vgw-cluster
+    dst: /usr/sbin/vgw-cluster
+    file_info: {mode: 0755}
+  - src: bin/vgw-watch
+    dst: /usr/sbin/vgw-watch
+    file_info: {mode: 0755}
+  # SSH and sudo with the gateway's accounts (D321): the PAM module and
+  # its helper.
+  - src: bin/vgw-auth
+    dst: /usr/sbin/vgw-auth
+    file_info: {mode: 0755}
+  - src: bin/pam_roswell.so
+    dst: /usr/lib/x86_64-linux-gnu/security/pam_roswell.so
+    file_info: {mode: 0644}
+  - src: packaging/sudoers-roswell-admins
+    dst: /etc/sudoers.d/roswell-admins
+    file_info: {mode: 0440}
+  - src: LICENSE
+    dst: /usr/share/doc/roswell-vpn-gateway/copyright
+    file_info: {mode: 0644}
+  # The AppArmor profiles (SPEC §10, D297), loaded by the script below.
+  # Site additions go in /etc/apparmor.d/local/<profile>.
+  - src: packaging/apparmor/roswell-vgwd
+    dst: /etc/apparmor.d/roswell-vgwd
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/apparmor/roswell-vgw-api
+    dst: /etc/apparmor.d/roswell-vgw-api
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/apparmor/roswell-vgw-web
+    dst: /etc/apparmor.d/roswell-vgw-web
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/apparmor/roswell-vgw-cluster
+    dst: /etc/apparmor.d/roswell-vgw-cluster
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/apparmor/roswell-ike
+    dst: /etc/apparmor.d/roswell-ike
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/apparmor/roswell-vgw-watch
+    dst: /etc/apparmor.d/roswell-vgw-watch
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/apparmor/roswell-vgw-auth
+    dst: /etc/apparmor.d/roswell-vgw-auth
+    type: config
+    file_info: {mode: 0644}
+# After an upgrade the running gateway is restarted with the new programs (D159).
+scripts:
+  postinstall: packaging/postinstall.sh
+  postremove: packaging/postremove.sh

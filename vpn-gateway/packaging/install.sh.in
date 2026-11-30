@@ -1,0 +1,84 @@
+#!/bin/sh
+# Roswell VPN Gateway installer (INSTALL §0, §1).
+#
+#   wget -qO- https://undergroundlabs.dev/roswell-vpn-gateway/install.sh | sh
+#
+# It checks the machine, adds the product's signed apt repository, installs
+# the product package and hands over to the setup wizard, vgw-setup, which
+# examines the machine, asks for the settings, shows its plan and changes
+# nothing before the admin chooses Apply.
+#
+# The whole body is inside main, called on the last line: a download cut
+# short runs nothing. Nothing is downloaded here except through apt, after
+# the repository key below is installed.
+set -eu
+
+REPO_URL='@REPO_URL@'
+KEY_SHA256='@KEY_SHA256@'
+KEY_FPR='@KEY_FPR@'
+KEYRING=/usr/share/keyrings/roswell-archive-keyring.gpg
+SOURCE=/etc/apt/sources.list.d/roswell.sources
+PACKAGE=roswell-vpn-gateway
+
+die() {
+	echo "install.sh: $*" >&2
+	exit 1
+}
+
+key() {
+	cat <<'KEY'
+@KEY_BASE64@
+KEY
+}
+
+main() {
+	[ "$(id -u)" = 0 ] || die "run this as root"
+	[ -r /etc/os-release ] || die "cannot tell which operating system this is"
+	. /etc/os-release
+	[ "${ID:-}" = debian ] && [ "${VERSION_ID:-}" = 13 ] ||
+		die "found ${PRETTY_NAME:-an unknown system}; Debian 13 is required"
+	arch=$(dpkg --print-architecture)
+	case "$arch" in
+	amd64) ;;
+	*) die "found architecture $arch; amd64 is required (ARM is not supported)" ;;
+	esac
+	case "$REPO_URL" in
+	https://*) ;;
+	*) [ '@LAB@' = lab ] || die "the repository address is not HTTPS" ;;
+	esac
+
+	echo "Roswell VPN Gateway installer"
+	echo "  repository: $REPO_URL"
+	echo "  signing key: $KEY_FPR"
+
+	# The repository key, checked against the digest written into this
+	# script before it is put in place.
+	tmp=$(mktemp)
+	trap 'rm -f "$tmp"' EXIT
+	key | base64 -d >"$tmp"
+	[ "$(sha256sum "$tmp" | cut -d' ' -f1)" = "$KEY_SHA256" ] || die "the repository key in this script is damaged"
+	install -m 0644 "$tmp" "$KEYRING"
+
+	# Trusted for this repository only (Signed-By).
+	cat >"$SOURCE" <<SRC
+Types: deb
+URIs: $REPO_URL
+Suites: trixie
+Components: main
+Signed-By: $KEYRING
+SRC
+
+	export DEBIAN_FRONTEND=noninteractive
+	case "$REPO_URL" in
+	https://*) dpkg -s ca-certificates >/dev/null 2>&1 || apt-get install -y ca-certificates ;;
+	esac
+	apt-get update
+	apt-get install -y "$PACKAGE"
+
+	echo
+	# The setup wizard (D305) asks its questions on the terminal itself;
+	# standard input here is the pipe this script came through.
+	exec vgw-setup
+}
+
+main "$@"

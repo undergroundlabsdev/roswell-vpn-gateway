@@ -1,0 +1,54 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Ethernet Interfaces</h1>
+  <p class="lead">Click an interface to set its label and addresses. <strong>OUT</strong> faces the peers; <strong>IN</strong> faces your own networks.</p></div></div>
+{{template "notes" .}}
+
+{{with .Over.Other}}<p class="note">The Ethernet interfaces of {{.Name}} and their labels are set on {{.Name}} itself.
+  Below is what {{.Name}} has for each label.</p>{{end}}
+{{tagNote .Net.Tags .Net.Only "interfaces" "/interfaces"}}
+{{template "filterbox" .}}
+<div class="card flush">
+  {{if not .Over.Other}}<h2>Interfaces and VLANs</h2>{{end}}
+  <div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Link</th><th>Speed</th><th>Duplex</th><th>Label</th><th>Addresses</th><th>Virtual Router</th><th>Tags</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range .PortList}}
+      <tr data-find="{{find .}}">
+        <td>{{if $.CanWrite}}<a href="/interfaces/edit?port={{.Device}}"><strong><code>{{.Device}}</code></strong></a>{{else}}<code>{{.Device}}</code>{{end}}<div class="muted small">{{if .Parent}}VLAN {{.VLAN}} on <code>{{.Parent}}</code>{{else}}<code>{{.MAC}}</code>{{end}}</div></td>
+        <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}no link{{end}}</span></td>
+        <td>{{if .SpeedText}}{{.SpeedText}}{{else}}<span class="muted" title="The card does not report it">–</span>{{end}}</td>
+        <td>{{if .DuplexBad}}<span class="state down">{{.DuplexText}}</span>{{else if .Duplex}}{{.DuplexText}}{{else}}<span class="muted" title="The card does not report it">–</span>{{end}}</td>
+        <td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{else}}<span class="muted">Unused</span>{{end}}</td>
+        <td>{{range .Configured}}<code>{{.}}</code><br>{{end}}</td>
+        <td>{{.VR}}</td>
+        <td>{{tagChips $.Net.Tags .Tags "/interfaces"}}</td>
+        <td>{{.Comment}}</td>
+      </tr>
+    {{end}}
+    {{range .Net.Elsewhere}}
+      <tr data-find="{{find .}}">
+        <td>{{if $.Over.Other}}<span class="muted">on {{$.Over.Other.Name}}</span>{{else}}<span class="muted">not on an interface</span>{{end}}</td>
+        <td></td>
+        <td>{{if $.CanWrite}}<a href="/interfaces/edit?label={{.Label}}"><span class="{{chipOf "chip" .Label}}">{{.Label}}</span></a>{{else}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{end}}</td>
+        <td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td>
+        <td>{{if .VirtualRouter}}{{.VirtualRouter}}{{else}}Outside{{end}}</td>
+        <td>{{tagChips $.Net.Tags .Tags "/interfaces"}}</td>
+        <td>{{.Comment}}</td>
+      </tr>
+    {{end}}
+    {{if and (not .PortList) (not .Net.Elsewhere)}}
+      <tr><td colspan="7" class="muted">{{if .Net.Only}}No interface carries that tag.{{else if .Query}}No interface matches.{{else}}No interface besides the management interfaces.{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{if and $.CanWrite (not .Over.Other)}}<div class="actions pad"><a class="button small quiet" href="/interfaces/vlan">Add VLAN</a></div>{{end}}
+</div>
+{{if and .WaitingVLANs (not .Over.Other)}}<p class="note"><strong>VLANs of the other member that are not on this gateway:</strong>
+  {{range $i, $v := .WaitingVLANs}}{{if $i}}, {{end}}{{$v}}{{end}}.
+  This gateway has no Ethernet interface with that label or name. Make each with Add VLAN on the interface that is to carry it.</p>{{end}}
+{{if and .Waiting (not .Over.Other)}}<p class="note"><strong>Labels that wait for an interface on this gateway:</strong>
+  {{range $label, $device := .Waiting}}<span class="{{chipOf "chip" $label}}">{{$label}}</span> {{end}}
+  The other member of the cluster has them, and this gateway has no free interface of the same name. Click the interface that is to carry one and choose it under Label.</p>{{end}}
+{{if not .Over.Other}}<p class="muted small">A label takes effect at the next commit. An interface without a label is unused.
+  Management interfaces are under System, <a href="/management/interface">Management</a>.</p>{{end}}
+{{template "bottom" .}}

@@ -1,0 +1,79 @@
+{{template "top" .}}
+{{with .OSPFIf}}{{$vr := $.VR.Name}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/ospf?vr={{$vr}}">OSPF</a> ›</p>
+  <h1>{{if .New}}Add interface to OSPF{{else}}OSPF on {{.Interface}}{{end}}</h1>
+  <p class="lead">OSPF finds its neighbors on the interface and advertises the interface's networks.</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/routing/ospf/interface" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="vr" value="{{$vr}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="index" value="{{.Index}}">
+  <input type="hidden" name="tab" value="{{$.Tab}}">
+  <div class="tabs" role="group" aria-label="Parts">
+    <button type="submit" name="action" value="tab-general" data-tab="general" formnovalidate{{if eq $.Tab "general"}} aria-current="page"{{end}}>General</button>
+    <button type="submit" name="action" value="tab-timers" data-tab="timers" formnovalidate{{if eq $.Tab "timers"}} aria-current="page"{{end}}>Timers</button>
+    <button type="submit" name="action" value="tab-auth" data-tab="auth" formnovalidate{{if eq $.Tab "auth"}} aria-current="page"{{end}}>Authentication</button>
+    <button type="submit" name="action" value="tab-advanced" data-tab="advanced" formnovalidate{{if eq $.Tab "advanced"}} aria-current="page"{{end}}>Advanced</button>
+  </div>
+  <div class="panel" data-panel="general"{{if ne $.Tab "general"}} hidden{{end}}>
+  <fieldset>
+    <label for="oif">Interface</label>
+    <div class="row narrow"><select id="oif" name="interface" data-noseg><option value="">choose one</option>{{$cur := .Interface}}{{range $.VR.Interfaces}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <label for="area">Area</label>
+    <input class="narrow" id="area" name="area" type="text" spellcheck="false" value="{{.Area}}">
+    <p class="hint">A number, or written like an address: 0 or 0.0.0.0 is the backbone.</p>
+    <label class="check"><input type="checkbox" name="family_ipv4" value="1"{{if .HasFamily "ipv4"}} checked{{end}}><span>OSPFv2 (IPv4)</span></label>
+    <label class="check"><input type="checkbox" name="family_ipv6" value="1"{{if .HasFamily "ipv6"}} checked{{end}}><span>OSPFv3 (IPv6)</span></label>
+    <label for="cost">Cost</label>
+    <input class="narrow" id="cost" name="cost" type="text" inputmode="numeric" placeholder="from the speed" value="{{if .Cost}}{{.Cost}}{{end}}">
+    <label for="net">Network Type</label>
+    <div class="row narrow"><select id="net" name="network">
+      <option value=""{{if eq .Network ""}} selected{{end}}>Default</option>
+      <option value="broadcast"{{if eq .Network "broadcast"}} selected{{end}}>Broadcast</option>
+      <option value="point-to-point"{{if eq .Network "point-to-point"}} selected{{end}}>Point-to-point</option>
+    </select></div>
+    <p class="hint">Default: point-to-point on a Tunnel Interface, broadcast on Ethernet.</p>
+    <label class="check"><input type="checkbox" name="passive" value="1"{{if .Passive}} checked{{end}}><span>Passive: advertise the network, form no adjacency</span></label>
+    <label class="check"><input type="checkbox" name="bfd" value="1"{{if .BFD}} checked{{end}}><span><strong>BFD</strong>: sub-second failure detection</span></label>
+  </fieldset>
+{{opts "ospf-if" "general" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="timers"{{if ne $.Tab "timers"}} hidden{{end}}>
+  <fieldset>
+    <p class="muted">Seconds. Both routers on a link must use the same hello and dead intervals.</p>
+    <label for="hello">Hello Interval</label>
+    <input class="narrow" id="hello" name="hello" type="text" inputmode="numeric" placeholder="10" value="{{if .Hello}}{{.Hello}}{{end}}">
+    <label for="dead">Dead Interval</label>
+    <input class="narrow" id="dead" name="dead" type="text" inputmode="numeric" placeholder="40" value="{{if .Dead}}{{.Dead}}{{end}}">
+    <p class="hint">Give both or neither.</p>
+  </fieldset>
+{{opts "ospf-if" "timers" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="auth"{{if ne $.Tab "auth"}} hidden{{end}}>
+  <fieldset>
+    <label for="key">Key</label>
+    <input class="narrow" id="key" name="key" type="password" autocomplete="new-password" placeholder="{{if .Key}}unchanged; type to replace{{end}}">
+    {{if .Key}}<label class="check"><input type="checkbox" name="key_remove" value="1" data-seg-yes><span>Remove the key</span></label>{{end}}
+    <p class="hint">Without a key the neighbors are not authenticated. Both routers on a link need the same key, key ID and algorithm.</p>
+    <label for="kid">Key ID</label>
+    <input class="narrow" id="kid" name="key_id" type="text" inputmode="numeric" placeholder="1" value="{{if .KeyID}}{{.KeyID}}{{end}}">
+    <label for="alg">Algorithm</label>
+    <div class="row narrow"><select id="alg" name="algorithm">
+      <option value="hmac-sha-256"{{if ne .Algorithm "md5"}} selected{{end}}>HMAC-SHA-256</option>
+      <option value="md5"{{if eq .Algorithm "md5"}} selected{{end}}>MD5 (not in FIPS mode)</option>
+    </select></div>
+  </fieldset>
+  </div>
+  <div class="panel" data-panel="advanced"{{if ne $.Tab "advanced"}} hidden{{end}}>
+{{opts "ospf-if" "advanced" .Options "o." "" $.Net $vr}}
+  </div>
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/routing/ospf?vr={{$vr}}">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

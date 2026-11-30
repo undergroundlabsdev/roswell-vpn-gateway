@@ -1,0 +1,44 @@
+# GCM and the Suite B PRF (D33): the IKE profile has aes-256-gcm and
+# aes-128-gcm with only sha512 chosen, so the PRFs offered are sha512, then
+# the Suite B hashes sha384 (GCM-256) and sha256 (GCM-128), always included
+# (Check Point R82 uses only those). The ESP profile is GCM-only: nothing is
+# added there, GCM authenticates ESP itself.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+ike_profiles:
+  - name: gcm-any-peer
+    version: 2
+    encryption: [aes256gcm16, aes128gcm16]
+    integrity: [sha512]
+    dh: [ecp384]
+    lifetime: 8h
+    nat_traversal: true
+    fragmentation: true
+    dpd: {enabled: true, interval: 10s, timeout: 30s, action: restart}
+ipsec_profiles:
+  - name: esp-gcm
+    protocol: esp
+    encryption: [aes256gcm16, aes128gcm16]
+    pfs_dh: ecp384
+    lifetime: 1h
+    anti_replay: {enabled: true, window: 128}
+    copy_df: true
+    copy_tos: true
+tunnel_interfaces:
+  - {name: xfrm-80, if_id: 80}
+gateways:
+  - name: cp-gcm
+    address_family: ipv4
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: 198.51.100.80
+    ike_profile: gcm-any-peer
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "gcm-suiteb-psk-0123456789abcdef"}
+tunnels:
+  - name: cp-gcm-t1
+    gateway: cp-gcm
+    ipsec_profile: esp-gcm
+    tunnel_interface: xfrm-80
+    proxy_id_local: ["10.20.0.0/16"]
+    proxy_id_remote: ["10.80.0.0/16"]
+    negotiation: initiate

@@ -1,0 +1,65 @@
+#!/bin/sh
+# Roswell VPN Gateway install ISO: the end of the install, inside the new
+# system (D303, D307, D308). Nothing is fetched.
+#
+# The package sources become those of a Debian 13 install from the
+# network, with the product's repository beside them; they are written,
+# not contacted, and the disc is no longer a source. The gateway is then
+# updated with apt like any Debian install.
+set -e
+
+KEYRING=/usr/share/keyrings/roswell-archive-keyring.gpg
+KEY_SHA256='@KEY_SHA256@'
+
+# The disc goes: apt never asks for it.
+if [ -f /etc/apt/sources.list ]; then
+	sed -i 's|^\(deb\(-src\)\? cdrom:\)|# \1|' /etc/apt/sources.list
+fi
+
+cat > /etc/apt/sources.list.d/debian.sources <<'SRC'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: http://security.debian.org/debian-security
+Suites: trixie-security
+Components: main non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+SRC
+
+# The product's repository and its key, as install.sh writes them (D307).
+base64 -d > "$KEYRING" <<'KEY'
+@KEY_BASE64@
+KEY
+chmod 644 "$KEYRING"
+[ "$(sha256sum "$KEYRING" | cut -d' ' -f1)" = "$KEY_SHA256" ] || { echo "the repository key is damaged" >&2; exit 1; }
+cat > /etc/apt/sources.list.d/roswell.sources <<'SRC'
+Types: deb
+URIs: @REPO_URL@
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/roswell-archive-keyring.gpg
+SRC
+
+# GRUB on the screen, over the product's picture, and on the first serial
+# port in plain text (D308, D311).
+if [ -f /etc/default/grub ]; then
+	sed -i '/^GRUB_TERMINAL/d; /^GRUB_SERIAL_COMMAND=/d; /^GRUB_BACKGROUND=/d; /^GRUB_DISTRIBUTOR=/d; /^GRUB_TIMEOUT=/d' /etc/default/grub
+	{
+		echo 'GRUB_DISTRIBUTOR="Roswell VPN Gateway"'
+		# The installed system's menu: 5 seconds (the install disc's: 60).
+		echo 'GRUB_TIMEOUT=5'
+		echo 'GRUB_TERMINAL_INPUT="console serial"'
+		echo 'GRUB_TERMINAL_OUTPUT="gfxterm serial"'
+		echo 'GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"'
+		echo 'GRUB_BACKGROUND="/usr/share/roswell-vpn-gateway/ufo.png"'
+	} >> /etc/default/grub
+	update-grub || true
+fi
+
+# The console's login screen is the package's /etc/issue.d/roswell.issue.
+
+rm -rf /usr/local/simple-cdd

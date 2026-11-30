@@ -1,0 +1,63 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Accounts</h1>
+  <p class="lead">Who may log in, and your own password.</p></div></div>
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+{{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
+
+{{if .Accounts}}
+<div class="card flush">
+  <h2>Accounts</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Source</th><th>Role</th><th>Two-step login</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {{range .Accounts}}
+      <tr><td><strong>{{.Name}}</strong>{{if eq .Name $.User}} <span class="muted small">(you)</span>{{end}}</td>
+        <td>{{if eq .Source "ldap"}}LDAP{{else if eq .Source "radius"}}RADIUS{{else if eq .Source "tacacs"}}TACACS+{{else}}Local{{end}}</td>
+        <td>{{if .Source}}{{.Role}}{{else}}<form class="inline" method="post" action="/accounts"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
+          <select name="role" aria-label="Role of {{.Name}}">{{$r := .Role}}{{range $.Roles}}<option{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
+          <button class="quiet small" type="submit" name="action" value="role">Set</button></form>{{end}}</td>
+        <td>{{if .MFA}}<span class="state up">set up</span>{{else}}<span class="muted">set up at the next login</span>{{end}}</td>
+        <td>{{if .Locked}}<span class="state down">locked</span>{{else}}ok{{end}}</td>
+        <td class="act"><form class="inline" method="post" action="/accounts"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
+          <button class="quiet small" type="submit" name="action" value="reset-mfa">Reset two-step login</button>
+          {{if ne .Name $.User}}<button class="quiet small" type="submit" name="action" value="delete">Delete</button>{{end}}</form></td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+<details><summary>Add an account or set a password</summary>
+<form method="post" action="/accounts" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="grid">
+    <div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
+    <div><label>Role (for a new account)<select name="role">{{range .Roles}}<option>{{.}}</option>{{end}}</select></label></div>
+    <div><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
+  </div>
+  <p class="hint">superuser: everything, accounts included · admin: configure and commit · operator and read-only: look, not change · auditor: logs only.
+    Setting a password unlocks the account and ends its sessions. An admin of LDAP, RADIUS or TACACS+ appears here after the first login; the password and the role are the server's.</p>
+  <div class="actions"><button type="submit" name="action" value="create">Add account</button>
+    <button class="quiet" type="submit" name="action" value="password">Set password</button></div>
+</form></details>
+{{end}}
+
+<form method="post" action="/account/theme"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <fieldset class="bare"><legend>Your theme</legend>
+    <div class="themes">
+      {{range .Themes}}<label class="theme"><input type="radio" name="theme" value="{{.Key}}"{{if eq .Key $.Theme}} checked{{end}}><span class="swatch sw-{{if .Key}}{{.Key}}{{else}}auto{{end}}" aria-hidden="true"></span><span><strong>{{.Name}}</strong><br><span class="muted small">{{.Note}}</span></span></label>
+      {{end}}
+    </div>
+    <p class="hint">The colours of the web interface for your account on this gateway. It changes nothing for other admins.</p>
+    <div class="actions"><button type="submit">Save</button></div>
+  </fieldset>
+</form>
+
+{{if .External}}<p class="muted">Your password is not the gateway's: change it where you are known.</p>{{else}}<form method="post" action="/account/password" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <fieldset><legend>Your password</legend>
+    <div class="grid">
+      <div><label>Present password<input name="old" type="password" autocomplete="current-password" required></label></div>
+      <div><label>New password<input name="new" type="password" autocomplete="new-password" minlength="12" required></label></div>
+      <div><label>New password again<input name="again" type="password" autocomplete="new-password" minlength="12" required></label></div>
+    </div>
+    <p class="hint">Twelve characters at least.</p>
+    <div class="actions"><button type="submit">Change password</button></div>
+  </fieldset></form>{{end}}
+{{template "bottom" .}}

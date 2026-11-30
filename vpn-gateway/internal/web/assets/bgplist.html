@@ -1,0 +1,40 @@
+{{template "top" .}}
+{{with .BGPList}}
+<div class="pagehead"><div class="titles"><p class="crumb">Routing Profiles › <a href="{{.Path}}s">{{.Title}}</a> ›</p>
+  <h1>{{if .New}}Add {{.Word}}{{else}}{{if .AS}}AS path list{{else}}Community list{{end}} {{.Name}}{{end}}</h1>
+  <p class="lead">Entries are tried in order; the first that fits decides. A route that fits none is not matched.</p></div></div>
+{{template "notes" $}}
+<form method="post" action="{{.Path}}" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <fieldset>
+    {{if .New}}<label for="name">Name</label>
+    <input class="narrow" id="name" name="name" type="text" spellcheck="false" maxlength="32" value="{{.Name}}">
+    <p class="hint">Letters, digits, hyphens and underscores. It cannot be changed later.</p>{{else}}<input type="hidden" name="name" value="{{.Name}}">{{end}}
+    <label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+    {{if not .AS}}{{if .New}}<label for="kind">Type</label>
+    <div class="row narrow"><select id="kind" name="kind" data-seg>
+      <option value="standard"{{if eq .Kind "standard"}} selected{{end}}>Standard</option>
+      <option value="large"{{if eq .Kind "large"}} selected{{end}}>Large</option>
+      <option value="extended"{{if eq .Kind "extended"}} selected{{end}}>Extended</option>
+    </select></div>
+    <p class="hint">Standard: 65001:100. Large: 65001:100:1. Extended: rt 65001:100 or soo 65001:100. It cannot be changed later.</p>
+    {{else}}<div class="label">Type</div><div>{{.KindText}}</div>{{end}}
+    <label class="check"><input type="checkbox" name="regex" value="1"{{if .Regex}} checked{{end}}><span>Regular Expressions</span></label>
+    <p class="hint">Each entry is a regular expression over the route's communities, in place of the communities themselves.</p>{{end}}
+  </fieldset>
+  <fieldset><legend>Entries</legend>
+    {{listbox "entries" "" .Lines true}}
+    <p class="hint">{{if .AS}}A regular expression over the AS path; _ stands for the gap between two AS numbers. ^65001_ from neighbor AS 65001; _65009$ originated by AS 65009; ^$ this AS's own routes.{{else}}The communities a route must all carry, with spaces between them.{{end}} An entry permits; begin it with the word deny to make it deny.</p>
+  </fieldset>
+  {{if not .New}}<p class="muted small">{{if .UsedBy}}Used by: {{range $i, $u := .UsedBy}}{{if $i}}; {{end}}route map {{$u}}{{end}}.{{else}}Not used yet.{{end}}</p>{{end}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="{{.Path}}s">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

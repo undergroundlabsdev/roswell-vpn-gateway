@@ -1,0 +1,38 @@
+{{template "top" .}}
+{{with .OSPFArea}}{{$vr := $.VR.Name}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/ospf?vr={{$vr}}&amp;tab=areas">OSPF</a> ›</p>
+  <h1>{{if .New}}Add area settings{{else}}Area {{.Area}}{{end}}</h1>
+  <p class="lead">What is special about one area: its type, the ranges it is summarised as, and its filters.</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/routing/ospf/area" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="vr" value="{{$vr}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="index" value="{{.Index}}">
+  <fieldset><legend>Area</legend>
+    <label for="area">Area</label>
+    <input class="narrow" id="area" name="area" type="text" spellcheck="false" value="{{.Area}}">
+    <p class="hint">A number, or written like an address.</p>
+    <label for="kind">Type</label>
+    <div class="row narrow"><select id="kind" name="kind" data-noseg>
+      <option value=""{{if eq .Kind ""}} selected{{end}}>Normal</option>
+      <option value="stub"{{if eq .Kind "stub"}} selected{{end}}>Stub</option>
+      <option value="stub-only"{{if eq .Kind "stub-only"}} selected{{end}}>Totally stubby (stub, no summaries)</option>
+      <option value="nssa"{{if eq .Kind "nssa"}} selected{{end}}>NSSA</option>
+      <option value="nssa-only"{{if eq .Kind "nssa-only"}} selected{{end}}>Totally NSSA (no summaries)</option>
+    </select></div>
+    <p class="hint">A stub area gets a default route in place of external routes; an NSSA may still bring external routes in. The backbone is always normal.</p>
+    <div class="label">Ranges</div>
+    {{listbox "ranges" "" .Ranges true}}
+    <p class="hint">Networks this area is summarised as towards the other areas. IPv4 for OSPFv2, IPv6 for OSPFv3.</p>
+  </fieldset>
+  {{opts "ospf-area" "" .Options "o." "" $.Net $vr}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/routing/ospf?vr={{$vr}}&amp;tab=areas">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

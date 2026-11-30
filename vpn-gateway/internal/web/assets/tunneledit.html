@@ -1,0 +1,46 @@
+{{template "top" .}}
+{{with .VPN.EditTunnel}}
+<div class="pagehead"><div class="titles"><h1>{{if $.VPN.NewTunnel}}Add Tunnel Interface{{else}}Interface {{.Label}}{{end}}</h1>
+  <p class="lead">{{if $.VPN.NewTunnel}}The interface a VPN Connection routes its traffic through.{{else if .UsedBy}}The Tunnel Interface of VPN Connection {{.UsedBy}}.{{else}}No VPN Connection uses this Tunnel Interface yet.{{end}}</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/tunnels" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if $.VPN.NewTunnel}}1{{end}}">
+  <input type="hidden" name="tab" value="{{$.VPN.TunTab}}">
+  <fieldset><legend>Interface</legend>
+    {{if $.VPN.NewTunnel}}<label for="tid">Tunnel number</label>
+    <input class="narrow" id="tid" name="id" type="text" inputmode="numeric" maxlength="4" value="{{.ID}}" required>
+    <p class="hint">1 to 9999. Becomes the label, such as TUN-0012.</p>
+    {{else}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+    <label for="vr">Virtual Router</label>
+    <div class="row narrow"><select id="vr" name="virtual_router">{{$cur := .VirtualRouter}}{{range $.VPN.VRs}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <p class="hint">The routing table this interface belongs to.</p>
+  </fieldset>
+  <fieldset class="line"><label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+  </fieldset>
+  <div class="tabs" role="group" aria-label="Parts of the Tunnel Interface">
+    <button type="submit" name="action" value="tab-ip" data-tab="ip" formnovalidate{{if eq $.VPN.TunTab "ip"}} aria-current="page"{{end}}>IP Addresses</button>
+    <button type="submit" name="action" value="tab-tags" data-tab="tags" formnovalidate{{if eq $.VPN.TunTab "tags"}} aria-current="page"{{end}}>Tags{{if .Tags}} <span class="count">{{len .Tags}}</span>{{end}}</button>
+  </div>
+  <div class="panel" data-panel="ip"{{if ne $.VPN.TunTab "ip"}} hidden{{end}}>
+  <fieldset>
+    {{listbox "addresses" "" .Addresses true}}
+    <p class="hint">Optional. Needed only for routing protocols over the tunnel. IPv4 and IPv6, each with its mask.</p>
+  </fieldset>
+  </div>
+  <div class="panel" data-panel="tags"{{if ne $.VPN.TunTab "tags"}} hidden{{end}}>
+  <fieldset>
+    {{tagPicks $.VPN.Tags .Tags}}
+    <p class="hint">A tag narrows the list of Tunnel Interfaces to those that carry it. It changes nothing the gateway does.</p>
+  </fieldset>
+  </div>
+  <div class="actions">
+    <button type="submit" name="action" value="{{if $.VPN.NewTunnel}}add{{else}}save{{end}}">{{if $.VPN.NewTunnel}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/interfaces/tunnel">Cancel</a>
+    {{if and (not $.VPN.NewTunnel) (not .UsedBy)}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>
+</form>
+{{end}}
+{{template "bottom" .}}

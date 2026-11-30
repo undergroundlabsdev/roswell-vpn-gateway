@@ -1,0 +1,3 @@
+# Findings of govulncheck that are accepted, each with the reason (D284).
+# One per line: the ID, then why.
+

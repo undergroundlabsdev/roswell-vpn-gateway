@@ -1,0 +1,74 @@
+{{template "top" .}}
+{{with .OSPFStatus}}{{$vr := $.VR.Name}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/ospf?vr={{$vr}}">OSPF</a> ›</p>
+  <h1>OSPF status of {{$vr}}</h1>
+  <p class="lead">{{if .Running}}<span class="state up">running</span>{{else}}<span class="state disabled">not running</span>{{end}}
+    <span class="muted small">{{range .Instances}}OSPFv{{.Version}} router ID {{.RouterID}} · {{end}}{{.Full}} of {{len .Neighbors}} neighbors full · what is running now, not the candidate</span></p></div>
+  <a class="button small quiet" href="/routing/ospf/status?vr={{$vr}}&amp;tab={{$.Tab}}">Refresh</a></div>
+{{template "notes" $}}
+<nav class="tabs" aria-label="Parts of the OSPF status">
+  <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=neighbors"{{if eq $.Tab "neighbors"}} aria-current="page"{{end}}>Neighbors <span class="count">{{len .Neighbors}}</span></a>
+  <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=interfaces"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces <span class="count">{{len .Interfaces}}</span></a>
+  <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes <span class="count">{{len .Routes}}</span></a>
+  <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=database"{{if eq $.Tab "database"}} aria-current="page"{{end}}>Database <span class="count">{{len .LSAs}}</span></a>
+  <a href="/routing/ospf?vr={{$vr}}">Configuration</a>
+</nav>
+{{if eq $.Tab "neighbors"}}
+<div class="card flush">
+  {{if .Neighbors}}<div class="scroll"><table>
+    <thead><tr><th>Neighbor router ID</th><th>Version</th><th>Interface</th><th>Area</th><th>State</th><th>In this state for</th><th>Role</th><th class="num">Priority</th><th class="num">Dead in</th><th class="num">State changes</th><th>BFD</th></tr></thead>
+    <tbody>{{range .Neighbors}}
+      <tr data-find="{{.Find}}"><td><strong><code>{{.RouterID}}</code></strong>{{if .Address}}<div class="muted small">{{.Address}}</div>{{end}}</td><td>{{.V}}</td>
+        <td><span class="{{chipOf "chip" .Interface}}">{{.Interface}}</span></td><td>{{.Area}}</td>
+        <td><span class="state {{.Class}}">{{.State}}</span> <span class="muted small">{{.Detail}}</span></td><td>{{.Since}}</td><td>{{.Role}}</td>
+        <td class="num">{{.Priority}}</td><td class="num">{{if .DeadIn}}{{.DeadIn}} s{{end}}</td><td class="num">{{if .Changes}}{{.Changes}}{{end}}</td><td>{{.BFD}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No OSPF neighbor.</strong></div>{{end}}
+</div>
+{{if .Areas}}<div class="card flush">
+  <h2>Areas</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Area</th><th>Version</th><th>Type</th><th class="num">Interfaces</th><th class="num">Full neighbors</th><th class="num">LSAs</th><th class="num">SPF runs</th></tr></thead>
+    <tbody>{{range .Areas}}<tr><td><strong>{{.Area}}</strong></td><td>OSPFv{{.Version}}</td><td>{{.Kind}}</td><td class="num">{{.Interfaces}}</td><td class="num">{{.Full}}</td><td class="num">{{.LSAs}}</td><td class="num">{{if .SPFRuns}}{{.SPFRuns}}{{end}}</td></tr>{{end}}</tbody></table></div>
+  <table class="facts"><tbody>{{range .Instances}}<tr><th scope="row">OSPFv{{.Version}}</th><td>router ID <code>{{.RouterID}}</code>{{if .SPFAgo}} · last SPF run {{.SPFAgo}} ago{{end}}{{if .ASBR}} · AS boundary router{{end}} · {{.External}} external LSAs</td></tr>{{end}}</tbody></table>
+</div>{{end}}
+{{end}}
+{{if eq $.Tab "interfaces"}}
+<div class="card flush">
+  {{if .Interfaces}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Version</th><th>Area</th><th>Address</th><th>State</th><th>Network type</th><th class="num">Cost</th><th class="num">Priority</th><th class="num">Hello</th><th class="num">Dead</th><th class="num">Neighbors</th><th class="num">Adjacent</th></tr></thead>
+    <tbody>{{range .Interfaces}}
+      <tr{{if not .Up}} class="off"{{end}} data-find="{{.Find}}"><td><span class="{{chipOf "chip" .Name}}">{{.Name}}</span>{{if .Passive}} <span class="chip plain">passive</span>{{end}}</td><td>{{.V}}</td><td>{{.Area}}</td>
+        <td>{{if .Address}}<code>{{.Address}}</code>{{end}}</td><td>{{if .Up}}{{.State}}{{else}}<span class="state down">down</span>{{end}}</td><td>{{.Network}}</td>
+        <td class="num">{{.Cost}}</td><td class="num">{{.Priority}}</td><td class="num">{{.Hello}} s</td><td class="num">{{.Dead}} s</td><td class="num">{{.Neighbors}}</td><td class="num">{{.Adjacent}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No interface runs OSPF.</strong></div>{{end}}
+</div>
+{{end}}
+{{if eq $.Tab "routes"}}
+<div class="card flush">
+  {{if .Routes}}  <div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line.</span></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Destination</th><th>Version</th><th>Type</th><th class="num">Cost</th><th>Area</th><th>Next hop</th><th>Interface</th></tr></thead>
+    <tbody>{{range .Routes}}
+      <tr data-find="{{.Find}}"><td><code>{{.Destination}}</code></td><td>{{.V}}</td><td>{{.Kind}}</td><td class="num">{{.Cost}}</td><td>{{.Area}}</td>
+        <td>{{if eq .NextHop "directly connected"}}<span class="muted">directly connected</span>{{else}}<code>{{.NextHop}}</code>{{end}}</td><td>{{if .Interface}}<span class="{{chipOf "chip" .Interface}}">{{.Interface}}</span>{{end}}</td></tr>{{end}}
+    </tbody></table></div>
+  <p class="muted pad small">What OSPF computed. Whether a route is used is in the routing table of {{$vr}}: another protocol may have a better one.</p>
+  {{else}}<div class="empty"><strong>OSPF has computed no route.</strong></div>{{end}}
+</div>
+{{end}}
+{{if eq $.Tab "database"}}
+<div class="card flush">
+  {{if .LSAs}}  <div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line.</span></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Scope</th><th>Version</th><th>LSA type</th><th>Link state ID</th><th>Advertising router</th><th class="num">Age</th><th>Sequence</th><th>Detail</th></tr></thead>
+    <tbody>{{range .LSAs}}
+      <tr data-find="{{.Find}}"><td>{{.Scope}}</td><td>{{.V}}</td><td>{{.Kind}}</td><td><code>{{.ID}}</code></td><td><code>{{.AdvRouter}}</code></td>
+        <td class="num">{{.Age}} s</td><td><code>{{.Sequence}}</code></td><td>{{.Detail}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>The link-state database is empty.</strong></div>{{end}}
+</div>
+{{end}}
+{{end}}
+{{template "bottom" .}}

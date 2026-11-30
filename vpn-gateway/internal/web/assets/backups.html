@@ -1,0 +1,70 @@
+{{template "top" .}}
+{{with .Backups}}
+<div class="pagehead"><div class="titles"><h1>Backups</h1>
+  <p class="lead">Each gateway uploads an encrypted gateway bundle of itself to an SFTP server, daily or weekly. A bundle holds the gateway's identity, configuration, admin accounts, certificates and keys; it is imported with its passphrase.</p></div></div>
+{{template "notes" $}}
+<div class="card flush">
+  <h2>Last backup</h2>
+  <table class="facts"><tbody>
+    {{with .Last}}
+    <tr><th>Last try</th><td>{{if .Attempt.IsZero}}none{{else}}{{.Attempt.Local.Format "2006-01-02 15:04"}}{{end}}</td></tr>
+    <tr><th>Last that worked</th><td>{{if .Success.IsZero}}none{{else}}{{.Success.Local.Format "2006-01-02 15:04"}}{{with .File}}, <code>{{.}}</code>{{end}}{{end}}</td></tr>
+    {{if .Error}}<tr><th>Failed</th><td><span class="state down">{{.Error}}</span></td></tr>{{end}}
+    {{end}}
+    <tr><th>This gateway's key</th><td><code class="wrap">{{.PublicKey}}</code></td></tr>
+    {{if .OtherKey}}<tr><th>{{.Other}}'s key</th><td><code class="wrap">{{.OtherKey}}</code></td></tr>{{end}}
+  </tbody></table>
+  <p class="muted small pad">Put the key{{if .OtherKey}}s{{end}} above into the account's <code>~/.ssh/authorized_keys</code> on the server. The gateway logs in with {{if .OtherKey}}these{{else}}this{{end}} and nothing else.</p>
+</div>
+{{if ne $.Role "superuser"}}<p class="note">Only a superuser may change the backups, test them or make one now: a backup holds the gateway's keys, as a gateway bundle does.</p>
+<div class="card"><table class="facts"><tbody>
+  <tr><th>Server</th><td>{{.Backups.Server}}</td></tr><tr><th>Directory</th><td>{{.Backups.Directory}}</td></tr>
+  <tr><th>Schedule</th><td>{{.Backups.Schedule}} {{.Backups.Weekday}} {{.Backups.Time}}</td></tr></tbody></table></div>
+{{else}}
+<form method="post" action="/system/backups" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="host_key" value="{{.Backups.HostKey}}">
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Backups.Enabled}} checked{{end}}><span><strong>Administrative State</strong>{{if .Running}} <span class="state up">on</span>{{end}}</span></label>
+  </fieldset>
+  <div class="card">
+    <h2>Server</h2>
+    <label for="server">Address</label>
+    <input class="narrow" id="server" name="server" type="text" spellcheck="false" autocapitalize="none" value="{{.Backups.Server}}">
+    <label for="port">Port</label>
+    <input class="narrow" id="port" name="port" type="text" inputmode="numeric" placeholder="22" value="{{if .Backups.Port}}{{.Backups.Port}}{{end}}">
+    <label for="user">User</label>
+    <input class="narrow" id="user" name="user" type="text" spellcheck="false" autocapitalize="none" value="{{.Backups.User}}">
+    <label for="directory">Directory</label>
+    <input class="narrow" id="directory" name="directory" type="text" spellcheck="false" autocapitalize="none" value="{{.Backups.Directory}}">
+    <label>Server's Key</label>
+    {{if .Backups.HostKey}}<p><code class="wrap">{{.Backups.HostKey}}</code></p>{{else}}<p class="muted">Not pinned yet: read it from the server and check its fingerprint.</p>{{end}}
+    <div class="actions"><button class="quiet small" type="submit" name="do" value="scan">Read the server's key</button></div>
+    {{if .HostKeys}}<div class="scroll"><table>
+      <thead><tr><th>Key</th><th>Fingerprint</th><th></th></tr></thead>
+      <tbody>{{range .HostKeys}}<tr><td><code>{{.Kind}}</code></td><td><code>{{.Fingerprint}}</code></td>
+        <td>{{if $.Backups.Pinned .Line}}<span class="state up">pinned</span>{{else}}<button class="small" type="submit" name="pin" value="{{.Line}}">Pin</button>{{end}}</td></tr>{{end}}</tbody></table></div>{{end}}
+  </div>
+  <div class="card">
+    <h2>Schedule</h2>
+    <label for="schedule">Every</label>
+    <div class="row narrow"><select id="schedule" name="schedule" data-noseg>{{$s := .Backups.Schedule}}<option value="daily"{{if eq $s "daily"}} selected{{end}}>day</option><option value="weekly"{{if eq $s "weekly"}} selected{{end}}>week</option></select></div>
+    <label for="weekday">On (weekly)</label>
+    <div class="row narrow"><select id="weekday" name="weekday" data-noseg>{{$d := .Backups.Weekday}}{{range .Weekdays}}<option{{if eq . $d}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <label for="time">At</label>
+    <input class="narrow" id="time" name="time" type="text" placeholder="02:00" value="{{.Backups.Time}}">
+    <p class="hint">HH:MM, the gateway's time. A gateway that is off then makes it when it is back; a failed one is tried again every 30 minutes.</p>
+  </div>
+  <div class="card">
+    <h2>Encryption</h2>
+    <label for="passphrase">Passphrase</label>
+    <input class="narrow" id="passphrase" name="passphrase" type="password" value="{{.Backups.Passphrase}}">
+    <p class="hint">At least 12 characters. Keep it apart from the gateway: a bundle cannot be imported without it. It is kept on the gateway, so a backup is only as safe as the gateway.</p>
+  </div>
+  <div class="actions"><button type="submit" name="do" value="save">Save</button>
+    <button class="quiet" type="submit" name="do" value="test">Test</button>
+    <button class="quiet" type="submit" name="do" value="run">Back up now</button></div>
+  <p class="muted small">Test uses the settings saved to the candidate; Back up now those that run.</p>
+</form>
+{{end}}{{end}}
+{{template "bottom" .}}

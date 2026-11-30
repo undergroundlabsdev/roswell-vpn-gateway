@@ -1,0 +1,19 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Route Maps</h1>
+  <p class="lead">A route map permits, denies or modifies routes. It takes effect where a BGP neighbor, a peer profile or a redistribution names it.</p></div></div>
+{{template "notes" .}}
+<div class="card flush">
+  {{if .Net.RouteMaps}}<div class="scroll"><table>
+    <thead><tr><th>Route map</th><th class="num">Rules</th><th>Used by</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range .Net.RouteMaps}}
+      <tr><td><a href="/routing-profiles/route-map?name={{.Name}}"><strong>{{.Name}}</strong></a></td>
+        <td class="num">{{len .Rules}}</td>
+        <td>{{range .UsedBy}}<div class="small">{{.}}</div>{{else}}<span class="state unused">unused</span>{{end}}</td>
+        <td>{{.Comment}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No route map.</strong>Without one, every route of a BGP neighbor is accepted and every route is advertised to it.</div>{{end}}
+  {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing-profiles/route-map?new=1">Add Route Map</a></div>{{end}}
+</div>
+{{template "bottom" .}}

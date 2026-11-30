@@ -1,0 +1,20 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Changes</h1>
+  <p class="lead">Changes since the last commit. None takes effect until you commit.</p></div></div>
+{{template "notes" .}}
+{{if .Pending}}
+{{range .Over.Warnings}}<p class="note warn" role="alert">{{.}}</p>{{end}}
+<div class="card flush">
+  <div class="cardhead"><h2>Pending changes</h2>
+    {{if .CanWrite}}
+    <form method="post" action="/discard"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger small" type="submit">Discard</button></form>
+    <form method="post" action="/commit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Commit</button></form>{{end}}
+  </div>
+  <p class="muted small empty">Lines in green are added, lines in red removed. Pre-shared keys are never shown.</p>
+  <pre class="diff">{{range .Diff}}<span class="{{.Class}}">{{.Mark}} {{.Text}}</span>{{end}}</pre>
+</div>
+{{else}}
+<div class="card"><div class="state up">Everything is committed.</div>
+  <p class="muted gap-top">The running configuration is exactly what the pages show. Change something and it will appear here before it takes effect.</p></div>
+{{end}}
+{{template "bottom" .}}

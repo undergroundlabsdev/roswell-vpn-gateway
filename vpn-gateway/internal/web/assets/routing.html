@@ -1,0 +1,38 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Virtual Routers</h1>
+  <p class="lead">A Virtual Router is a routing table of its own, holding Inside interfaces, Tunnel Interfaces and loopbacks. Click a name for its routes, BGP, OSPF and NAT.</p></div></div>
+{{template "notes" .}}
+
+{{tagNote .Net.Tags .Net.Only "Virtual Routers" "/routing"}}
+{{template "filterbox" .}}
+<div class="card flush">
+  {{if .Net.VRs}}<div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Interfaces</th><th class="num">Static routes</th><th>BGP</th><th>OSPF</th><th class="num">NAT rules</th><th>Tags</th></tr></thead>
+    <tbody>{{range .Net.VRs}}
+      <tr data-find="{{find .Name .Comment .Tags .Interfaces}}"><td><a href="/routing/vr?name={{.Name}}"><strong>{{.Name}}</strong></a></td>
+        <td>{{range .Interfaces}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}<span class="muted">none yet</span>{{end}}</td>
+        <td class="num">{{len .StaticRoutes}}</td>
+        <td>{{with .BGP}}AS {{.ASN}} · {{.Up}} of {{len .Neighbors}} neighbors up{{else}}<span class="muted">not set up</span>{{end}}</td>
+        <td>{{with .OSPF}}{{len .Interfaces}} {{if eq (len .Interfaces) 1}}interface{{else}}interfaces{{end}}{{else}}<span class="muted">not set up</span>{{end}}</td>
+        <td class="num">{{len .TunnelNAT}}</td>
+        <td>{{tagChips $.Net.Tags .Tags "/routing"}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else if .Net.Only}}<div class="empty"><strong>No Virtual Router carries that tag.</strong></div>
+  {{else if .Query}}<div class="empty">No Virtual Router matches.</div>
+  {{else}}<div class="empty"><strong>No Virtual Router yet.</strong>Add one; Inside interfaces and Tunnel Interfaces are then placed in it.</div>{{end}}
+</div>
+
+{{if .CanWrite}}
+<details><summary>Add a Virtual Router</summary>
+  <form method="post" action="/routing" class="card">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="vrn">Name</label><input id="vrn" name="vr" type="text" spellcheck="false" autocapitalize="characters" required>
+    <p class="hint">VR- and a number of at least two digits. Use one per customer or tenant to keep them apart.</p>
+    <div class="actions"><button type="submit" name="action" value="vr-add">Add</button></div>
+  </form>
+</details>{{end}}
+
+{{if .Tables}}<h2 class="section">Outside interfaces</h2>
+<p class="muted">Each Outside interface has its own routing table, holding only the way to the VPN peers. Shown as it is now.</p>{{end}}
+{{range .Tables}}{{template "routetable" .}}{{end}}
+{{template "bottom" .}}

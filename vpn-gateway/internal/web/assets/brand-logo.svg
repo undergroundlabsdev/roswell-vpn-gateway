@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Roswell VPN Gateway">
+<defs>
+<path id="top" d="M40 128a88 88 0 0 1 176 0"/>
+<path id="bottom" d="M30 128a98 98 0 0 0 196 0"/>
+</defs>
+<circle cx="128" cy="128" r="124" fill="#1f6f78"/>
+<circle cx="128" cy="128" r="112" fill="none" stroke="#f4ecd8" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+<circle cx="128" cy="128" r="70" fill="#f4ecd8"/>
+<text font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="800" font-size="27" letter-spacing="5" fill="#f4ecd8" text-anchor="middle"><textPath href="#top" startOffset="50%">ROSWELL</textPath></text>
+<text font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="17" letter-spacing="3.5" fill="#f4ecd8" text-anchor="middle"><textPath href="#bottom" startOffset="50%">VPN GATEWAY</textPath></text>
+<g transform="rotate(-14 128 128)">
+<ellipse cx="128" cy="116" rx="24" ry="17" fill="#3f9c97"/>
+<ellipse cx="128" cy="128" rx="58" ry="14" fill="#5d6b7d"/>
+<ellipse cx="128" cy="125" rx="58" ry="11" fill="#c9d2dc"/>
+<g fill="#e4572e"><circle cx="92" cy="130" r="3.4"/><circle cx="110" cy="134" r="3.6"/><circle cx="128" cy="135" r="3.6"/><circle cx="146" cy="134" r="3.6"/><circle cx="164" cy="130" r="3.4"/></g>
+<ellipse cx="128" cy="140" rx="24" ry="5" fill="#3b4654"/>
+<line x1="128" y1="99" x2="128" y2="88" stroke="#5d6b7d" stroke-width="2.5" stroke-linecap="round"/><circle cx="128" cy="86" r="3.5" fill="#e4572e"/>
+</g>
+<g fill="#1f6f78"><path d="M84 96l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M176 158l1.600 4.800 4.800 1.600-4.800 1.600-1.600 4.800-1.600-4.800-4.800-1.600 4.800-1.600z"/><circle cx="170" cy="100" r="2.2"/><circle cx="92" cy="162" r="2"/></g>
+</svg>

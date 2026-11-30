@@ -1,0 +1,236 @@
+{{template "top" .}}
+{{with .BGPForm}}{{$vr := $.VR.Name}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> ›</p>
+  <h1>BGP of {{$vr}}</h1>
+  <p class="lead">{{if .Enabled}}<span class="state up">enabled</span>{{else}}<span class="state disabled">disabled</span>{{end}}
+    <span class="muted small">{{if .ASN}}AS {{.ASN}}{{else}}no AS number yet{{end}}{{if .RouterID}} · router ID {{.RouterID}}{{end}}</span></p></div></div>
+{{template "notes" $}}
+<nav class="tabs" aria-label="Parts of BGP">
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=neighbors"{{if eq $.Tab "neighbors"}} aria-current="page"{{end}}>Neighbors{{if .Neighbors}} <span class="count">{{len .Neighbors}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks"{{if eq $.Tab "networks"}} aria-current="page"{{end}}>Network{{if or .Networks .Aggregates}} <span class="count">{{len .Networks | printf "%d"}}{{if .Aggregates}}+{{len .Aggregates}}{{end}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=redistribution"{{if eq $.Tab "redistribution"}} aria-current="page"{{end}}>Redistribution{{if .Redistribute}} <span class="count">{{len .Redistribute}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=settings"{{if eq $.Tab "settings"}} aria-current="page"{{end}}>Settings</a>
+  <a href="/routing/bgp/status?vr={{$vr}}">Status</a>
+</nav>
+
+{{if eq $.Tab "neighbors"}}
+{{if $.CanWrite}}<form method="post" action="/routing/bgp">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="action" value="switch">
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}} data-submit><span><strong>Administrative State</strong></span></label>
+    <p class="hint">While it is not enabled, BGP can be set up in full and nothing runs. The switch is saved to the candidate at once.</p>
+    <div class="actions nojs"><button class="small quiet" type="submit">Apply</button></div>
+  </fieldset>
+</form>{{end}}
+<div class="card flush">
+  {{if .Neighbors}}<div class="scroll"><table>
+    <thead><tr><th>Neighbor</th><th>Peer profile</th><th>State</th><th>Remote AS</th><th>Route map in</th><th>Route map out</th><th class="num" title="Prefixes received and accepted">PfxRcd</th><th class="num" title="Prefixes sent">PfxSnt</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $n := .Neighbors}}
+      <tr{{if not $n.Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing/bgp/neighbor?vr={{$vr}}&amp;index={{$i}}"><strong><code>{{$n.ID}}</code></strong></a>{{else}}<code>{{$n.ID}}</code>{{end}}{{if $n.BFD}} <span class="chip plain">BFD</span>{{end}}{{if $n.Password}} <span class="chip plain">password</span>{{end}}
+          {{if $n.Description}}<div class="muted small">{{$n.Description}}</div>{{end}}</td>
+        <td>{{if $n.Profile}}<a class="chip plain" href="/routing-profiles/bgp-peer-profile?name={{$n.Profile}}">{{$n.Profile}}</a>{{end}}</td>
+        <td><span class="state {{$n.Class}}">{{$n.State}}</span>{{if $n.Since}} <span class="muted small">{{$n.Since}}</span>{{end}}</td>
+        <td>{{$.Net.AS $n}}</td>
+        <td>{{range $.Net.Maps $n "in"}}<span class="chip plain">{{.}}</span> {{else}}<span class="muted">none</span>{{end}}</td>
+        <td>{{range $.Net.Maps $n "out"}}<span class="chip plain">{{.}}</span> {{else}}<span class="muted">none</span>{{end}}</td>
+        <td class="num">{{if eq $n.State "up"}}{{$n.Received}}{{end}}</td><td class="num">{{if eq $n.State "up"}}{{$n.Sent}}{{end}}</td>
+        <td class="act"><a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$n.Address}}">Status</a></td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No BGP neighbor.</strong></div>{{end}}
+  {{if $.CanWrite}}<form class="actions pad" method="post" action="/routing/bgp">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}">
+    <a class="button small quiet" href="/routing/bgp/neighbor?vr={{$vr}}&amp;new=1">Add neighbor</a>
+  </form>{{end}}
+</div>
+{{end}}
+
+{{if eq $.Tab "networks"}}
+<nav class="tabs" aria-label="Parts of Network">
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks&amp;sub=announce"{{if eq $.Sub "announce"}} aria-current="page"{{end}}>Announce{{if .Networks}} <span class="count">{{len .Networks}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks&amp;sub=aggregates"{{if eq $.Sub "aggregates"}} aria-current="page"{{end}}>Aggregates{{if .Aggregates}} <span class="count">{{len .Aggregates}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks&amp;sub=detail"{{if eq $.Sub "detail"}} aria-current="page"{{end}}>Detail Routes</a>
+</nav>
+{{if eq $.Sub "announce"}}
+<div class="card flush">
+  <h2>Announce</h2>
+  {{if .Networks}}<div class="scroll"><table>
+    <thead><tr><th>Network</th><th>Settings</th></tr></thead>
+    <tbody>
+    {{range $i, $e := .Networks}}
+      <tr{{if not $e.Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing/bgp/entry?vr={{$vr}}&amp;kind=network&amp;index={{$i}}"><strong><code>{{$e.Prefix}}</code></strong></a>{{else}}<code>{{$e.Prefix}}</code>{{end}}{{if not $e.Enabled}} <span class="state disabled">disabled</span>{{end}}</td><td>{{$e.Flags "network"}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No network.</strong>A network is advertised to the neighbors while it is in the routing table.</div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing/bgp/entry?vr={{$vr}}&amp;kind=network&amp;new=1">Add network</a></div>{{end}}
+</div>
+{{end}}
+{{if eq $.Sub "aggregates"}}
+<div class="card flush">
+  <h2>Aggregates</h2>
+  {{if .Aggregates}}<div class="scroll"><table>
+    <thead><tr><th>Aggregate</th><th>Settings</th></tr></thead>
+    <tbody>
+    {{range $i, $e := .Aggregates}}
+      <tr{{if not $e.Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing/bgp/entry?vr={{$vr}}&amp;kind=aggregate&amp;index={{$i}}"><strong><code>{{$e.Prefix}}</code></strong></a>{{else}}<code>{{$e.Prefix}}</code>{{end}}{{if not $e.Enabled}} <span class="state disabled">disabled</span>{{end}}</td><td>{{$e.Flags "aggregate"}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No aggregate.</strong>An aggregate address summarizes the more specific routes inside it.</div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing/bgp/entry?vr={{$vr}}&amp;kind=aggregate&amp;new=1">Add aggregate</a></div>{{end}}
+</div>
+{{end}}
+{{if eq $.Sub "detail"}}{{with $.BGPDetail}}
+<div class="card flush">
+  <div class="cardhead"><h2>Detail Routes</h2>
+    <span class="muted small">what is running now, not the candidate · default local preference {{.DefaultLocalPref}}{{if .DefaultMED}} · MED Missing as Worst{{end}}</span></div>
+  {{if not .Running}}<div class="empty"><strong>BGP of {{$vr}} is not running.</strong></div>
+  {{else if .Routes}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number, a community.</span></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Network</th><th>AS path</th><th>Next hop</th><th>From</th><th>Origin</th><th class="num">MED</th><th class="num">Local preference</th><th class="num">Weight</th><th>Communities</th><th>State</th><th>Last update</th></tr></thead>
+    <tbody>{{range .Routes}}
+      <tr data-find="{{.Find}}"><td><code>{{.Prefix}}</code>{{if gt .Paths 1}}<div class="muted small">{{.Paths}} paths</div>{{end}}</td>
+        <td>{{.ASPath}}</td>
+        <td>{{range .NextHops}}<code>{{.}}</code><br>{{end}}</td>
+        <td><code>{{.From}}</code>{{if .PeerRouterID}}<div class="muted small">router ID {{.PeerRouterID}}{{if .PeerType}}, {{.PeerType}}{{end}}</div>{{end}}</td>
+        <td>{{.Origin}}</td>
+        <td class="num">{{.Metric}}{{if .MetricDefault}} <span class="muted small">default</span>{{end}}</td>
+        <td class="num">{{.LocalPref}}{{if .LocalPrefDefault}} <span class="muted small">default</span>{{end}}</td>
+        <td class="num">{{.Weight}}{{if .WeightDefault}} <span class="muted small">default</span>{{end}}</td>
+        <td>{{if .Community}}{{.Community}}<br>{{end}}{{if .LargeCommunity}}<span class="muted small">large</span> {{.LargeCommunity}}<br>{{end}}{{if .ExtCommunity}}<span class="muted small">extended</span> {{.ExtCommunity}}{{end}}{{if not .HasCommunity}}<span class="muted">none</span>{{end}}</td>
+        <td>{{if .Best}}<span class="state up">best</span>{{else if .Valid}}<span class="state disabled">valid</span>{{else}}<span class="state down">not valid</span>{{end}}
+          <div class="muted small">{{.Flags}}</div></td>
+        <td>{{.LastUpdate}}</td></tr>{{end}}
+    </tbody></table></div>
+  <p class="muted small pad">The routing daemon's detail-routes report, IPv4 then IPv6. Where it leaves a value out, the default is shown and marked: local preference {{.DefaultLocalPref}}, weight 0, MED {{.DefaultMED}}{{if .DefaultMED}} (MED Missing as Worst is set: a route without a MED counts as the highest){{end}}.</p>
+  {{else}}<div class="empty"><strong>The BGP table of {{$vr}} is empty.</strong></div>{{end}}
+</div>
+{{else}}<div class="card"><p class="note warn">The routes could not be read.</p></div>{{end}}{{end}}
+{{end}}
+
+{{if eq $.Tab "redistribution"}}
+<form method="post" action="/routing/bgp" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="form" value="redistribution">
+  <fieldset>
+    <p class="muted">Routes of other protocols redistributed into BGP, in both address families. A route map filters or modifies them.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Redistribute</th><th>Source</th><th>Metric</th><th>Route map</th></tr></thead>
+      <tbody>
+        <tr><td><input type="checkbox" name="redistribute_connected" value="1"{{if .Redistributes "connected"}} checked{{end}} aria-label="Announce connected routes"></td><td>Connected: the directly connected networks of this Virtual Router</td>
+          <td><input class="tiny" name="metric_connected" type="text" inputmode="numeric" value="{{with index .RedMetrics "connected"}}{{.}}{{end}}" aria-label="Metric of connected routes"></td>
+          <td><select name="map_connected" aria-label="Route map for connected routes"><option value="">none: all of them</option>{{$m := index .RedMaps "connected"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_static" value="1"{{if .Redistributes "static"}} checked{{end}} aria-label="Announce static routes"></td><td>Static: the static routes of this Virtual Router</td>
+          <td><input class="tiny" name="metric_static" type="text" inputmode="numeric" value="{{with index .RedMetrics "static"}}{{.}}{{end}}" aria-label="Metric of static routes"></td>
+          <td><select name="map_static" aria-label="Route map for static routes"><option value="">none: all of them</option>{{$m := index .RedMaps "static"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_ospf" value="1"{{if .Redistributes "ospf"}} checked{{end}} aria-label="Announce ospf routes"></td><td>OSPF: routes learned by OSPF{{if not $.VR.OSPF}} <span class="muted small">(OSPF is not set up here)</span>{{end}}</td>
+          <td><input class="tiny" name="metric_ospf" type="text" inputmode="numeric" value="{{with index .RedMetrics "ospf"}}{{.}}{{end}}" aria-label="Metric of ospf routes"></td>
+          <td><select name="map_ospf" aria-label="Route map for ospf routes"><option value="">none: all of them</option>{{$m := index .RedMaps "ospf"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_kernel" value="1"{{if .Redistributes "kernel"}} checked{{end}} aria-label="Announce kernel routes"></td><td>Kernel: routes installed outside the gateway's own configuration</td>
+          <td><input class="tiny" name="metric_kernel" type="text" inputmode="numeric" value="{{with index .RedMetrics "kernel"}}{{.}}{{end}}" aria-label="Metric of kernel routes"></td>
+          <td><select name="map_kernel" aria-label="Route map for kernel routes"><option value="">none: all of them</option>{{$m := index .RedMaps "kernel"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_local" value="1"{{if .Redistributes "local"}} checked{{end}} aria-label="Announce local routes"></td><td>Local: the host routes of this Virtual Router's interface addresses</td>
+          <td><input class="tiny" name="metric_local" type="text" inputmode="numeric" value="{{with index .RedMetrics "local"}}{{.}}{{end}}" aria-label="Metric of local routes"></td>
+          <td><select name="map_local" aria-label="Route map for local routes"><option value="">none: all of them</option>{{$m := index .RedMaps "local"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+      </tbody></table></div>
+    {{if not $.Net.RouteMaps}}<p class="hint">No route map exists yet. They are made under Routing Profiles, <a href="/routing-profiles/route-maps">Route Maps</a>.</p>{{end}}
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+
+{{if eq $.Tab "settings"}}
+<form method="post" action="/routing/bgp" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="form" value="settings">
+  <input type="hidden" name="sub" value="{{$.Sub}}">
+  <div class="tabs" role="group" aria-label="Parts of the settings">
+    <button type="submit" name="action" value="tab-general" data-tab="general" formnovalidate{{if eq $.Sub "general"}} aria-current="page"{{end}}>General</button>
+    <button type="submit" name="action" value="tab-timers" data-tab="timers" formnovalidate{{if eq $.Sub "timers"}} aria-current="page"{{end}}>Timers</button>
+    <button type="submit" name="action" value="tab-restart" data-tab="restart" formnovalidate{{if eq $.Sub "restart"}} aria-current="page"{{end}}>Graceful Restart</button>
+    <button type="submit" name="action" value="tab-bestpath" data-tab="bestpath" formnovalidate{{if eq $.Sub "bestpath"}} aria-current="page"{{end}}>Best Path</button>
+    <button type="submit" name="action" value="tab-reflection" data-tab="reflection" formnovalidate{{if eq $.Sub "reflection"}} aria-current="page"{{end}}>Route Reflection</button>
+    <button type="submit" name="action" value="tab-dampening" data-tab="dampening" formnovalidate{{if eq $.Sub "dampening"}} aria-current="page"{{end}}>Dampening</button>
+    <button type="submit" name="action" value="tab-policy" data-tab="policy" formnovalidate{{if eq $.Sub "policy"}} aria-current="page"{{end}}>Policy and Safety</button>
+    <button type="submit" name="action" value="tab-advanced" data-tab="advanced" formnovalidate{{if eq $.Sub "advanced"}} aria-current="page"{{end}}>Advanced</button>
+  </div>
+  <div class="panel" data-panel="general"{{if ne $.Sub "general"}} hidden{{end}}>
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
+    <p class="hint">While it is not enabled, BGP can be set up in full, neighbors included, and nothing runs.</p>
+    <label for="asn">Local AS</label>
+    <input class="narrow" id="asn" name="asn" type="text" inputmode="numeric" value="{{if .ASN}}{{.ASN}}{{end}}">
+    <p class="hint">For private use: 64512 to 65534, or 4200000000 to 4294967294.</p>
+    <label for="rid">Router ID</label>
+    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="chosen automatically" value="{{.RouterID}}">
+    <p class="hint">In IPv4 address format. Usually a loopback address.</p>
+  </fieldset>
+{{opts "instance" "general" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="timers"{{if ne $.Sub "timers"}} hidden{{end}}>
+  <fieldset><legend>Default Timers</legend>
+    <p class="muted">For every neighbor without timers of its own or of its peer profile. Seconds.</p>
+    <label for="ka">Keepalive</label>
+    <input class="narrow" id="ka" name="keepalive" type="text" inputmode="numeric" placeholder="60" value="{{if .Keepalive}}{{.Keepalive}}{{end}}">
+    <label for="hold">Hold Time</label>
+    <input class="narrow" id="hold" name="hold" type="text" inputmode="numeric" placeholder="180" value="{{if .Hold}}{{.Hold}}{{end}}">
+    <p class="hint">A session with no message for the hold time is torn down. At least three times the keepalive. Give both or neither.</p>
+  </fieldset>
+{{opts "instance" "timers" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="restart"{{if ne $.Sub "restart"}} hidden{{end}}>
+  <fieldset>
+    <label for="gr">Mode</label>
+    <div class="row narrow"><select id="gr" name="graceful_restart" data-seg>
+      <option value=""{{if eq .GracefulRestart ""}} selected{{end}}>Helper only</option>
+      <option value="full"{{if eq .GracefulRestart "full"}} selected{{end}}>Restarter and helper</option>
+      <option value="off"{{if eq .GracefulRestart "off"}} selected{{end}}>Disabled</option>
+    </select></div>
+    <p class="hint">A helper keeps forwarding on the routes of a neighbor whose BGP restarts (RFC 4724). A restarter asks its neighbors to do the same for it.</p>
+    <label for="rt">Restart Time</label>
+    <input class="narrow" id="rt" name="restart_time" type="text" inputmode="numeric" placeholder="120" value="{{if .RestartTime}}{{.RestartTime}}{{end}}">
+    <p class="hint">Seconds advertised to neighbors: how long they wait for this gateway to re-establish.</p>
+    <label for="st">Stale Path Time</label>
+    <input class="narrow" id="st" name="stale_path_time" type="text" inputmode="numeric" placeholder="360" value="{{if .StalePathTime}}{{.StalePathTime}}{{end}}">
+    <p class="hint">Seconds stale routes of a restarting neighbor are kept.</p>
+  </fieldset>
+{{opts "instance" "restart" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="bestpath"{{if ne $.Sub "bestpath"}} hidden{{end}}>
+  <fieldset><legend>Best Path Selection</legend>
+    <label for="mp">Maximum Paths (ECMP)</label>
+    <input class="narrow" id="mp" name="max_paths" type="text" inputmode="numeric" placeholder="1" value="{{if .MaxPaths}}{{.MaxPaths}}{{end}}">
+    <p class="hint">1 to 64, for both address families. With 2 or more, equal-cost paths (two tunnels to one site) share the traffic.</p>
+    <label for="lp">Default Local Preference</label>
+    <input class="narrow" id="lp" name="local_preference" type="text" inputmode="numeric" placeholder="100" value="{{if .LocalPreference}}{{.LocalPreference}}{{end}}">
+    <p class="hint">LOCAL_PREF of routes that carry none. Higher is preferred.</p>
+    <label class="check"><input type="checkbox" name="always_compare_med" value="1"{{if .AlwaysCompareMED}} checked{{end}}><span>Always Compare MED</span></label>
+    <label class="check"><input type="checkbox" name="deterministic_med" value="1"{{if .DeterministicMED}} checked{{end}}><span>Deterministic MED</span></label>
+  </fieldset>
+{{opts "instance" "bestpath" .Options "o." "" $.Net $vr}}
+{{opts "instance-af" "bestpath" .IPv4 "i4." " · IPv4" $.Net $vr}}
+{{opts "instance-af" "bestpath" .IPv6 "i6." " · IPv6" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="reflection"{{if ne $.Sub "reflection"}} hidden{{end}}>
+{{opts "instance" "reflection" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="dampening"{{if ne $.Sub "dampening"}} hidden{{end}}>
+{{opts "instance-af" "dampening" .IPv4 "i4." " · IPv4" $.Net $vr}}
+{{opts "instance-af" "dampening" .IPv6 "i6." " · IPv6" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="policy"{{if ne $.Sub "policy"}} hidden{{end}}>
+{{opts "instance" "policy" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="advanced"{{if ne $.Sub "advanced"}} hidden{{end}}>
+{{opts "instance" "advanced" .Options "o." "" $.Net $vr}}
+{{opts "instance-af" "advanced" .IPv4 "i4." " · IPv4" $.Net $vr}}
+{{opts "instance-af" "advanced" .IPv6 "i6." " · IPv6" $.Net $vr}}
+  </div>
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">Save</button>
+    {{if not $.BGPNew}}<button class="danger right" type="submit" name="action" value="remove" formnovalidate>Remove BGP</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{end}}
+{{template "bottom" .}}

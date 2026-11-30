@@ -1,0 +1,42 @@
+{{template "top" .}}
+{{with .MismatchData}}
+<div class="pagehead"><div class="titles"><h1>Configuration Mismatch</h1>
+  <p class="lead">{{if .Mismatch}}The configuration on this machine belongs to another gateway, so nothing of it is applied here. That is so after a configuration was restored onto other hardware, after a gateway was reset and joined its cluster again, and on a copy of a gateway. Say which gateway of the configuration this machine is.{{else if .Warning}}The configuration holds values of a gateway that is not a member. This gateway's own values are applied; the others are unused.{{else}}There is no mismatch: the configuration belongs to this gateway.{{end}}</p></div></div>
+{{template "notes" $}}
+{{if .Report}}<div class="card flush"><table class="facts"><tbody>{{range .Report}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table></div>{{end}}
+<div class="card flush">
+  <h2>This Machine</h2>
+  <table class="facts"><tbody>
+    <tr><th scope="row">Host name</th><td>{{.Hostname}}</td></tr>
+    <tr><th scope="row">Gateway UUID</th><td><code>{{.UUID}}</code></td></tr>
+  </tbody></table>
+  {{if $.PortList}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>MAC address</th><th>Label</th><th>Addresses</th></tr></thead>
+    <tbody>{{range $.PortList}}<tr><td><code>{{.Device}}</code></td><td><code>{{.MAC}}</code></td><td>{{.Label}}</td><td>{{range .Addresses}}<code>{{.}}</code> {{end}}</td></tr>{{end}}</tbody></table></div>{{end}}
+</div>
+{{if .Gateways}}
+<form method="post" action="/system/mismatch" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{range $i, $g := .Gateways}}
+  <fieldset><legend>Gateway {{if $g.Name}}{{$g.Name}}{{else}}{{$g.UUID}}{{end}}</legend>
+    <div class="label">Gateway UUID</div><div><code>{{$g.UUID}}</code></div>
+    {{if $g.Hostname}}<div class="label">Host name</div><div>{{$g.Hostname}}</div>{{end}}
+    {{if $g.Management}}<div class="label">Management addresses</div><div>{{range $g.Management}}<code>{{.}}</code> {{end}}</div>{{end}}
+    {{if $g.Interfaces}}<div class="label">Interfaces</div><div>{{range $g.Interfaces}}<div>{{.}}</div>{{end}}</div>{{end}}
+    {{if $g.TunnelInterfaces}}<div class="label">Tunnel and loopback interfaces</div><div>{{range $g.TunnelInterfaces}}<div>{{.}}</div>{{end}}</div>{{end}}
+    {{if $g.VirtualRouters}}<div class="label">Virtual Routers</div><div>{{range $g.VirtualRouters}}<div>{{.}}</div>{{end}}</div>{{end}}
+    {{if $g.VPNConnections}}<div class="label">VPN Connections</div><div>{{range $g.VPNConnections}}<div>{{.}}</div>{{end}}</div>{{end}}
+    {{if and $.MismatchData.Mismatch (eq $.Role "superuser")}}<div class="radios"><label><input type="radio" name="uuid" value="{{$g.UUID}}"> This machine is this gateway</label></div>{{end}}
+  </fieldset>
+  {{end}}
+  {{if .Mismatch}}{{if eq $.Role "superuser"}}
+  <fieldset>
+    <label class="check"><input type="checkbox" name="sure" value="1" data-seg-yes><span>Take Over the Chosen Gateway's Configuration</span></label>
+    <p class="hint">Everything of the chosen gateway in the configuration becomes this gateway's{{if $.Over.Members}}, and goes to the other member of the cluster{{end}}. It is applied once every interface label of the configuration is on an interface of this machine: give them under Network, Interfaces, Ethernet. That gateway's management settings (host name, addresses, routes) are applied with it. This cannot be undone here.</p>
+  </fieldset>
+  <div class="actions"><button type="submit">Take Over</button></div>
+  {{else}}<p class="note">Only a superuser may say which gateway this one is.</p>{{end}}{{end}}
+</form>
+{{end}}
+{{end}}
+{{template "bottom" .}}

@@ -1,0 +1,26 @@
+{{template "plain" .}}
+<main class="loginbox wide">
+  <h1>Set up two-step login</h1>
+  <div class="card">
+    {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+    <p>This gateway asks for two things at every login: your password, and a code from an
+      <strong>authenticator app</strong> on your phone or computer. This is the standard known as TOTP.
+      Any such app works: Google Authenticator, Microsoft Authenticator, Aegis, 2FAS, 1Password, Bitwarden and others.</p>
+    <ol class="plainsteps">
+      <li><strong>Add this gateway to your app.</strong> In the app choose "add account", then either scan this picture:
+        {{if .QR}}<div class="qrbox">{{.QR}}</div>{{end}}
+        or choose "enter a setup key" and type this key (the spaces do not matter):
+        <div class="keybox"><code class="secret">{{.Secret}}</code></div>
+        <span class="muted small">If the app asks: account name <code>{{.User}}</code>, type "time-based".</span></li>
+      <li><strong>Type the code</strong> the app now shows for this gateway. It changes every 30 seconds.</li>
+    </ol>
+    <form method="post" action="/login/enrol" autocomplete="off">
+      <label for="code">Code from the app</label>
+      <input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" autofocus required>
+      <button type="submit">Confirm</button>
+    </form>
+    <p class="muted small gap-top">The key is shown this once. From now on you will only be asked for the code.</p>
+  </div>
+  <p class="muted"><a href="/login">Start again</a></p>
+</main>
+{{template "foot" .}}

@@ -1,0 +1,52 @@
+# Only "branch" generates a file: its disabled tunnel is left out; "spare" is
+# disabled; "unused" has no tunnels. Also: dynamic peer with a peer ID.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+tunnel_interfaces:
+  - {name: xfrm-40, if_id: 40}
+  - {name: xfrm-41, if_id: 41}
+  - {name: xfrm-42, if_id: 42}
+gateways:
+  - name: branch
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: dynamic
+    ike_profile: p1-swanctl-tui-Default
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "branch-office-key-0123456789"}
+    ids:
+      local: {type: fqdn, value: hub.example.com}
+      peer: {type: fqdn, value: branch1.example.com}
+  - name: spare
+    enabled: false
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: 198.51.100.200
+    ike_profile: p1-swanctl-tui-Default
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "spare-key-0123456789abcdef"}
+  - name: unused
+    local_address: {interface: eth0, ip: 203.0.113.10}
+    peer_address: 198.51.100.201
+    ike_profile: p1-swanctl-tui-Default
+    auth: {local: {method: psk}, peer: {method: psk}, psk: "unused-key-0123456789abcdef"}
+tunnels:
+  - name: branch-lan
+    gateway: branch
+    ipsec_profile: p2-swanctl-tui-Default
+    tunnel_interface: xfrm-40
+    proxy_id_local: ["10.0.0.0/8"]
+    proxy_id_remote: ["10.50.1.0/24"]
+    negotiation: wait
+  - name: branch-old
+    enabled: false
+    gateway: branch
+    ipsec_profile: p2-swanctl-tui-Default
+    tunnel_interface: xfrm-41
+    proxy_id_local: ["10.0.0.0/8"]
+    proxy_id_remote: ["10.50.2.0/24"]
+    negotiation: wait
+  - name: spare-lan
+    gateway: spare
+    ipsec_profile: p2-swanctl-tui-Default
+    tunnel_interface: xfrm-42
+    proxy_id_local: []
+    proxy_id_remote: []
+    negotiation: initiate

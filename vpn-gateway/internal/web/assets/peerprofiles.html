@@ -1,0 +1,20 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>BGP Peer Profiles</h1>
+  <p class="lead">Settings that BGP neighbors share, in any Virtual Router and on every member of a cluster. A neighbor that names a profile inherits what it does not set itself.</p></div></div>
+{{template "notes" .}}
+<div class="card flush">
+  {{if .Net.PeerProfiles}}<div class="scroll"><table>
+    <thead><tr><th>Profile</th><th>Remote AS</th><th>Address families</th><th>Used by</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range .Net.PeerProfiles}}
+      <tr{{if not .Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing-profiles/bgp-peer-profile?name={{.Name}}"><strong>{{.Name}}</strong></a>{{else}}{{.Name}}{{end}}{{if not .Enabled}} <span class="state disabled">disabled</span>{{end}}{{if .BFD}} <span class="chip plain">BFD</span>{{end}}{{if .Password}} <span class="chip plain">password</span>{{end}}</td>
+        <td>{{.AS}}</td>
+        <td>{{if .IPv4.Bool "activate"}}IPv4 {{end}}{{if .IPv6.Bool "activate"}}IPv6{{end}}</td>
+        <td>{{range .UsedBy}}<div class="small">{{.}}</div>{{else}}<span class="state unused">unused</span>{{end}}</td>
+        <td>{{.Comment}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No BGP peer profile.</strong></div>{{end}}
+  {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing-profiles/bgp-peer-profile?new=1">Add BGP Peer Profile</a></div>{{end}}
+</div>
+{{template "bottom" .}}

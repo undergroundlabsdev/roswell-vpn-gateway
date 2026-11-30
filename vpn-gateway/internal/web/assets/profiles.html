@@ -1,0 +1,40 @@
+{{template "top" .}}
+{{with .Prof}}
+<div class="pagehead"><div class="titles">
+{{if eq .Kind "ike"}}<h1>IKE Crypto Profiles</h1>
+  <p class="lead">Protection of the negotiation (phase 1). Both ends must share at least one choice.</p>
+{{else}}<h1>IPSec Crypto Profiles</h1>
+  <p class="lead">Protection of the traffic in the tunnel (phase 2). Both ends must share at least one choice.</p>{{end}}</div>
+  {{if $.CanWrite}}<a class="button" href="/objects/{{.Kind}}-crypto/edit">New profile</a>{{end}}</div>
+{{end}}
+{{template "notes" .}}
+{{with .Prof}}{{$d := .}}
+<div class="card flush">
+  <div class="scroll"><table>
+  {{if eq .Kind "ike"}}
+    <thead><tr><th>Name</th><th>Encryption</th><th>Authentication</th><th>DH group</th><th>Lifetime</th><th>Used by</th><th></th></tr></thead>
+    <tbody>{{range .IKE}}
+      <tr><td>{{if and $.CanWrite (not .Builtin)}}<a href="/objects/ike-crypto/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}{{if .Builtin}} <span class="chip plain">built in</span>{{end}}
+          <div class="muted small">{{.VersionText}}{{if .AdditionalKE}} · post-quantum {{$d.Labels .AdditionalKE}}{{if .PQRequired}} (required){{end}}{{end}}{{if .Comment}} · {{.Comment}}{{end}}</div>
+          {{with $d.Lacks .Encryption .Integrity .DH .AdditionalKE}}<div class="small lacks">Not supported by the installed strongSwan: {{.}}</div>{{end}}</td>
+        <td>{{$d.Labels .Encryption}}</td><td>{{$d.Labels .Integrity}}</td><td>{{$d.Labels .DH}}</td><td>{{.Lifetime}}</td>
+        <td>{{range .UsedBy}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}<span class="muted">not used</span>{{end}}</td>
+        <td class="act">{{if $.CanWrite}}<a class="button small quiet" href="/objects/ike-crypto/edit?clone={{.Name}}">Copy</a>{{end}}</td></tr>{{end}}
+    </tbody>
+  {{else}}
+    <thead><tr><th>Name</th><th>Encryption</th><th>Authentication</th><th>Group for new keys (PFS)</th><th>Lifetime</th><th>Used by</th><th></th></tr></thead>
+    <tbody>{{range .IPsec}}
+      <tr><td>{{if and $.CanWrite (not .Builtin)}}<a href="/objects/ipsec-crypto/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}{{if .Builtin}} <span class="chip plain">built in</span>{{end}}
+          {{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}
+          {{with $d.LacksOne .PFSDH}}<div class="small lacks">Not supported by the installed strongSwan: {{.}}</div>{{end}}</td>
+        <td>{{$d.Labels .Encryption}}</td><td>{{if .Integrity}}{{$d.Labels .Integrity}}{{else}}<span class="muted">in the cipher</span>{{end}}</td>
+        <td>{{if .PFSDH}}{{$d.Label .PFSDH}}{{else}}<span class="muted">none</span>{{end}}</td><td>{{.Lifetime}}</td>
+        <td>{{range .UsedBy}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}<span class="muted">not used</span>{{end}}</td>
+        <td class="act">{{if $.CanWrite}}<a class="button small quiet" href="/objects/ipsec-crypto/edit?clone={{.Name}}">Copy</a>{{end}}</td></tr>{{end}}
+    </tbody>
+  {{end}}
+  </table></div>
+</div>
+<p class="hint">Click the name of one of your own profiles to change it. Built-in profiles cannot be changed: copy one and choose the copy in the VPN Connection.</p>
+{{end}}
+{{template "bottom" .}}

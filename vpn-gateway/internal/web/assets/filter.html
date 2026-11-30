@@ -1,0 +1,45 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Packet filter</h1>
+  <p class="lead">What may reach the gateway itself. Traffic through the tunnels is not filtered.</p></div></div>
+{{template "notes" .}}
+{{with .Filter}}
+<div class="card">
+  <h2><svg class="icon"><use href="#i-lock"/></svg>Admin networks</h2>
+  <p class="muted">The networks from which the web interface and SSH may be reached, on the management interface.
+    Left empty, any address that can reach the management interface may connect.</p>
+  <form method="post" action="/filter">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label for="networks">Networks, one per line</label>
+    <textarea id="networks" name="networks" rows="4" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not $.CanWrite}} readonly{{end}}>{{.Networks}}</textarea>
+    <p class="hint">You are connected from <code>{{.Client}}</code>.</p>
+    {{if .ClientOutside}}<p class="note warn" role="alert"><strong>Your own address is not in these networks.</strong>
+      If you commit this, you will not be able to confirm it from where you are, and the change will be undone after 5 minutes.</p>{{end}}
+    {{if .Changed}}<p class="note warn">Not active yet. Active now: {{if .Running}}<code>{{.Running}}</code>{{else}}any address{{end}}.</p>{{end}}
+    {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
+  </form>
+  <details><summary>What a commit does here</summary>
+    <p>The change takes effect at once, on trial. Every page then asks you to confirm that you can still reach the gateway.
+      If nobody confirms within 5 minutes, the gateway returns to the networks it had before, by itself.
+      A mistake here can therefore not lock you out for longer than that.</p></details>
+</div>
+
+<h2>Active rules</h2>
+{{if .Message}}<p class="note bad">{{.Message}}</p>{{end}}
+{{range .Chains}}
+<div class="card flush">
+  <div class="cardhead"><h2>{{.Title}}</h2></div>
+  <table>
+    <thead><tr><th>Rule</th><th class="num">Packets</th><th class="num">Bytes</th></tr></thead>
+    <tbody>
+    {{range .Rules}}<tr>
+      <td>{{.What}}{{if .Text}}<div class="muted small mono">{{.Text}}</div>{{end}}</td>
+      <td class="num">{{if .Counted}}{{.Packets}}{{end}}</td>
+      <td class="num">{{if .Counted}}{{.Bytes}}{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}{{if not .Message}}<div class="card"><p class="muted">The packet filter is loaded at the first commit.</p></div>{{end}}
+{{end}}
+{{end}}
+{{template "bottom" .}}

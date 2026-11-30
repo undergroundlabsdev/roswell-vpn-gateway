@@ -1,0 +1,94 @@
+{{template "top" .}}
+{{with .Prof}}
+<div class="pagehead"><div class="titles">
+  <h1>{{if .New}}New {{else}}{{end}}{{if eq .Kind "ike"}}IKE{{else}}IPSec{{end}} Crypto Profile{{if not .New}} {{if eq .Kind "ike"}}{{.FormIKE.Name}}{{else}}{{.FormIPsec.Name}}{{end}}{{end}}</h1>
+  <p class="lead">{{if .CloneOf}}A copy of {{.CloneOf}}. Give it a name and change what the peer needs.
+    {{else}}Tick every choice this gateway may use. The first ticked one that the peer also offers is used, so the order is the order of preference.{{end}}</p></div></div>
+{{end}}
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+{{if .Problems}}<div class="note bad" role="alert"><strong>Saved to the candidate, but it has problems and cannot be committed yet:</strong>
+  <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{with .Prof}}
+<form method="post" action="/objects/{{.Kind}}-crypto/edit" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+{{if eq .Kind "ike"}}{{$f := .FormIKE}}
+  <fieldset><legend>Profile</legend>
+    <div class="grid">
+      <div><label for="pname">Name</label><input id="pname" name="name" type="text" value="{{$f.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}></div>
+      <div><label for="pver">IKE version</label><select id="pver" name="version" data-seg>
+        <option value="2"{{if eq $f.Version 2}} selected{{end}}>IKEv2</option>
+        <option value="0"{{if eq $f.Version 0}} selected{{end}}>IKEv2 preferred, IKEv1 if the peer asks</option>
+        <option value="1"{{if eq $f.Version 1}} selected{{end}}>IKEv1</option></select></div>
+      <div><label for="plife">Lifetime</label><input id="plife" name="lifetime" type="text" value="{{$f.Lifetime}}" spellcheck="false">
+        <p class="hint">After this time the two gateways negotiate anew. Written like 8h, 30m or 1d.</p></div>
+    </div>
+  </fieldset>
+  <fieldset><legend>Encryption</legend>
+    <div class="checks">{{range .Encryptions}}<label class="check"><input type="checkbox" name="encryption" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+  </fieldset>
+  <fieldset><legend>Authentication</legend>
+    <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <p class="hint">Needed with the CBC ciphers. With a GCM cipher, which authenticates by itself, the hash is used to derive keys.</p>
+  </fieldset>
+  <fieldset><legend>DH group</legend>
+    <div class="checks">{{range .DHGroups}}<label class="check"><input type="checkbox" name="dh" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+  </fieldset>
+  <details{{if or $f.AdditionalKE $f.Aggressive $f.ForceEncap}} open{{end}}><summary>Advanced</summary>
+  <fieldset><legend>Post-quantum key exchange</legend>
+    <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <label class="check"><input type="checkbox" name="pq_required" value="1"{{if $f.PQRequired}} checked{{end}}> Refuse a peer that does not offer it</label>
+    <p class="hint">Used in addition to the DH group, with IKEv2. Left optional, a peer without it still connects.</p>
+  </fieldset>
+  <fieldset><legend>Dead peer detection</legend>
+    <label class="check"><input type="checkbox" name="dpd" value="1"{{if $f.DPD}} checked{{end}}> Check that the peer still answers</label>
+    <div class="grid">
+      <div><label>Every<input name="dpd_interval" type="text" value="{{$f.DPDInterval}}" spellcheck="false"></label></div>
+      <div><label>Give up after (IKEv1)<input name="dpd_timeout" type="text" value="{{$f.DPDTimeout}}" spellcheck="false"></label></div>
+      <div><label>When the peer is gone<select name="dpd_action">
+        <option value="restart"{{if eq $f.DPDAction "restart"}} selected{{end}}>connect again</option>
+        <option value="hold"{{if eq $f.DPDAction "hold"}} selected{{end}}>connect again when there is traffic</option>
+        <option value="clear"{{if eq $f.DPDAction "clear"}} selected{{end}}>close the VPN and wait for the peer</option></select></label></div>
+    </div>
+  </fieldset>
+  <fieldset><legend>Options</legend>
+    <label class="check"><input type="checkbox" name="fragmentation" value="1"{{if $f.Fragmentation}} checked{{end}}> Split large IKE messages (fragmentation)</label>
+    <label class="check"><input type="checkbox" name="force_encap" value="1"{{if $f.ForceEncap}} checked{{end}}> Always wrap the tunnel in UDP, even without NAT on the path</label>
+    <label class="check"><input type="checkbox" name="aggressive" value="1"{{if $f.Aggressive}} checked{{end}}> Aggressive mode (IKEv1 only; exposes the identities, avoid it)</label>
+    <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">
+  </fieldset>
+  </details>
+{{else}}{{$f := .FormIPsec}}
+  <fieldset><legend>Profile</legend>
+    <div class="grid">
+      <div><label for="pname">Name</label><input id="pname" name="name" type="text" value="{{$f.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}></div>
+      <div><label for="ppfs">Group for new keys (PFS)</label><select id="ppfs" name="pfs_dh"><option value="">none: new keys come from the first key exchange</option>
+        {{range .Algorithms.DH}}<option value="{{.Name}}"{{if eq .Name $f.PFSDH}} selected{{end}}>{{.Label}}: {{.Note}}{{if .Unsupported}} (not supported by the installed strongSwan){{end}}</option>{{end}}</select></div>
+      <div><label for="plife">Lifetime</label><input id="plife" name="lifetime" type="text" value="{{$f.Lifetime}}" spellcheck="false">
+        <p class="hint">After this time the tunnel gets new keys. Written like 1h or 30m.</p></div>
+    </div>
+  </fieldset>
+  <fieldset><legend>Encryption</legend>
+    <div class="checks">{{range .Encryptions}}<label class="check"><input type="checkbox" name="encryption" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}</span></span></label>{{end}}</div>
+  </fieldset>
+  <fieldset><legend>Authentication</legend>
+    <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}</span></span></label>{{end}}</div>
+    <p class="hint">Needed with the CBC ciphers; a GCM cipher authenticates by itself.</p>
+  </fieldset>
+  <details{{if not $f.AntiReplay}} open{{end}}><summary>Advanced</summary>
+  <fieldset><legend>Options</legend>
+    <label class="check"><input type="checkbox" name="anti_replay" value="1"{{if $f.AntiReplay}} checked{{end}}> Refuse packets that arrive twice (anti-replay)</label>
+    <div class="grid"><div><label>Anti-replay window, in packets<input name="replay_window" type="text" inputmode="numeric" value="{{if $f.ReplayWindow}}{{$f.ReplayWindow}}{{end}}"></label>
+      <p class="hint">32 to 1024. Larger where packets arrive much out of order.</p></div></div>
+    <label class="check"><input type="checkbox" name="copy_df" value="1"{{if $f.CopyDF}} checked{{end}}> Copy "do not fragment" from the packet to the tunnel</label>
+    <label class="check"><input type="checkbox" name="copy_tos" value="1"{{if $f.CopyTOS}} checked{{end}}> Copy the service class (DSCP, ECN) from the packet to the tunnel</label>
+    <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">
+  </fieldset>
+  </details>
+{{end}}
+  <div class="actions"><button type="submit" name="action" value="save">Save</button>
+    <a class="button quiet" href="/objects/{{.Kind}}-crypto">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
+</form>
+{{end}}
+{{template "bottom" .}}

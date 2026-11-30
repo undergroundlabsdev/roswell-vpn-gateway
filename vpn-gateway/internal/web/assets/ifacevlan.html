@@ -1,0 +1,29 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Add VLAN</h1>
+  <p class="lead">A VLAN is an interface of its own on an Ethernet interface. Once made, it takes a label and addresses like any interface.</p></div></div>
+{{template "notes" .}}
+{{with .Net}}
+<form method="post" action="/interfaces/vlan" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset class="fixed"><legend>VLAN</legend>
+    <label for="port">Ethernet interface</label>
+    <select id="port" name="port" required>
+      {{$cur := .Port}}{{range .Parents}}<option value="{{.Device}}"{{if eq .Device $cur}} selected{{end}}>{{.Device}}{{if .Label}} ({{.Label}}){{end}}</option>{{end}}
+    </select>
+    <label for="vlan">VLAN number</label>
+    <input id="vlan" name="vlan" type="text" inputmode="numeric" maxlength="4" value="{{.VLANText}}" required>
+    <p class="hint">1 to 4094. The switch port must carry this VLAN tagged.</p>
+    <label for="type">Type</label>
+    <select id="type" name="type" data-seg>
+      <option value="out"{{if eq .Type "out"}} selected{{end}}>Outside: faces the peers</option>
+      <option value="in"{{if eq .Type "in"}} selected{{end}}>Inside: faces your own networks</option>
+    </select>
+  </fieldset>
+  <div class="actions">
+    <button type="submit">Add</button>
+    <a class="button quiet" href="/interfaces">Cancel</a>
+  </div>
+  <p class="muted small gap-top">The VLAN is made at once and is unused until it has a label.</p>
+</form>
+{{end}}
+{{template "bottom" .}}

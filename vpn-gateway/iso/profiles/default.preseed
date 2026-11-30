@@ -1,0 +1,80 @@
+# Roswell VPN Gateway install ISO (D302, D303, D305): Debian 13's installer,
+# answered here for everything that is the same on every gateway. It asks
+# only for the keyboard layout, the disk and the root password; the network
+# and everything else of the gateway are asked by the setup wizard at first
+# boot. Nothing is fetched: no network is set up and no mirror is used.
+
+### Language and keyboard: English, American English (the keyboard is set
+### on the kernel's command line, as it is asked before this file is read)
+d-i debian-installer/locale string en_US.UTF-8
+d-i localechooser/supported-locales multiselect en_US.UTF-8
+
+### Network: none during the install (D303)
+d-i netcfg/enable boolean false
+d-i netcfg/hostname string roswell
+d-i netcfg/get_hostname string roswell
+d-i netcfg/get_domain string
+d-i hw-detect/load_firmware boolean true
+
+### Clock: UTC here; the time zone is the wizard's
+d-i clock-setup/utc boolean true
+d-i time/zone string UTC
+d-i clock-setup/ntp boolean false
+
+### Accounts: none asked here (D311). Root's password is locked ("!*",
+### which no password matches; the installer takes a bare "!" as nothing
+### preseeded and asks), so root cannot log in; the setup wizard makes the
+### administrator, admin, with sudo, and locks root again. (With
+### root-login false the installer insists on making a user of its own.)
+d-i passwd/root-login boolean true
+d-i passwd/root-password-crypted password !*
+d-i passwd/make-user boolean false
+
+### Disk: nothing asked (D311). The first disk that is not the install
+### medium itself, whole, as LVM: an EFI partition, /boot, and a volume
+### group "roswell" with root and swap (swap is encrypted by the
+### conversion, D98). It is written without asking: the disc says so.
+d-i partman/early_command string \
+    disk=""; inst=$(mount | awk '$3 == "/cdrom" {print $1}'); \
+    for d in $(list-devices disk); do case "$inst" in "$d"*) continue ;; esac; disk="$d"; break; done; \
+    [ -n "$disk" ] && debconf-set partman-auto/disk "$disk"
+d-i partman-auto/method string lvm
+d-i partman-auto-lvm/new_vg_name string roswell
+d-i partman-auto-lvm/guided_size string max
+d-i partman-auto/choose_recipe select atomic
+d-i partman-md/device_remove_md boolean true
+d-i partman-lvm/device_remove_lvm boolean true
+d-i partman-lvm/confirm boolean true
+d-i partman-lvm/confirm_nooverwrite boolean true
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+
+### Packages: from the disc alone
+d-i apt-setup/use_mirror boolean false
+d-i apt-setup/cdrom/set-first boolean false
+d-i apt-setup/cdrom/set-next boolean false
+d-i apt-setup/cdrom/set-failed boolean false
+d-i apt-setup/services-select multiselect
+d-i apt-setup/non-free-firmware boolean true
+d-i apt-setup/disable-cdrom-entries boolean false
+tasksel tasksel/first multiselect
+d-i pkgsel/upgrade select none
+d-i pkgsel/update-policy select none
+popularity-contest popularity-contest/participate boolean false
+
+### Boot loader; the kernel writes to the screen and the first serial
+### port, where the setup wizard runs as well (D308)
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/with_other_os boolean false
+d-i grub-installer/bootdev string default
+d-i grub-installer/force-efi-extra-removable boolean true
+d-i debian-installer/add-kernel-opts string console=tty0 console=ttyS0,115200n8
+
+### The end
+d-i finish-install/reboot_in_progress note
+
+### simple-cdd: its profiles, the gateway's chosen
+simple-cdd simple-cdd/profiles multiselect roswell
+d-i preseed/early_command string anna-install simple-cdd-profiles

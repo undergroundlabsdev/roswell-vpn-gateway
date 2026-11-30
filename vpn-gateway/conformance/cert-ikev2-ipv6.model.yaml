@@ -1,0 +1,30 @@
+# Certificate authentication over IPv6 outer addresses (1.0 matrix): our
+# certificate "gw6-cert", the peer validated against trusted CA "peer-root"
+# only (no pinning) with its DN as Peer ID, default Proxy IDs on an IPv6-only
+# gateway (so both sides are ::/0), send certificate always.
+schema_version: 1
+interfaces:
+  - {name: eth0, enabled: true}
+tunnel_interfaces:
+  - {name: xfrm-70, if_id: 70}
+gateways:
+  - name: dc6-cert
+    address_family: ipv6
+    local_address: {interface: eth0, ip: "2001:db8:10::1"}
+    peer_address: "2001:db8:70::1"
+    ike_profile: p1-NSA-CNSA1-GCM-256
+    auth:
+      local: {method: certificate, cert: gw6-cert}
+      peer: {method: certificate, ca: peer-root}
+    ids:
+      local: {type: dn}
+      peer: {type: dn, value: "C=DE, O=Example AG, CN=dc6.example.de"}
+    certificates: {send: always}
+tunnels:
+  - name: dc6-cert-t1
+    gateway: dc6-cert
+    ipsec_profile: p2-NSA-SuiteB-GCM-256
+    tunnel_interface: xfrm-70
+    proxy_id_local: []
+    proxy_id_remote: []
+    negotiation: initiate

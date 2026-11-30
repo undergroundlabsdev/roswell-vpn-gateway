@@ -1,0 +1,23 @@
+{{template "top" .}}
+{{with .BGPList}}{{$f := .}}
+<div class="pagehead"><div class="titles"><h1>{{.Title}}</h1>
+  <p class="lead">{{if .AS}}An AS path list matches BGP routes by the AS numbers of their path, with regular expressions. A route map rule names it.{{else}}A community list matches BGP routes by the communities they carry. A route map rule names it, to match routes or to remove those communities.{{end}}</p></div></div>
+{{template "notes" $}}
+<div class="card flush">
+  {{$lists := $.Net.CommunityLists}}{{if .AS}}{{$lists = $.Net.ASPathLists}}{{end}}
+  {{if $lists}}<div class="scroll"><table>
+    <thead><tr><th>List</th>{{if not .AS}}<th>Type</th>{{end}}<th>Entries</th><th>Used by</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range $lists}}
+      <tr><td><a href="{{$f.Path}}?name={{.Name}}"><strong>{{.Name}}</strong></a></td>
+        {{if not $f.AS}}<td>{{.KindText}}</td>{{end}}
+        <td>{{range .Entries}}<div>{{if eq .Action "deny"}}<span class="state down">deny</span>{{else}}<span class="state up">permit</span>{{end}} <code>{{.Value}}</code></div>{{end}}</td>
+        <td>{{range .UsedBy}}<div class="small">route map {{.}}</div>{{else}}<span class="state unused">unused</span>{{end}}</td>
+        <td>{{.Comment}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No {{.Word}}.</strong></div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="{{.Path}}?new=1">Add {{if .AS}}AS Path List{{else}}Community List{{end}}</a></div>{{end}}
+</div>
+{{end}}
+{{template "bottom" .}}

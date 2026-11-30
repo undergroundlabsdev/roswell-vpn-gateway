@@ -1,0 +1,45 @@
+{{template "top" .}}
+{{template "mgmttabs" .}}
+<p class="lead">Link Layer Discovery Protocol: which switch and port each interface is plugged into. Enabled, the gateway listens on every interface below. It says who it is (its host name and "Roswell VPN Gateway", no address) only where Transmit is ticked.</p>
+{{with .LLDP}}{{$d := .}}
+<form method="post" action="/management/lldp" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Administrative State</strong></span></label>
+  </fieldset>
+  <div class="card flush">
+    <h2>Interfaces</h2>
+    {{if .Ports}}<div class="scroll"><table>
+      <thead><tr><th>Interface</th><th>Link</th><th>Speed</th><th>Duplex</th><th>Transmit</th><th class="num">Neighbors</th></tr></thead>
+      <tbody>{{range .Ports}}
+        <tr><td><span class="{{chipOf "chip" .Label}}">{{.Label}}</span> <code>{{.Device}}</code></td>
+          <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}no link{{end}}</span></td>
+          <td>{{if .SpeedText}}{{.SpeedText}}{{else}}<span class="muted" title="The card does not report it">–</span>{{end}}</td>
+          <td>{{if .DuplexBad}}<span class="state down">{{.DuplexText}}</span>{{else if .Duplex}}{{.DuplexText}}{{else}}<span class="muted" title="The card does not report it">–</span>{{end}}</td>
+          <td><input type="checkbox" name="transmit" value="{{.Label}}"{{if $d.Sends .Label}} checked{{end}}{{if not $.CanWrite}} disabled{{end}} aria-label="Transmit on {{.Label}}"></td>
+          <td class="num">{{if $d.Running}}{{$d.Heard .Device}}{{end}}</td></tr>{{end}}
+      </tbody></table></div>
+    <p class="muted small pad">Speed and duplex are what each card reports; the gateway does not set them. A duplex other than full is shown in red. A dash: the card does not report it, as a virtual card does not.</p>
+    {{else}}<div class="empty"><strong>No interface.</strong></div>{{end}}
+  </div>
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster.</p>{{end}}
+</form>
+<div class="card flush">
+  <h2>Neighbors</h2>
+  {{if not .Running}}<div class="empty"><strong>LLDP is not running.</strong>{{if .Enabled}}It starts with the next commit.{{end}}</div>
+  {{else if .Neighbors}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Neighbor</th><th>Port</th><th>Chassis ID</th><th>Management address</th><th>Capabilities</th><th>VLAN</th><th>Last heard</th></tr></thead>
+    <tbody>{{range .Neighbors}}
+      <tr><td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span> {{end}}<code>{{.Device}}</code></td>
+        <td><strong>{{if .Name}}{{.Name}}{{else}}<span class="muted">no name</span>{{end}}</strong>{{if .Description}}<div class="muted small">{{.Description}}</div>{{end}}</td>
+        <td>{{if .PortDescr}}{{.PortDescr}}{{else}}<code>{{.PortID}}</code>{{end}}{{if and .PortDescr .PortID}}<div class="muted small"><code>{{.PortID}}</code></div>{{end}}</td>
+        <td><code>{{.ChassisID}}</code></td>
+        <td>{{range .Management}}<code>{{.}}</code> {{end}}</td>
+        <td>{{range $i, $c := .Capabilities}}{{if $i}}, {{end}}{{$c}}{{end}}</td>
+        <td>{{.VLAN}}</td><td>{{.Age}} ago</td></tr>{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No neighbor is heard.</strong>A switch must send LLDP for the gateway to hear it; many virtual switches do not pass it on.</div>{{end}}
+</div>
+{{end}}
+{{template "bottom" .}}

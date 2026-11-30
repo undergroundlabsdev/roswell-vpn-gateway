@@ -1,0 +1,28 @@
+{{template "top" .}}
+{{template "mgmttabs" .}}
+{{with .System}}
+{{if .Other}}<p class="note">These are the settings of <strong>{{.Gateway}}</strong>, the other member of the cluster. What its system has now is not shown from here.</p>{{end}}
+{{if .NamesFromSystem}}<p class="note">Nothing has been set here yet. The fields show what the gateway uses now. If you save them as they are, nothing changes.</p>{{end}}
+<form method="post" action="/management/names" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset class="line">
+    <label for="hostname">Host name</label>
+    <input id="hostname" name="hostname" type="text" value="{{.Hostname}}" spellcheck="false" autocapitalize="none" maxlength="63"{{if not $.CanWrite}} readonly{{end}}>
+    <p class="hint">Letters, digits and dashes.</p>
+  </fieldset>
+  <div class="grid">
+  <fieldset><legend>DNS servers</legend>
+    <p class="muted">Used to look up peers, time servers and update servers given by name.</p>
+    {{listbox "dns_servers" "" .DNSList $.CanWrite}}
+    <p class="hint">IP addresses, such as <code>192.168.1.53</code>. The first is the primary server. Up to three.</p>
+  </fieldset>
+  <fieldset><legend>Search domains</legend>
+    <p class="muted">Added to short names.</p>
+    {{listbox "dns_search" "" .SearchList $.CanWrite}}
+    <p class="hint">With <code>example.com</code>, <code>timeserver</code> is looked up as <code>timeserver.example.com</code>. Tried in list order. Up to six.</p>
+  </fieldset>
+  </div>
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

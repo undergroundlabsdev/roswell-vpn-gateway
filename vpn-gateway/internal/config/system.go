@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
+
+package config
+
+import (
+	"net/netip"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// System is one gateway's own management settings (D174): its host name,
+// the addresses and routes of its management interface, and its name
+// servers. It is part of that gateway's section of the file. A gateway
+// with none is left as its operating system has it; a list that is left
+// empty is left as it is as well.
+type System struct {
+	Hostname string `yaml:"hostname,omitempty"`
+	// Addresses of the management interface, each with its prefix length.
+	Addresses []string `yaml:"addresses,omitempty"`
+	// Gateways are the default routes, at most one for IPv4 and one for IPv6.
+	Gateways []string `yaml:"gateways,omitempty"`
+	// StaticRoutes are routes in the default routing instance, which only
+	// management traffic uses.
+	StaticRoutes []SystemRoute `yaml:"static_routes,omitempty"`
+	DNSServers   []string      `yaml:"dns_servers,omitempty"`
+	DNSSearch    []string      `yaml:"dns_search,omitempty"`
+	// Ports are the addresses of further management interfaces, by their
+	// label (Mgmt-02, …; D177).
+	Ports []SystemPort `yaml:"ports,omitempty"`
+	// Services says, for a management interface (by its label, Mgmt or
+	// Mgmt-02, …), which management services answer on it (D178): https
+	// (the web interface), ssh, ping. An interface that is not named
+	// answers all of them.
+	Services map[string][]string `yaml:"services,omitempty"`
+}
+
+// The management services an interface can be closed to.
+const (
+	ServiceHTTPS = "https"
+	ServiceSSH   = "ssh"
+	ServicePing  = "ping"
+	// ServiceSNMP: monitoring (D244). It also needs SNMP to be enabled.
+	ServiceSNMP = "snmp"
+)
+
+// ManagementServices lists them, in the order they are shown.
+var ManagementServices = []string{ServiceHTTPS, ServiceSSH, ServicePing, ServiceSNMP}
+
+// Allows reports whether the interface with the label answers the service.
+func (s *System) Allows(label, service string) bool {
+	if s == nil {
+		return true
+	}
+	list, named := s.Services[label]
+	if !named {
+		return true
+	}
+	for _, v := range list {
+		if v == service {
+			return true
+		}
+	}
+	return false
+}
+
+// SystemPort is a further management interface and its addresses.
+type SystemPort struct {
+	Label     string   `yaml:"label"`
+	Addresses []string `yaml:"addresses,omitempty"`
+}
+
+// SystemRoute is a static route for management traffic.
+type SystemRoute struct {
+	Destination string `yaml:"destination"`
+	Gateway     string `yaml:"gateway"`
+	Comment     string `yaml:"comment,omitempty"`
+}
+
+// Empty reports whether nothing is set.
+func (s *System) Empty() bool {
+	return s == nil || s.Hostname == "" && len(s.Addresses)+len(s.Gateways)+len(s.StaticRoutes)+len(s.DNSServers)+len(s.DNSSearch)+len(s.Ports)+len(s.Services) == 0
+}
+
+// NetworkKey is what of the settings can cut an admin off: a change of it
+// is committed on trial.
+func (s *System) NetworkKey() string {
+	if s == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(strings.Join(s.Addresses, ",") + "|" + strings.Join(s.Gateways, ",") + "|")
+	for _, r := range s.StaticRoutes {
+		b.WriteString(r.Destination + ">" + r.Gateway + ",")
+	}
+	for _, p := range s.Ports {
+		b.WriteString("|" + p.Label + "=" + strings.Join(p.Addresses, ","))
+	}
+	var named []string
+	for l := range s.Services {
+		named = append(named, l)
+	}
+	sort.Strings(named)
+	for _, l := range named {
+		b.WriteString("|" + l + ":" + strings.Join(s.Services[l], "+"))
+	}
+	return b.String()
+}
+
+var (
+	reHostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	reMgmtPort  = regexp.MustCompile(`^Mgmt-(0[2-9]|[1-9][0-9])$`)
+)
+
+// validHostName accepts a host name or domain name in lower case.
+func validHostName(n string, single bool) bool {
+	if n == "" || len(n) > 253 {
+		return false
+	}
+	labels := strings.Split(n, ".")
+	if single && len(labels) != 1 {
+		return false
+	}
+	for _, l := range labels {
+		if !reHostLabel.MatchString(l) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Config) validateSystem(ps *problems) {
+	s := c.System
+	if s.Empty() {
+		return
+	}
+	const where = "Management"
+	if s.Hostname != "" && !validHostName(s.Hostname, true) {
+		ps.add(where, "host name %q: lower-case letters, digits and dashes, 63 at most, without a domain", s.Hostname)
+	}
+	var nets []netip.Prefix
+	seen := map[string]bool{}
+	all := append([]string(nil), s.Addresses...)
+	labels := map[string]bool{}
+	for _, p := range s.Ports {
+		if !reMgmtPort.MatchString(p.Label) {
+			ps.add(where, "%q is not the label of a further management interface (Mgmt-02, Mgmt-03, ...)", p.Label)
+		}
+		if labels[p.Label] {
+			ps.add(where, "interface %s is listed twice", p.Label)
+		}
+		labels[p.Label] = true
+		all = append(all, p.Addresses...)
+	}
+	for l, list := range s.Services {
+		if l != "Mgmt" && !reMgmtPort.MatchString(l) {
+			ps.add(where, "%q is not a management interface", l)
+		}
+		for _, v := range list {
+			if v != ServiceHTTPS && v != ServiceSSH && v != ServicePing && v != ServiceSNMP {
+				ps.add(where, "interface %s: %q is not a management service (https, ssh, ping, snmp)", l, v)
+			}
+		}
+	}
+	// The first management interface is always there; it must not be the
+	// only one and closed to both ways of administering the gateway
+	// unless another interface is named that is open to one of them.
+	open := s.Allows("Mgmt", ServiceHTTPS) || s.Allows("Mgmt", ServiceSSH)
+	for l := range s.Services {
+		open = open || s.Allows(l, ServiceHTTPS) || s.Allows(l, ServiceSSH)
+	}
+	for _, p := range s.Ports {
+		open = open || s.Allows(p.Label, ServiceHTTPS) || s.Allows(p.Label, ServiceSSH)
+	}
+	if !open {
+		ps.add(where, "no management interface answers HTTPS or SSH: the gateway could not be administered any more")
+	}
+	for _, a := range all {
+		p, err := netip.ParsePrefix(a)
+		switch {
+		case err != nil:
+			ps.add(where, "address %q: write it with its prefix length, such as 192.0.2.10/24", a)
+			continue
+		case p.Addr().IsUnspecified() || p.Addr().IsLoopback() || p.Addr().IsMulticast() || p.Addr().IsLinkLocalUnicast():
+			ps.add(where, "address %s cannot be a management address", a)
+		case p.Addr().Is4() && p.Bits() < 31 && (p.Addr() == p.Masked().Addr() || isBroadcast(p)):
+			ps.add(where, "address %s is the network or broadcast address of its subnet", a)
+		case seen[p.String()]:
+			ps.add(where, "address %s is listed twice", a)
+		}
+		seen[p.String()] = true
+		nets = append(nets, p.Masked())
+	}
+	inNets := func(a netip.Addr) bool {
+		// Without addresses of that family here, the gateway's subnet is
+		// whatever the operating system has; it is checked when applied.
+		any := false
+		for _, n := range nets {
+			if n.Addr().Is4() == a.Is4() {
+				any = true
+				if n.Contains(a) {
+					return true
+				}
+			}
+		}
+		return !any
+	}
+	fam := map[bool]int{}
+	for _, g := range s.Gateways {
+		a, err := netip.ParseAddr(g)
+		if err != nil {
+			ps.add(where, "default route %q is not an IP address", g)
+			continue
+		}
+		if fam[a.Is4()]++; fam[a.Is4()] > 1 {
+			ps.add(where, "more than one default route for one address family")
+		}
+		if !a.IsLinkLocalUnicast() && !inNets(a) {
+			ps.add(where, "default route %s is not in a subnet of the management interface", g)
+		}
+	}
+	for _, r := range s.StaticRoutes {
+		p, err := netip.ParsePrefix(r.Destination)
+		if err != nil {
+			ps.add(where, "static route %q: the destination is a network with its prefix length, such as 10.20.0.0/16", r.Destination)
+			continue
+		}
+		if p.Bits() == 0 {
+			ps.add(where, "static route %s: a default route is set as the default route, not here", r.Destination)
+		}
+		if p != p.Masked() {
+			ps.add(where, "static route %s: the destination has host bits set; did you mean %s?", r.Destination, p.Masked())
+		}
+		g, err := netip.ParseAddr(r.Gateway)
+		switch {
+		case err != nil:
+			ps.add(where, "static route %s: gateway %q is not an IP address", r.Destination, r.Gateway)
+		case g.Is4() != p.Addr().Is4():
+			ps.add(where, "static route %s: the gateway is of the other address family", r.Destination)
+		case !g.IsLinkLocalUnicast() && !inNets(g):
+			ps.add(where, "static route %s: gateway %s is not in a subnet of the management interface", r.Destination, r.Gateway)
+		}
+	}
+	if len(s.DNSServers) > 3 {
+		ps.add(where, "at most three name servers are used")
+	}
+	for _, d := range s.DNSServers {
+		if a, err := netip.ParseAddr(d); err != nil || a.IsUnspecified() {
+			ps.add(where, "name server %q is not an IP address", d)
+		}
+	}
+	if len(s.DNSSearch) > 6 {
+		ps.add(where, "at most six search domains are used")
+	}
+	for _, d := range s.DNSSearch {
+		if !validHostName(d, false) {
+			ps.add(where, "search domain %q is not a domain name", d)
+		}
+	}
+}
+
+func isBroadcast(p netip.Prefix) bool {
+	a := p.Addr().As4()
+	host := 32 - p.Bits()
+	for i := 0; i < host; i++ {
+		if a[3-i/8]&(1<<(i%8)) == 0 {
+			return false
+		}
+	}
+	return true
+}

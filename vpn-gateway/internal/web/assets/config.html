@@ -1,0 +1,21 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Configuration text</h1>
+  <p class="lead">The whole configuration as text, for experienced admins.</p></div></div>
+{{template "notes" .}}
+{{if .Pending}}<p class="note warn">The candidate differs from the running configuration. It takes effect at the next commit.</p>
+{{else}}<p class="muted">The candidate is the same as the running configuration.</p>{{end}}
+
+<form method="post" action="/config">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="text">Candidate configuration</label>
+  <textarea class="big" id="text" name="text" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not .CanWrite}} readonly{{end}}>{{.Text}}</textarea>
+  <p class="hint">Pre-shared keys are shown as <code>********</code>. Leave that in place to keep a key, or type a new one.</p>
+  {{if .CanWrite}}
+  <div class="actions">
+    <button type="submit" name="action" value="save">Save</button>
+    <button class="quiet" type="submit" name="action" value="commit">Save and commit</button>
+    <button class="danger right" type="submit" name="action" value="discard">Discard</button>
+  </div>
+  {{else}}<p class="muted">Your role may read the configuration, not change it.</p>{{end}}
+</form>
+{{template "bottom" .}}

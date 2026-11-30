@@ -1,0 +1,68 @@
+{{template "top" .}}
+{{template "authtabs" .}}
+<p class="lead">A TACACS+ server. Asked after LDAP and RADIUS when they are enabled.</p>
+{{with .TACACS}}{{if .Forbidden}}
+<div class="card"><div class="empty"><strong>Only a superuser sets who may log in.</strong></div></div>
+{{else}}{{$d := .}}{{$t := .TACACS}}
+<form method="post" action="/authentication/tacacs" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Server</legend>
+    <label for="enabled">Administrative State</label>
+    <div class="row"><select id="enabled" name="enabled" data-seg>
+      <option value="1"{{if $t.Enabled}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $t.Enabled}} selected{{end}}>Disabled</option></select></div>
+    <label>Servers</label>
+    {{listbox "servers" "" $t.Servers true}}
+    <p class="hint">Host name or IP address, tried in order. With a port after a colon when it is not 49.</p>
+    <label for="secret">Shared Key</label>
+    <input id="secret" name="secret" type="password" autocomplete="new-password">
+    <p class="hint">Range: 8 to 128 characters. {{if $t.Secret}}A key is set; leave the field empty to keep it.{{end}} The server must know this gateway's management address as a client. TACACS+ hides what it sends with this key but does not protect it from being changed on the way: use it only on a network that the gateway and the servers alone are on.</p>
+    <label for="second_factor">Two-Step Login</label>
+    <div class="row"><select id="second_factor" name="second_factor" data-seg>
+      <option value="1"{{if $t.SecondFactor}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $t.SecondFactor}} selected{{end}}>Disabled</option></select></div>
+    <p class="hint">The gateway's own code after the server's password. Disable it only when the server asks a second factor itself. A server that asks for more than the password is not supported.</p>
+    <label for="accounting">Accounting</label>
+    <div class="row"><select id="accounting" name="accounting" data-seg>
+      <option value="1"{{if $t.Accounting}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $t.Accounting}} selected{{end}}>Disabled</option></select></div>
+    <p class="hint">Tells the servers of every admin's login, logout, commit, confirmation and discard, local accounts and those of LDAP and RADIUS included.</p>
+  </fieldset>
+  <fieldset><legend>Role Mapping</legend>
+    <label for="service">Service</label>
+    <input id="service" name="service" type="text" value="{{$t.Service}}" spellcheck="false" autocapitalize="none">
+    <p class="hint">What authorization is asked for. Default: shell.</p>
+    <label for="role_attribute">Role Attribute</label>
+    <input id="role_attribute" name="role_attribute" type="text" value="{{$t.RoleAttribute}}" spellcheck="false" autocapitalize="none">
+    <p class="hint">The attribute of the authorization reply whose value gives the role. Default: priv-lvl.</p>
+    {{range .Roles}}<label for="value-{{.}}">{{.}}</label>
+    <input id="value-{{.}}" name="value-{{.}}" type="text" value="{{$d.ValuesOf .}}" spellcheck="false" autocapitalize="none">
+    {{end}}
+    <p class="hint">The value of the attribute that gives the role, such as 15; several values with a semicolon between. An admin with several gets the highest role; one with none cannot log in.</p>
+  </fieldset>
+  <div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster. Not available in FIPS mode.</p>
+</form>
+<form method="post" action="/authentication/tacacs" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Test</legend>
+    <div class="grid">
+      <div><label for="test_name">Name</label><input id="test_name" name="test_name" type="text" value="{{with .Test}}{{.Name}}{{end}}" spellcheck="false" autocapitalize="none" required></div>
+      <div><label for="test_password">Password</label><input id="test_password" name="test_password" type="password" autocomplete="off" required></div>
+    </div>
+    <p class="hint">Asks the server with the saved settings, before a commit. Nobody is logged in.</p>
+    {{with .Test}}
+    {{if .Message}}<p class="note {{if and .OK .Role}}ok{{else}}bad{{end}}" role="status">{{.Message}}</p>{{end}}
+    {{if .OK}}<table class="facts"><tbody>
+      <tr><th scope="row">Server</th><td>{{.Server}}</td></tr>
+      <tr><th scope="row">Password</th><td>accepted</td></tr>
+      <tr><th scope="row">Service</th><td>{{if .Authorized}}allowed{{else}}not allowed{{end}}</td></tr>
+      <tr><th scope="row">Attributes</th><td>{{range .Attributes}}{{.}}<br>{{else}}none{{end}}</td></tr>
+      <tr><th scope="row">Role</th><td>{{if .Role}}{{.Role}}{{else}}none{{end}}</td></tr>
+    </tbody></table>{{end}}
+    {{end}}
+    <div class="actions"><button class="quiet" type="submit" name="action" value="test">Test</button></div>
+  </fieldset>
+</form>
+{{end}}{{end}}
+{{template "bottom" .}}

@@ -1,0 +1,31 @@
+{{template "top" .}}
+{{with .History}}{{if .Shown}}
+<div class="pagehead"><div class="titles"><h1>History</h1>
+  <p class="lead">{{if .Shown.Number}}Revision {{.Shown.Number}}{{else}}The revision{{end}} of {{.Shown.Until.Local.Format "2006-01-02 15:04"}}, compared with the running configuration.</p></div>
+  <a class="button small quiet" href="/changes/history">All revisions</a></div>
+{{template "notes" $}}
+<div class="card flush">
+  <div class="cardhead"><h2>What loading it would change</h2>
+    {{if $.CanWrite}}<form method="post" action="/changes/history/{{.Shown.ID}}/load"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Load into candidate</button></form>{{end}}
+  </div>
+  <p class="muted small empty">Lines in green would be added, lines in red removed. Pre-shared keys are never shown. Loading it only prepares it: nothing takes effect until you commit.</p>
+  <pre class="diff">{{range $.Diff}}<span class="{{.Class}}">{{.Mark}} {{.Text}}</span>{{end}}</pre>
+</div>
+{{else}}
+<div class="pagehead"><div class="titles"><h1>History</h1>
+  <p class="lead">The configurations that ran on this gateway, newest first, and who made each run.</p></div></div>
+{{template "notes" $}}
+{{if and $.Pending $.CanWrite}}<p class="note" role="status">Changes are waiting. Loading a revision replaces them.</p>{{end}}
+<div class="card flush">
+  <div class="scroll"><table>
+    <thead><tr><th>Revision</th><th>Ran from</th><th>Until</th><th>Made to run by</th><th></th></tr></thead>
+    <tbody>
+    {{with .Running}}<tr><td>{{if .Number}}{{.Number}}{{else}}–{{end}}</td><td>{{if not .Since.IsZero}}{{.Since.Local.Format "2006-01-02 15:04"}}{{else}}–{{end}}</td><td><span class="state up">(running)</span></td><td>{{or .By "–"}}</td><td></td></tr>{{end}}
+    {{range .Rows}}<tr><td>{{if .Number}}{{.Number}}{{else}}–{{end}}</td><td>{{if not .Since.IsZero}}{{.Since.Local.Format "2006-01-02 15:04"}}{{else}}–{{end}}</td><td>{{.Until.Local.Format "2006-01-02 15:04"}}</td><td>{{or .By "–"}}</td>
+      <td class="actions"><a class="button small quiet" href="/changes/history/{{.ID}}">Compare</a>{{if $.CanWrite}}
+        <form method="post" action="/changes/history/{{.ID}}/load"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="small" type="submit">Load</button></form>{{end}}</td></tr>
+    {{else}}<tr><td colspan="5" class="muted">No configuration ran before this one.</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}{{end}}
+{{template "bottom" .}}

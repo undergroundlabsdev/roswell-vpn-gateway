@@ -1,0 +1,47 @@
+{{template "top" .}}
+{{with .SNMPUser}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/management/names">Management</a> › <a href="/management/snmp">SNMP</a> ›</p>
+  <h1>{{if .New}}Add SNMP user{{else}}SNMP user {{.Name}}{{end}}</h1>
+  <p class="lead">A user of SNMP version 3. The monitoring system is given the same name, protocols and passphrases; it reads with both authentication and privacy (authPriv).</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/management/snmp/user" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <fieldset>
+    {{if .New}}<label for="name">Name</label>
+    <input class="narrow" id="name" name="name" type="text" spellcheck="false" maxlength="32" value="{{.Name}}">
+    <p class="hint">Letters, digits, hyphens and underscores. It cannot be changed later.</p>{{else}}<input type="hidden" name="name" value="{{.Name}}">{{end}}
+    <label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+  </fieldset>
+  <fieldset><legend>Authentication</legend>
+    <label for="auth">Protocol</label>
+    <div class="row narrow"><select id="auth" name="auth" data-seg>
+      <option value="sha256"{{if eq .Auth "sha256"}} selected{{end}}>SHA-256</option>
+      <option value="sha384"{{if eq .Auth "sha384"}} selected{{end}}>SHA-384</option>
+      <option value="sha512"{{if eq .Auth "sha512"}} selected{{end}}>SHA-512</option>
+    </select></div>
+    <label for="ap">Passphrase</label>
+    <input class="narrow" id="ap" name="auth_password" type="password" autocomplete="new-password" maxlength="64" placeholder="{{if not .New}}unchanged; type to replace{{end}}">
+    <p class="hint">8 to 64 characters, without spaces, quotes and backslashes.</p>
+  </fieldset>
+  <fieldset><legend>Privacy (Encryption)</legend>
+    <label for="priv">Protocol</label>
+    <div class="row narrow"><select id="priv" name="privacy" data-seg>
+      <option value="aes128"{{if eq .Privacy "aes128"}} selected{{end}}>AES-128</option>
+      <option value="aes256"{{if eq .Privacy "aes256"}} selected{{end}}>AES-256</option>
+    </select></div>
+    <p class="hint">AES-128 is the standard one and every monitoring system has it. AES-256 is an extension: check that yours has it.</p>
+    <label for="pp">Passphrase</label>
+    <input class="narrow" id="pp" name="privacy_password" type="password" autocomplete="new-password" maxlength="64" placeholder="{{if not .New}}unchanged; type to replace{{end}}">
+    <p class="hint">Another one than the authentication passphrase.</p>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/management/snmp">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

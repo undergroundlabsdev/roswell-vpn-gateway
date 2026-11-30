@@ -1,0 +1,334 @@
+{{template "top" .}}
+{{with .VR}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> ›</p><h1>{{.Name}}</h1>
+  <p class="lead">Interfaces: {{range .Interfaces}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}none yet{{end}}</p></div></div>
+{{end}}
+{{template "notes" .}}
+{{with .VR}}{{$vr := .Name}}{{$v := .}}
+<nav class="tabs" aria-label="Parts of {{.Name}}">
+  <a href="/routing/vr?name={{.Name}}&amp;tab=general"{{if eq $.Tab "general"}} aria-current="page"{{end}}>General</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=static"{{if eq $.Tab "static"}} aria-current="page"{{end}}>Static Routes{{if .StaticRoutes}} <span class="count">{{len .StaticRoutes}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{.Name}}">BGP{{with .BGP}}{{if .Neighbors}} <span class="count">{{len .Neighbors}}</span>{{end}}{{end}}</a>
+  <a href="/routing/ospf?vr={{.Name}}">OSPF{{with .OSPF}}{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}{{end}}</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=nat"{{if eq $.Tab "nat"}} aria-current="page"{{end}}>NAT{{if .TunnelNAT}} <span class="count">{{len .TunnelNAT}}</span>{{end}}</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routing Table</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=tags"{{if eq $.Tab "tags"}} aria-current="page"{{end}}>Tags{{if .Tags}} <span class="count">{{len .Tags}}</span>{{end}}</a>
+</nav>
+
+{{if eq $.Tab "tags"}}
+<form method="post" action="/routing" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}"><input type="hidden" name="tab" value="tags">
+  <fieldset>
+    {{tagPicks $.Net.Tags .Tags}}
+    <p class="hint">A tag narrows the list of Virtual Routers to those that carry it. It changes nothing the gateway does.</p>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="vr-tags">Save</button></div>{{end}}
+</form>
+{{end}}
+
+{{if eq $.Tab "general"}}
+<div class="card flush">
+  <h2>Interfaces</h2>
+  {{if .Interfaces}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Kind</th></tr></thead>
+    <tbody>{{range .Interfaces}}<tr><td><span class="{{chipOf "chip" .}}">{{.}}</span></td><td>{{ifaceKind .}}</td></tr>{{end}}</tbody></table></div>
+  {{else}}<div class="empty"><strong>No interface yet.</strong>Put an Inside interface into {{.Name}} on the <a href="/interfaces">Interfaces</a> page,
+    or choose {{.Name}} for the Tunnel Interface of a <a href="/vpn">VPN Connection</a>.</div>{{end}}
+  <p class="hint pad">Inside interfaces are placed on the <a href="/interfaces">Interfaces</a> page, Tunnel Interfaces with their <a href="/vpn">VPN Connection</a>. Loopbacks are made under Interfaces, <a href="/interfaces/loopback">Loopback</a>.</p>
+</div>
+<div class="card flush">
+  <h2>Loopbacks</h2>
+  {{$n := 0}}{{range $.Net.Loops}}{{if eq .VirtualRouter $vr}}{{$n = inc $n}}{{end}}{{end}}
+  {{if $n}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Addresses</th><th>Tags</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range $.Net.Loops}}{{if eq .VirtualRouter $vr}}
+      <tr><td>{{if $.CanWrite}}<a href="/interfaces/loopback/edit?id={{.ID}}"><span class="{{chipOf "chip" .Label}}">{{.Label}}</span></a>{{else}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{end}}</td><td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td>
+        <td>{{tagChips $.Net.Tags .Tags "/interfaces/loopback"}}</td><td>{{.Comment}}</td></tr>
+    {{end}}{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No loopback in {{.Name}}.</strong></div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/interfaces/loopback/edit?new=1&amp;vr={{.Name}}">Add Loopback Interface</a></div>{{end}}
+</div>
+{{if $.CanWrite}}<details><summary>Delete {{.Name}}</summary>
+  <form method="post" action="/routing" class="card">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+    <p class="muted">Its static routes, BGP, OSPF and NAT rules go with it. Interfaces that are still in it must be moved first, or the commit is refused.</p>
+    <div class="actions"><button class="danger" type="submit" name="action" value="vr-delete">Delete {{.Name}}</button></div>
+  </form></details>{{end}}
+{{end}}
+
+{{if eq $.Tab "static"}}
+<div class="card flush">
+  {{if .StaticRoutes}}<div class="scroll"><table>
+    <thead><tr><th>Destination</th><th>Next hop</th><th>Metric</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $r := .StaticRoutes}}
+      <tr><td><code>{{$r.Destination}}</code></td>
+        <td>{{if eq $r.NextHop "discard"}}discard{{else if eq $r.NextHop "ip"}}<code>{{$r.Gateway}}</code> through {{$r.Interface}}{{else}}through {{$r.Interface}}{{end}}</td>
+        <td>{{if $r.Metric}}{{$r.Metric}}{{else}}10{{end}}</td>
+        <td class="act">{{if $.CanWrite}}<form class="inline" method="post" action="/routing">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="index" value="{{$i}}">
+          <button class="quiet small" type="submit" name="action" value="route-delete">Delete</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No static route.</strong>Add one for each network behind a peer, through that VPN's Tunnel Interface.</div>{{end}}
+  {{if $.CanWrite}}<div class="empty">
+  <details><summary>Add a route to {{.Name}}</summary>
+    <form method="post" action="/routing">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+      <div class="grid">
+        <div><label>Destination network<input name="destination" type="text" spellcheck="false" required></label></div>
+        <div><label>Send it<select name="next_hop" data-seg><option value="interface">through an interface</option><option value="ip">to a gateway address</option><option value="discard">nowhere (discard)</option></select></label></div>
+        <div><label>Interface<select name="interface"><option value=""></option>{{range .Interfaces}}<option>{{.}}</option>{{end}}</select></label></div>
+        <div><label>Gateway address<input name="gateway" type="text" spellcheck="false" placeholder="only with a gateway"></label></div>
+        <div><label>Metric<input name="metric" type="text" inputmode="numeric"></label></div>
+      </div>
+      <div class="actions"><button type="submit" name="action" value="route-add">Add route</button></div>
+    </form>
+  </details>
+  </div>{{end}}
+</div>
+{{end}}
+
+{{if eq $.Tab "nat"}} aria-current="page"{{end}}>NAT{{if .TunnelNAT}} <span class="count">{{len .TunnelNAT}}</span>{{end}}</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routing Table</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=tags"{{if eq $.Tab "tags"}} aria-current="page"{{end}}>Tags{{if .Tags}} <span class="count">{{len .Tags}}</span>{{end}}</a>
+</nav>
+
+{{if eq $.Tab "tags"}}
+<form method="post" action="/routing" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}"><input type="hidden" name="tab" value="tags">
+  <fieldset>
+    {{tagPicks $.Net.Tags .Tags}}
+    <p class="hint">A tag narrows the list of Virtual Routers to those that carry it. It changes nothing the gateway does.</p>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="vr-tags">Save</button></div>{{end}}
+</form>
+{{end}}
+
+{{if eq $.Tab "general"}}
+<div class="card flush">
+  <h2>Interfaces</h2>
+  {{if .Interfaces}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Kind</th></tr></thead>
+    <tbody>{{range .Interfaces}}<tr><td><span class="{{chipOf "chip" .}}">{{.}}</span></td><td>{{ifaceKind .}}</td></tr>{{end}}</tbody></table></div>
+  {{else}}<div class="empty"><strong>No interface yet.</strong>Put an Inside interface into {{.Name}} on the <a href="/interfaces">Interfaces</a> page,
+    or choose {{.Name}} for the Tunnel Interface of a <a href="/vpn">VPN Connection</a>.</div>{{end}}
+  <p class="hint pad">Inside interfaces are placed on the <a href="/interfaces">Interfaces</a> page, Tunnel Interfaces with their <a href="/vpn">VPN Connection</a>. Loopbacks are made under Interfaces, <a href="/interfaces/loopback">Loopback</a>.</p>
+</div>
+<div class="card flush">
+  <h2>Loopbacks</h2>
+  {{$n := 0}}{{range $.Net.Loops}}{{if eq .VirtualRouter $vr}}{{$n = inc $n}}{{end}}{{end}}
+  {{if $n}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Addresses</th><th>Tags</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range $.Net.Loops}}{{if eq .VirtualRouter $vr}}
+      <tr><td>{{if $.CanWrite}}<a href="/interfaces/loopback/edit?id={{.ID}}"><span class="{{chipOf "chip" .Label}}">{{.Label}}</span></a>{{else}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{end}}</td><td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td>
+        <td>{{tagChips $.Net.Tags .Tags "/interfaces/loopback"}}</td><td>{{.Comment}}</td></tr>
+    {{end}}{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No loopback in {{.Name}}.</strong></div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/interfaces/loopback/edit?new=1&amp;vr={{.Name}}">Add Loopback Interface</a></div>{{end}}
+</div>
+{{if $.CanWrite}}<details><summary>Delete {{.Name}}</summary>
+  <form method="post" action="/routing" class="card">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+    <p class="muted">Its static routes, BGP, OSPF and NAT rules go with it. Interfaces that are still in it must be moved first, or the commit is refused.</p>
+    <div class="actions"><button class="danger" type="submit" name="action" value="vr-delete">Delete {{.Name}}</button></div>
+  </form></details>{{end}}
+{{end}}
+
+{{if eq $.Tab "static"}}
+<div class="card flush">
+  {{if .StaticRoutes}}<div class="scroll"><table>
+    <thead><tr><th>Destination</th><th>Next hop</th><th>Metric</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $r := .StaticRoutes}}
+      <tr><td><code>{{$r.Destination}}</code></td>
+        <td>{{if eq $r.NextHop "discard"}}discard{{else if eq $r.NextHop "ip"}}<code>{{$r.Gateway}}</code> through {{$r.Interface}}{{else}}through {{$r.Interface}}{{end}}</td>
+        <td>{{if $r.Metric}}{{$r.Metric}}{{else}}10{{end}}</td>
+        <td class="act">{{if $.CanWrite}}<form class="inline" method="post" action="/routing">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="index" value="{{$i}}">
+          <button class="quiet small" type="submit" name="action" value="route-delete">Delete</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No static route.</strong>Add one for each network behind a peer, through that VPN's Tunnel Interface.</div>{{end}}
+  {{if $.CanWrite}}<div class="empty">
+  <details><summary>Add a route to {{.Name}}</summary>
+    <form method="post" action="/routing">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+      <div class="grid">
+        <div><label>Destination network<input name="destination" type="text" spellcheck="false" required></label></div>
+        <div><label>Send it<select name="next_hop" data-seg><option value="interface">through an interface</option><option value="ip">to a gateway address</option><option value="discard">nowhere (discard)</option></select></label></div>
+        <div><label>Interface<select name="interface"><option value=""></option>{{range .Interfaces}}<option>{{.}}</option>{{end}}</select></label></div>
+        <div><label>Gateway address<input name="gateway" type="text" spellcheck="false" placeholder="only with a gateway"></label></div>
+        <div><label>Metric<input name="metric" type="text" inputmode="numeric"></label></div>
+      </div>
+      <div class="actions"><button type="submit" name="action" value="route-add">Add route</button></div>
+    </form>
+  </details>
+  </div>{{end}}
+</div>
+{{end}}
+
+{{if eq $.Tab "ospf"}}
+<div class="card flush">
+  {{if not .OSPF}}<div class="empty"><strong>OSPF is not set up in {{.Name}}.</strong>Add the first interface below to start it.</div>{{end}}
+  {{with .OSPF}}<div class="cardhead sub">
+    <span class="muted small">{{if .RouterID}}router ID {{.RouterID}}{{else}}router ID chosen automatically{{end}}{{range .Redistribute}} · announces {{.}} routes{{with index $v.OSPF.RedMaps .}} through <span class="{{chipOf "chip plain" .}}">{{.}}</span>{{end}}{{end}}</span></div>
+  {{if .Interfaces}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Area</th><th>Neighbors</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $o := .Interfaces}}
+      <tr><td><span class="{{chipOf "chip plain" $o.Interface}}">{{$o.Interface}}</span> <span class="muted small">{{$o.FamilyText}}</span>
+          {{if $o.BFD}} <span class="chip plain">BFD</span>{{end}}{{if $o.Key}} <span class="chip plain">key</span>{{end}}{{if $o.Cost}} <span class="muted small">cost {{$o.Cost}}</span>{{end}}</td>
+        <td>{{$o.Area}}</td>
+        <td>{{if $o.Passive}}<span class="muted">announced only, no neighbors (passive)</span>
+          {{else}}{{range $o.Live}}<div><span class="state {{.Class}}">{{.State}}</span> {{if .Neighbor}}<code>{{.Neighbor}}</code>{{else}}<span class="muted">none found</span>{{end}}
+            <span class="muted small">{{.Family}}{{if and .Detail (ne .Detail "Full")}} · {{.Detail}}{{end}}{{if .Since}} · {{.Since}}{{end}}</span></div>
+          {{else}}<span class="state connecting">not committed yet</span>{{end}}{{end}}</td>
+        <td class="act">{{if $.CanWrite}}<form class="inline" method="post" action="/routing">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="index" value="{{$i}}">
+          <button class="quiet small" type="submit" name="action" value="ospf-if-delete">Remove</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No interface speaks OSPF yet.</strong>Add the interfaces on which the neighbors are.</div>{{end}}
+  {{if .Areas}}<div class="cardhead sub"><h3>Area settings</h3></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Area</th><th>Kind</th><th>Announced to the other areas as</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $a := .Areas}}
+      <tr><td>{{$a.Area}}</td><td>{{$a.KindText}}</td>
+        <td>{{range $a.Ranges}}<code>{{.}}</code> {{else}}<span class="muted">its networks as they are</span>{{end}}</td>
+        <td class="act">{{if $.CanWrite}}<form class="inline" method="post" action="/routing">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="index" value="{{$i}}">
+          <button class="quiet small" type="submit" name="action" value="ospf-area-delete">Remove</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{end}}
+  {{end}}
+  {{if $.CanWrite}}<div class="empty">
+  <details><summary>Add an interface to OSPF in {{.Name}}</summary>
+    <p class="muted">OSPF finds the routers on an interface by itself and exchanges routes with them. Add each interface that has an OSPF neighbor,
+      and each whose networks should be announced.</p>
+    <form method="post" action="/routing">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+      <div class="grid">
+        <div><label>Interface<select name="interface">{{range .Interfaces}}<option>{{.}}</option>{{end}}</select></label></div>
+        <div><label>Area<input name="area" type="text" spellcheck="false"></label>
+          <p class="hint">The same on every router of the interface. 0 is the backbone.</p></div>
+        <div><span class="label">For</span>
+          <label class="check"><input type="checkbox" name="family_ipv4" value="1" checked> IPv4 (OSPFv2)</label>
+          <label class="check"><input type="checkbox" name="family_ipv6" value="1"> IPv6 (OSPFv3)</label></div>
+        <div><span class="label">Options</span>
+          <label class="check"><input type="checkbox" name="passive" value="1"> Announce its networks only, speak to no neighbor (passive)</label>
+          <label class="check"><input type="checkbox" name="bfd" value="1"> BFD: notice a dead neighbor in about a second</label></div>
+      </div>
+      <details><summary>Advanced</summary>
+      <div class="grid">
+        <div><label>Key<input name="key" type="password" autocomplete="new-password"></label>
+          <p class="hint">Neighbors must have the same key. Rarely needed inside a tunnel.</p></div>
+        <div><label>Key algorithm<select name="algorithm" data-seg><option value="">HMAC-SHA-256</option><option value="md5">MD5 (older neighbors; not in FIPS mode)</option></select></label></div>
+        <div><label>Cost<input name="cost" type="text" inputmode="numeric" placeholder="automatic"></label></div>
+      </div></details>
+      <p class="hint">On a Tunnel Interface the two ends need not agree on the packet size: that check is switched off there.</p>
+      <div class="actions"><button type="submit" name="action" value="ospf-if-add">Add to OSPF</button></div>
+    </form>
+  </details>
+  {{if .OSPF}}{{if .OSPF.Interfaces}}<details><summary>Set up an area of {{.Name}}</summary>
+    <p class="muted">An area is ordinary unless set otherwise here. These settings matter on a router that joins the area to another one,
+      and every router of a stub or NSSA area must agree on its kind.</p>
+    <form method="post" action="/routing">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+      <div class="grid">
+        <div><label>Area<select name="area">{{range .OSPF.AreaChoices}}<option>{{.}}</option>{{end}}</select></label>
+          <p class="hint">The areas this Virtual Router's interfaces are in. Area 0, the backbone, is always ordinary.</p></div>
+        <div><label>Kind<select name="kind">
+          <option value="">Ordinary: every route is known in it</option>
+          <option value="stub">Stub: no routes from outside OSPF, a default route instead</option>
+          <option value="stub-only">Stub, default route only: no routes of other areas either</option>
+          <option value="nssa">NSSA: a stub whose routers may bring outside routes in</option>
+          <option value="nssa-only">NSSA, default route only</option></select></label></div>
+        <div><label>Announce to the other areas as, one network per line<textarea name="ranges" rows="2" spellcheck="false"></textarea></label>
+          <p class="hint">Optional. One larger network in place of the area's smaller ones inside it.</p></div>
+      </div>
+      <p class="hint">Saving replaces what was set for that area. Ordinary with no network removes its entry.</p>
+      <div class="actions"><button type="submit" name="action" value="ospf-area-set">Save</button></div>
+    </form>
+  </details>{{end}}{{end}}
+  {{if .OSPF}}<details><summary>OSPF settings of {{.Name}}</summary>
+    <form method="post" action="/routing">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+      <div class="grid">
+        <div><label>Router ID<input name="router_id" type="text" spellcheck="false" placeholder="chosen automatically" value="{{.OSPF.RouterID}}"></label>
+          <p class="hint">Written like an IPv4 address.</p></div>
+        <div><span class="label">Also announce</span>
+          <label class="check"><input type="checkbox" name="redistribute_connected" value="1"{{if .OSPF.Redistributes "connected"}} checked{{end}}> networks of interfaces that are not in OSPF</label>{{if $.Net.RouteMaps}}<label class="sub">through route map<select name="map_connected"><option value="">none: all of them</option>{{range $.Net.RouteMaps}}<option{{if eq .Name ($v.OSPFMap "connected")}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+          <label class="check"><input type="checkbox" name="redistribute_static" value="1"{{if .OSPF.Redistributes "static"}} checked{{end}}> static routes</label>{{if $.Net.RouteMaps}}<label class="sub">through route map<select name="map_static"><option value="">none: all of them</option>{{range $.Net.RouteMaps}}<option{{if eq .Name ($v.OSPFMap "static")}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
+          <label class="check"><input type="checkbox" name="redistribute_bgp" value="1"{{if .OSPF.Redistributes "bgp"}} checked{{end}}> routes learned by BGP</label>{{if $.Net.RouteMaps}}<label class="sub">through route map<select name="map_bgp"><option value="">none: all of them</option>{{range $.Net.RouteMaps}}<option{{if eq .Name ($v.OSPFMap "bgp")}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}</div>
+      </div>
+      <div class="actions"><button type="submit" name="action" value="ospf-set">Save</button>
+        <button class="danger right" type="submit" name="action" value="ospf-remove" formnovalidate>Remove OSPF from {{.Name}}</button></div>
+    </form>
+  </details>{{end}}
+  </div>{{end}}
+</div>
+{{end}}
+
+{{if eq $.Tab "nat"}}
+<div class="card flush">
+  {{if .TunnelNAT}}<div class="scroll"><table>
+    <thead><tr><th>Rule</th><th>VPN Connection</th><th>On</th><th>Action</th></tr></thead>
+    <tbody>
+    {{range .TunnelNAT}}
+      <tr><td><strong>{{.Name}}</strong></td><td><a href="/vpn/edit?name={{.VPN}}&amp;tab=nat">{{.VPN}}</a></td><td><span class="{{chipOf "chip plain" .Interface}}">{{.Interface}}</span></td>
+        <td>{{if eq .Type "port"}}Our <code>{{.Real}}</code> is hidden behind the one address <code>{{.SeenAs}}</code> <span class="chip warn">keeps connection state</span>
+          {{else if eq .Side "peer"}}The peer's <code>{{.Real}}</code> is seen here as <code>{{.SeenAs}}</code>
+          {{else}}Our <code>{{.Real}}</code> is seen by the peer as <code>{{.SeenAs}}</code>{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No NAT rule on a tunnel of {{.Name}}.</strong>Needed only when two sites use the same addresses, or a site should appear under other addresses.</div>{{end}}
+  <p class="hint pad">A NAT rule belongs to a VPN Connection and applies to the traffic through that VPN's Tunnel Interface. This is every such rule on the tunnels of {{.Name}}, side by side.
+    To add or change one, open its VPN Connection and go to the NAT tab.</p>
+  {{if .HasPortNAT}}<p class="note warn pad"><strong>A rule here keeps connection state.</strong> Its traffic must leave and return through this gateway, and is cut if this gateway fails. Mapping a network onto one of the same size does not have this limit.</p>{{end}}
+</div>
+{{if .NAT}}
+<div class="card flush">
+  <h2>Rules without a VPN Connection</h2>
+  <p class="note warn pad">These rules name an interface that is no VPN Connection's Tunnel Interface. The configuration cannot be committed while they are here: remove each, and add it on a VPN Connection's NAT tab if it is still wanted.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Rule</th><th>On</th><th>Was</th><th></th></tr></thead>
+    <tbody>
+    {{range $i, $n := .NAT}}
+      <tr><td><strong>{{$n.Name}}</strong></td><td><span class="{{chipOf "chip plain" $n.Interface}}">{{$n.Interface}}</span></td>
+        <td><code>{{$n.Real}}</code> seen as <code>{{$n.SeenAs}}</code></td>
+        <td class="act">{{if $.CanWrite}}<form class="inline" method="post" action="/routing">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="index" value="{{$i}}">
+          <button class="quiet small" type="submit" name="action" value="nat-delete">Remove</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+</div>
+{{end}}
+{{end}}
+
+{{if eq $.Tab "routes"}}
+<form class="card" method="get" action="/routing/vr">
+  <input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="tab" value="routes">
+  <div class="grid">
+    <div><label for="rfor">Where does an address go?</label>
+      <input id="rfor" name="for" type="text" spellcheck="false" value="{{$.Lookup}}">
+      <p class="hint">Shows only the routes of {{.Name}} that lead to this address, and marks the one that traffic takes.</p></div>
+  </div>
+  <div class="actions"><button type="submit">Look up</button>{{if $.Lookup}} <a class="button quiet" href="/routing/vr?name={{.Name}}&amp;tab=routes">Show all</a>{{end}}</div>
+</form>
+{{range $.Tables}}{{template "routetable" .}}
+{{else}}
+<div class="card"><div class="empty">{{if $.Lookup}}<strong>No route of {{$vr}} leads to {{$.Lookup}}.</strong>Traffic to it is dropped.
+  {{else}}<strong>No route.</strong>Routes appear once interfaces have addresses and the configuration is committed.{{end}}</div></div>
+{{end}}
+{{if $.RoutesMore}}<p class="note warn">{{$.RoutesMore}} more routes are not shown: a table is listed up to its first 2000 routes. Look an address up to find its route.</p>{{end}}
+<p class="hint">The routes {{.Name}} uses now, not the candidate's. Of two routes to one destination the lower distance wins, then the lower metric. The gateway's own addresses and IPv6 link-local networks are not listed.</p>
+{{end}}
+{{end}}
+{{template "bottom" .}}

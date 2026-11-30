@@ -1,0 +1,362 @@
+# Roswell VPN Gateway: vgwd, the only process of the product that runs as
+# root (SPEC §9, §10, D297). It changes the network and writes the files
+# and services of the daemons it runs. This profile is what bounds it: it
+# writes only those, runs only the programs named here (no shell, no
+# interpreter), cannot read the password database, and has the
+# capabilities it keeps and no others.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile roswell-vgwd /usr/sbin/vgwd flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  capability chown,
+  capability dac_override,
+  capability dac_read_search,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  capability setpcap,
+  capability net_bind_service,
+  capability net_admin,
+  capability net_raw,
+  capability ipc_lock,
+  capability sys_admin,
+  capability sys_resource,
+  capability mknod,
+  capability audit_write,
+  capability bpf,
+  # Only to set kernel.yama.ptrace_scope: ptrace below is read only.
+  capability sys_ptrace,
+
+  # The kernel's network (netlink), its listening sockets, and what ping
+  # and traceroute send.
+  network netlink,
+  network inet,
+  network inet6,
+  network unix,
+  unix,
+  dbus (send, receive) bus=system,
+
+  # Its own state, sockets and captures.
+  /var/lib/roswell/ rw,
+  /var/lib/roswell/** rwk,
+  /var/lib/roswell-api/ rw,
+  /run/roswell/ rw,
+  /run/roswell/** rwk,
+  # Remote syslog's queue on disk, made for the syslog daemon (D319).
+  /var/spool/roswell-rsyslog/ rw,
+
+  # The files and services of the daemons it runs.
+  /etc/roswell/ rw,
+  /etc/roswell/** rw,
+  /etc/frr/ r,
+  /etc/frr/** rw,
+  /etc/keepalived/ r,
+  /etc/keepalived/** rw,
+  /etc/lldpd.d/ r,
+  /etc/lldpd.d/** rw,
+  /etc/systemd/system/ r,
+  /etc/systemd/system/roswell-ike-*.service rw,
+  /etc/systemd/system/.roswell-ike-*.service.tmp-* rw,
+  # The SNMP and LLDP daemons are the watch's (D315); vgwd writes their
+  # settings and the watch's file of what it wants (/run/roswell/watch).
+  # Whether the routing daemon's SNMP module is installed (D246): found
+  # by a pattern, which lists these directories. Without them vgwd said
+  # it was missing on every gateway since D297.
+  /usr/lib/ r,
+  /usr/lib/*/frr/modules/ r,
+  /var/agentx/ rw,
+  /var/agentx/** rw,
+
+  # The management interface: addresses, routes, name servers.
+  /etc/network/ r,
+  /etc/network/interfaces rw,
+  /etc/network/interfaces.pre-roswell rw,
+  /etc/network/.interfaces.tmp-* rw,
+  /etc/resolv.conf rw,
+  /etc/.resolv.conf.tmp-* rw,
+  /etc/hosts rw,
+  /etc/.hosts.tmp-* rw,
+
+  # The rest of the system's settings, read only. Never the password
+  # database (vtysh asks PAM, whose helper has a profile of its own).
+  /etc/ r,
+  /etc/** r,
+  deny /etc/shadow* rwl,
+  deny /etc/gshadow* rwl,
+  deny /etc/security/opasswd rwl,
+
+  # The kernel's settings and state; the routing instance of a
+  # troubleshooting tool (ip vrf exec, a control group of its own).
+  @{PROC}/ r,
+  @{PROC}/** r,
+  @{PROC}/sys/** rw,
+  @{sys}/** r,
+  @{sys}/fs/cgroup/system.slice/roswell-vgwd.service/ r,
+  @{sys}/fs/cgroup/system.slice/roswell-vgwd.service/** rw,
+  ptrace (read),
+
+  # Encrypted swap at every start (SPEC §10): the swap area and the
+  # device mapper.
+  /dev/ r,
+  /dev/mapper/ r,
+  /dev/mapper/** rw,
+  /dev/dm-* rw,
+  /dev/{s,v,xv}d* rw,
+  /dev/nvme* rw,
+  /dev/disk/** r,
+  /run/cryptsetup/ rwk,
+  /run/cryptsetup/** rwk,
+  /run/blkid/ rw,
+  # blkid keeps the old cache by a hard link before it writes the new one.
+  /run/blkid/** rwl,
+  # swapoff sets its own standing with the out-of-memory killer.
+  owner @{PROC}/@{pid}/oom_score_adj rw,
+
+  # A bundle by its file (root on the console names it, D293).
+  /root/ r,
+  /root/** rw,
+  /home/ r,
+  /home/** rw,
+  /tmp/ r,
+  /tmp/** rw,
+  /var/tmp/ r,
+  /var/tmp/** rw,
+  /var/backups/ r,
+  /var/backups/** rw,
+  /media/** rw,
+  /mnt/** rw,
+
+  # The services it starts and asks: the service manager, the routing
+  # daemon's shell, the LLDP daemon, the journal.
+  / r,
+  /run/ r,
+  /run/systemd/** r,
+  /run/systemd/private rw,
+  /run/dbus/system_bus_socket rw,
+  /run/frr/ r,
+  /run/frr/** rw,
+  /run/lldpd/ r,
+  /run/lldpd/** rw,
+  /run/log/journal/ r,
+  /run/log/journal/** r,
+  /var/log/journal/ r,
+  /var/log/journal/** r,
+  /run/reboot-required r,
+  /usr/ r,
+  /usr/share/** r,
+  /usr/lib/** mr,
+
+  # The programs it runs in this profile.
+  /usr/bin/ip mrix,
+  /usr/sbin/nft mrix,
+  /usr/bin/vtysh mrix,
+  /usr/bin/systemctl mrix,
+  /usr/bin/journalctl mrix,
+  /usr/bin/hostnamectl mrix,
+  /usr/sbin/lldpcli mrix,
+  /usr/bin/id mrix,
+  /usr/bin/env mrix,
+  /usr/bin/timeout mrix,
+  /usr/bin/ping mrix,
+  /usr/bin/traceroute.db mrix,
+  /usr/sbin/cryptsetup mrix,
+  /usr/sbin/mkswap mrix,
+  /usr/sbin/swapon mrix,
+  /usr/sbin/swapoff mrix,
+  /usr/sbin/blkid mrix,
+  /usr/sbin/vgwd mr,
+
+  # The programs it runs in a profile of their own.
+  /usr/sbin/vgw-api Px,
+  /usr/sbin/vgw-web Px,
+  /usr/sbin/vgw-cluster Px,
+  /usr/sbin/swanctl Px,
+  /usr/bin/tcpdump Px,
+  /usr/sbin/unix_chkpwd Px,
+  /usr/bin/apt-get Cx -> apt,
+  /usr/sbin/useradd Cx -> useradd,
+  # The Linux accounts of SSH with the gateway's accounts (D321).
+  /usr/sbin/usermod Cx -> useradd,
+  /usr/bin/gpasswd Cx -> useradd,
+  /usr/bin/id mrix,
+  /usr/lib/frr/frr-reload.py Cx -> frr_reload,
+  # The scheduled backups (D320): OpenSSH's tools, in a profile that
+  # reaches the network and the backups' own files alone.
+  /usr/bin/sftp Cx -> backup_ssh,
+  /usr/bin/ssh-keygen Cx -> backup_ssh,
+  /usr/bin/ssh-keyscan Cx -> backup_ssh,
+
+  signal (send) set=(term kill) peer=roswell-vgw-*,
+  signal (send) set=(term kill int cont) peer=tcpdump,
+  # A swanctl past its time limit (an IKE daemon that does not answer).
+  signal (send) set=(term kill) peer=/usr/sbin/swanctl,
+  signal (send) peer=roswell-vgwd//*,
+  signal (send) peer=@{profile_name},
+  signal (receive) peer=@{profile_name},
+  signal (receive) peer=unconfined,
+
+  # Refreshing the package lists and counting the updates (D287): apt
+  # fetches over HTTP, checks the signatures, and writes only its own.
+  profile apt flags=(attach_disconnected) {
+    include <abstractions/base>
+    include <abstractions/nameservice>
+    include <abstractions/ssl_certs>
+
+    capability chown,
+    capability dac_override,
+    capability dac_read_search,
+    capability fowner,
+    capability kill,
+    capability setgid,
+    capability setuid,
+
+    network inet,
+    network inet6,
+    network unix,
+    unix,
+
+    /usr/bin/apt-get mrix,
+    /usr/lib/apt/methods/* mrix,
+    /usr/bin/sqv mrix,
+    /usr/bin/gpgv mrix,
+    /usr/bin/dpkg mrix,
+    /usr/bin/ischroot mrix,
+    /usr/bin/{gzip,bzip2,xz,zstd,lz4} mrix,
+
+    /etc/ r,
+    /etc/apt/** r,
+    /etc/debian_version r,
+    /etc/machine-id r,
+    /etc/dpkg/** r,
+    /usr/share/apt/** r,
+    /usr/share/keyrings/** r,
+    /usr/share/dpkg/** r,
+    /usr/share/zoneinfo/** r,
+    /usr/lib/locale/** r,
+    /var/lib/dpkg/ r,
+    /var/lib/dpkg/** r,
+    /var/lib/dpkg/lock* rwk,
+    /var/lib/apt/ rw,
+    /var/lib/apt/** rwk,
+    /var/cache/apt/ rw,
+    /var/cache/apt/** rwk,
+    /var/log/apt/ rw,
+    /var/log/apt/** rw,
+    /tmp/ r,
+    /tmp/** rw,
+    @{PROC}/@{pid}/** r,
+    @{PROC}/sys/kernel/random/boot_id r,
+
+    signal (send, receive) peer=roswell-vgwd//apt,
+    signal (receive) peer=roswell-vgwd,
+  }
+
+  # The users the IKE daemons and the processes run as, made once.
+  profile useradd flags=(attach_disconnected) {
+    include <abstractions/base>
+    include <abstractions/nameservice>
+
+    capability chown,
+    capability dac_override,
+    capability fowner,
+    capability fsetid,
+    capability audit_write,
+    # useradd asks for it first when it makes a home directory; the kernel
+    # then takes dac_override, above (seen on 1.6.1, D322).
+    deny capability dac_read_search,
+
+    network netlink raw,
+
+    /usr/sbin/useradd mr,
+    /usr/sbin/usermod mr,
+    /usr/bin/gpasswd mr,
+    # A home for each admin who logs in over SSH (D321).
+    /etc/skel/ r,
+    /etc/skel/** r,
+    /home/ rw,
+    /home/** rwl,
+    /etc/login.defs r,
+    /etc/default/useradd r,
+    /etc/{passwd,shadow,group,gshadow,subuid,subgid}{,-,+,.lock} rwlk,
+    /etc/{passwd,shadow,group,gshadow,subuid,subgid}.[0-9]* rwlk,
+    /etc/.pwd.lock rwk,
+    /var/log/faillog rw,
+    /var/log/lastlog rw,
+    /run/nscd/socket rw,
+  }
+
+  # The routing daemon's settings put in force without a restart.
+  profile frr_reload flags=(attach_disconnected) {
+    include <abstractions/base>
+    include <abstractions/python>
+
+    capability dac_read_search,
+    capability dac_override,
+
+    /usr/lib/frr/frr-reload.py r,
+    /usr/bin/python3* mrix,
+    /usr/bin/vtysh mrix,
+    # vtysh looks its user up (frrvty membership): the user and group
+    # lists, never the password hashes (D311).
+    /etc/nsswitch.conf r,
+    /etc/passwd r,
+    /etc/group r,
+    /etc/frr/ r,
+    /etc/frr/** r,
+    /etc/pam.d/** r,
+    /etc/login.defs r,
+    /run/frr/ r,
+    # vtysh locks the file of commands it is given; without the lock it
+    # retries for ever and the reload never ends (D311).
+    /run/frr/** rwk,
+    /var/log/frr/ r,
+    /var/log/frr/** rw,
+    /var/run/frr/ r,
+    /var/run/frr/** rw,
+    /tmp/ r,
+    /tmp/** rw,
+    /root/.history_frr rw,
+    /usr/sbin/unix_chkpwd Px,
+    @{PROC}/@{pid}/** r,
+    network unix,
+    unix,
+    signal (receive) peer=roswell-vgwd,
+  }
+
+  # The backups' SSH (D320): makes the gateway's key, reads the server's
+  # keys, and uploads the sealed bundle with the pinned key alone.
+  profile backup_ssh flags=(attach_disconnected) {
+    include <abstractions/base>
+    include <abstractions/nameservice>
+    include <abstractions/openssl>
+    network inet stream,
+    network inet6 stream,
+    network inet dgram,
+    network inet6 dgram,
+    /usr/bin/sftp mr,
+    /usr/bin/ssh mrix,
+    /usr/bin/ssh-keygen mr,
+    /usr/bin/ssh-keyscan mr,
+    /etc/ssh/ssh_config r,
+    /etc/ssh/ssh_config.d/ r,
+    /etc/ssh/ssh_config.d/* r,
+    /dev/null rw,
+    /dev/tty rw,
+    /var/lib/roswell/backup/ rw,
+    /var/lib/roswell/backup/** rw,
+    /run/roswell/backup.bundle r,
+    /root/.ssh/ r,
+    deny /root/.ssh/** rw,
+    @{PROC}/@{pid}/** r,
+    signal (receive) peer=roswell-vgwd,
+    signal (send, receive) peer=roswell-vgwd//backup_ssh,
+  }
+
+  include if exists <local/roswell-vgwd>
+}

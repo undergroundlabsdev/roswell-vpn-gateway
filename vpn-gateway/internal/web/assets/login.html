@@ -1,0 +1,18 @@
+{{template "plain" .}}
+<main class="loginbox">
+  <div class="card">
+    {{with .Brand}}<img class="brand-logo" src="/branding/logo?v={{.LogoV}}" alt="">{{end}}
+    <h1>Roswell VPN Gateway</h1>
+    <h2>Log in</h2>
+    {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+    <form class="rows" method="post" action="/login" autocomplete="off">
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" autocapitalize="none" spellcheck="false" autofocus required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required>
+      <button type="submit">Log in</button>
+    </form>
+  </div>
+  {{with .Brand}}{{if .Notice}}<p class="legal">{{.Notice}}</p>{{end}}{{end}}
+</main>
+{{template "foot" .}}

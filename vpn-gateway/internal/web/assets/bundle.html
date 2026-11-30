@@ -1,0 +1,47 @@
+{{template "top" .}}
+{{with .Bundle}}
+<div class="pagehead"><div class="titles"><h1>Gateway Bundle</h1>
+  <p class="lead">One encrypted file that holds what this gateway is and has: its identity, the configuration, the admin accounts, and every certificate and key. A backup, and the way to move the gateway to other hardware.</p></div></div>
+{{template "notes" $}}
+{{if .Report}}<div class="card flush">
+  <h2>{{if .Imported}}Imported{{else}}The bundle{{end}}</h2>
+  <table class="facts"><tbody>{{range .Report}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table>
+  {{if .Imported}}<p class="note warn pad">The gateway service is restarting. Log in again with an account of the bundle.</p>{{end}}
+</div>{{end}}
+{{if ne $.Role "superuser"}}<p class="note">Only a superuser may export or import a gateway bundle.</p>{{else}}
+<form method="post" action="/system/bundle" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Export</legend>
+    <label for="xp1">Passphrase for the Bundle</label>
+    <input class="narrow" id="xp1" name="passphrase" type="password" autocomplete="new-password" minlength="12">
+    <p class="hint">12 characters at least. The file cannot be read without it, and it is kept nowhere on the gateway.</p>
+    <label for="xp2">Passphrase Again</label>
+    <input class="narrow" id="xp2" name="passphrase2" type="password" autocomplete="new-password">
+    <label for="xpw">Your Password</label>
+    <input class="narrow" id="xpw" name="password" type="password" autocomplete="current-password">
+    <p class="hint">The password of your account, typed again: the bundle holds every key of the gateway.</p>
+  </fieldset>
+  <div class="actions"><button type="submit" name="action" value="export">Export Bundle</button></div>
+  <p class="muted small gap-top">The browser saves the file. Keep the file and the passphrase apart.</p>
+</form>
+<form method="post" action="/system/bundle" enctype="multipart/form-data" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Inspect or Import</legend>
+    <label for="bf">Bundle File</label>
+    <input id="bf" name="file" type="file">
+    <label for="ip">Passphrase of the Bundle</label>
+    <input class="narrow" id="ip" name="passphrase" type="password" autocomplete="off">
+    <label for="ipw">Your Password</label>
+    <input class="narrow" id="ipw" name="password" type="password" autocomplete="current-password">
+    <label class="check"><input type="checkbox" name="sure" value="1" data-seg-yes><span>Replace This Gateway with the Bundle</span></label>
+    <p class="hint">Needed for Import only. This machine takes over the identity, configuration, certificates and admin accounts of the gateway the bundle was made on; the gateway service restarts, and you log in again with an account of the bundle. The gateway the bundle came from must not run beside this one. A member of a cluster cannot import.</p>
+  </fieldset>
+  <div class="actions">
+    <button type="submit" name="action" value="show">Inspect</button>
+    <button class="danger" type="submit" name="action" value="import">Import</button>
+  </div>
+  <p class="muted small gap-top">Inspect says what the bundle holds and changes nothing.</p>
+</form>
+{{end}}
+{{end}}
+{{template "bottom" .}}

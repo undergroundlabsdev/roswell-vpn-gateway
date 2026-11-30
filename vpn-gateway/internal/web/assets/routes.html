@@ -1,0 +1,14 @@
+{{define "routetable"}}
+<div class="card flush">
+  <div class="cardhead"><h2>{{.Name}}</h2>
+    <span class="muted small">{{if .Outside}}Outside interface: the routes towards the peers{{else}}Virtual Router{{end}} · {{len .Routes}} {{if .Lookup}}to {{.Lookup}}{{else if eq (len .Routes) 1}}route{{else}}routes{{end}}</span></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Destination</th><th>Next hop</th><th>From</th><th class="num">Distance</th><th class="num">Metric</th><th>Age</th></tr></thead>
+    <tbody>{{range .Routes}}
+      <tr{{if not .Used}} class="off"{{end}}><td><code>{{.Destination}}</code>{{if .Taken}} <span class="chip">taken</span>{{end}}</td>
+        <td>{{range $i, $h := .NextHops}}{{if $i}}<br>{{end}}{{if $h.Discard}}discard{{else if $h.Gateway}}<code>{{$h.Gateway}}</code> through <span class="{{chipOf "chip plain" $h.Interface}}">{{$h.Interface}}</span>{{else}}on <span class="{{chipOf "chip plain" $h.Interface}}">{{$h.Interface}}</span>{{end}}{{end}}</td>
+        <td>{{.From}}{{if not .Used}} <span class="muted small">not used: a better route is</span>{{end}}</td>
+        <td class="num">{{.Distance}}</td><td class="num">{{.Metric}}</td><td>{{.Age}}</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}

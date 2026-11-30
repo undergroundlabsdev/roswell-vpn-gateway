@@ -1,0 +1,28 @@
+{{template "top" .}}
+{{with .Entry}}{{$vr := $.VR.Name}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks">BGP</a> ›</p>
+  <h1>{{if eq .Kind "aggregate"}}{{if .New}}Add aggregate{{else}}Aggregate {{.Prefix}}{{end}}{{else}}{{if .New}}Add network{{else}}Network {{.Prefix}}{{end}}{{end}}</h1>
+  <p class="lead">{{if eq .Kind "aggregate"}}An aggregate address that summarizes the more specific routes inside it.{{else}}Advertised to the neighbors while it is in the routing table.{{end}}</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/routing/bgp/entry" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="vr" value="{{$vr}}">
+  <input type="hidden" name="kind" value="{{.Kind}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="index" value="{{.Index}}">
+  <fieldset><legend>{{if eq .Kind "aggregate"}}Aggregate Address{{else}}Network{{end}}</legend>
+    <label for="prefix">Prefix</label>
+    <input class="narrow" id="prefix" name="prefix" type="text" spellcheck="false" value="{{.Prefix}}">
+    <p class="hint">IPv4 or IPv6, with its mask.</p>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
+  </fieldset>
+  {{opts .Scope "" .Options "o." "" $.Net $vr}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/routing/bgp?vr={{$vr}}&amp;tab=networks&amp;sub={{if eq .Kind "aggregate"}}aggregates{{else}}announce{{end}}">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

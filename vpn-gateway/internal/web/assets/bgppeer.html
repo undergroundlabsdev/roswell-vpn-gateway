@@ -1,0 +1,111 @@
+{{template "top" .}}
+{{with .Peer}}{{$vr := ""}}{{with $.VR}}{{$vr = .Name}}{{end}}
+<div class="pagehead"><div class="titles">{{if .IsProfile}}<p class="crumb">Routing Profiles › <a href="/routing-profiles/bgp-peer-profiles">BGP Peer Profiles</a> ›</p>
+  <h1>{{if .New}}Add BGP peer profile{{else}}BGP peer profile {{.Name}}{{end}}</h1>
+  <p class="lead">Settings that BGP neighbors share, in any Virtual Router. A neighbor that names the profile inherits what it does not set itself.</p>
+  {{else}}<p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/bgp?vr={{$vr}}">BGP</a> ›</p>
+  <h1>{{if .New}}Add BGP neighbor{{else}}BGP neighbor {{.ID}}{{end}}</h1>
+  <p class="lead">{{if .Profile}}Uses peer profile <a href="/routing-profiles/bgp-peer-profile?name={{.Profile}}">{{.Profile}}</a>: settings left empty are inherited from it.{{else if .New}}The router at the other end of a tunnel, or on one of this Virtual Router's networks.{{else if .Description}}{{.Description}}{{else}}A BGP neighbor of {{$vr}}.{{end}}{{if and (not .IsProfile) (not .New)}} <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{.Address}}">Status and routes</a>{{end}}</p>{{end}}</div></div>
+{{template "notes" $}}
+<form method="post" action="{{if .IsProfile}}/routing-profiles/bgp-peer-profile{{else}}/routing/bgp/neighbor{{end}}" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="vr" value="{{$vr}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="index" value="{{.Index}}">
+  <input type="hidden" name="tab" value="{{$.Tab}}">
+  <div class="tabs" role="group" aria-label="Parts">
+    <button type="submit" name="action" value="tab-general" data-tab="general" formnovalidate{{if eq $.Tab "general"}} aria-current="page"{{end}}>General</button>
+    <button type="submit" name="action" value="tab-session" data-tab="session" formnovalidate{{if eq $.Tab "session"}} aria-current="page"{{end}}>Session</button>
+    <button type="submit" name="action" value="tab-timers" data-tab="timers" formnovalidate{{if eq $.Tab "timers"}} aria-current="page"{{end}}>Timers</button>
+    <button type="submit" name="action" value="tab-capabilities" data-tab="capabilities" formnovalidate{{if eq $.Tab "capabilities"}} aria-current="page"{{end}}>Capabilities</button>
+    <button type="submit" name="action" value="tab-ipv4" data-tab="ipv4" formnovalidate{{if eq $.Tab "ipv4"}} aria-current="page"{{end}}>IPv4{{if .IPv4.Bool "activate"}} <span class="count">on</span>{{end}}</button>
+    <button type="submit" name="action" value="tab-ipv6" data-tab="ipv6" formnovalidate{{if eq $.Tab "ipv6"}} aria-current="page"{{end}}>IPv6{{if .IPv6.Bool "activate"}} <span class="count">on</span>{{end}}</button>
+  </div>
+  <div class="panel" data-panel="general"{{if ne $.Tab "general"}} hidden{{end}}>
+  <fieldset><legend>{{if .IsProfile}}Profile{{else}}Neighbor{{end}}</legend>
+    {{if .IsProfile}}{{if .New}}<label for="name">Name</label>
+    <input class="narrow" id="name" name="name" type="text" spellcheck="false" maxlength="32" value="{{.Name}}">
+    <p class="hint">Letters, digits, hyphens and underscores. It cannot be changed later.</p>{{else}}<input type="hidden" name="name" value="{{.Name}}">{{end}}
+    <label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+    {{else}}<label for="addr">Neighbor Address</label>
+    <input class="narrow" id="addr" name="address" type="text" spellcheck="false" value="{{.Address}}">
+    <p class="hint">A router across a tunnel (its tunnel address) or on an Inside network of {{$vr}}.</p>
+    <label for="pg">Peer Profile</label>
+    <div class="row narrow"><select id="pg" name="peer_profile"><option value="">none</option>{{$pg := .Profile}}{{range $.Net.PeerProfiles}}<option{{if eq .Name $pg}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+    <p class="hint">Shared settings, made under Routing Profiles, <a href="/routing-profiles/bgp-peer-profiles">BGP Peer Profiles</a>.</p>
+    {{end}}
+    <label for="ras">Remote AS</label>
+    <input class="narrow" id="ras" name="remote_as" type="text" inputmode="numeric" value="{{if .RemoteAS}}{{.RemoteAS}}{{end}}"{{if or .IsProfile .Profile}} placeholder="{{if .IsProfile}}set on each neighbor{{else}}inherited from the profile{{end}}"{{end}}>
+    <label for="desc">Description</label>
+    <input id="desc" name="description" type="text" value="{{.Description}}" maxlength="80">
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
+    <label class="check"><input type="checkbox" name="bfd" value="1"{{if .BFD}} checked{{end}}><span><strong>BFD</strong>: sub-second failure detection. The neighbor must run BFD too.</span></label>
+  </fieldset>
+{{opts "peer" "general" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="session"{{if ne $.Tab "session"}} hidden{{end}}>
+  <fieldset>
+    <label for="pw">MD5 Password</label>
+    <input class="narrow" id="pw" name="password" type="password" autocomplete="new-password" placeholder="{{if .Password}}unchanged; type to replace{{end}}">
+    {{if .Password}}<label class="check"><input type="checkbox" name="password_remove" value="1" data-seg-yes><span>Remove the password</span></label>{{end}}
+    <p class="hint">TCP MD5 authentication (RFC 2385). Rarely needed inside a tunnel. Not available in FIPS mode.</p>
+    <label for="hops">eBGP Multihop</label>
+    <input class="narrow" id="hops" name="multihop" type="text" inputmode="numeric" placeholder="directly connected" value="{{if .Multihop}}{{.Multihop}}{{end}}">
+    {{if not .IsProfile}}<label for="src">Update Source</label>
+    <div class="row narrow"><select id="src" name="update_source"><option value="">outgoing interface</option>{{$src := .UpdateSource}}{{range $.VR.Interfaces}}<option{{if eq . $src}} selected{{end}}>{{.}}</option>{{end}}</select></div>{{end}}
+    <label class="check"><input type="checkbox" name="passive" value="1"{{if .Passive}} checked{{end}}><span>Passive: do not initiate the session</span></label>
+    <label for="gr">Graceful Restart</label>
+    <div class="row narrow"><select id="gr" name="graceful_restart" data-seg>
+      <option value=""{{if eq .GracefulRestart ""}} selected{{end}}>Inherit</option>
+      <option value="helper"{{if eq .GracefulRestart "helper"}} selected{{end}}>Helper only</option>
+      <option value="full"{{if eq .GracefulRestart "full"}} selected{{end}}>Restarter and helper</option>
+      <option value="off"{{if eq .GracefulRestart "off"}} selected{{end}}>Disabled</option>
+    </select></div>
+    <label for="las">Local AS</label>
+    <input class="narrow" id="las" name="local_as" type="text" inputmode="numeric" placeholder="instance AS" value="{{if .LocalAS}}{{.LocalAS}}{{end}}">
+  </fieldset>
+{{opts "peer" "session" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="timers"{{if ne $.Tab "timers"}} hidden{{end}}>
+  <fieldset><legend>Session Timers</legend>
+    <p class="muted">Seconds. Empty: inherited from the peer profile or the instance.</p>
+    <label for="ka">Keepalive</label>
+    <input class="narrow" id="ka" name="keepalive" type="text" inputmode="numeric" value="{{if .Keepalive}}{{.Keepalive}}{{end}}">
+    <label for="hold">Hold Time</label>
+    <input class="narrow" id="hold" name="hold" type="text" inputmode="numeric" value="{{if .Hold}}{{.Hold}}{{end}}">
+    <p class="hint">At least three times the keepalive. Give both or neither.</p>
+    <label for="cr">Connect Retry</label>
+    <input class="narrow" id="cr" name="connect_retry" type="text" inputmode="numeric" placeholder="120" value="{{if .ConnectRetry}}{{.ConnectRetry}}{{end}}">
+    <label for="ai">Advertisement Interval (MRAI)</label>
+    <input class="narrow" id="ai" name="advertisement_interval" type="text" inputmode="numeric" placeholder="0" value="{{if .AdvertisementInterval}}{{.AdvertisementInterval}}{{end}}">
+  </fieldset>
+{{opts "peer" "timers" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="capabilities"{{if ne $.Tab "capabilities"}} hidden{{end}}>
+{{opts "peer" "capabilities" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="ipv4"{{if ne $.Tab "ipv4"}} hidden{{end}}>
+  <fieldset>
+    <label class="check"><input type="checkbox" name="v4.activate" value="1"{{if .IPv4.Bool "activate"}} checked{{end}}><span><strong>Activate IPv4 Unicast</strong></span></label>
+    <p class="hint">{{if .IsProfile}}For every neighbor that uses the profile.{{else if .Profile}}Not ticked: inherited from peer profile {{.Profile}}.{{else}}Routes are exchanged only in activated address families.{{end}}</p>
+  </fieldset>
+{{opts "peer-af" "family" .IPv4 "v4." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="ipv6"{{if ne $.Tab "ipv6"}} hidden{{end}}>
+  <fieldset>
+    <label class="check"><input type="checkbox" name="v6.activate" value="1"{{if .IPv6.Bool "activate"}} checked{{end}}><span><strong>Activate IPv6 Unicast</strong></span></label>
+    <p class="hint">{{if .IsProfile}}For every neighbor that uses the profile.{{else if .Profile}}Not ticked: inherited from peer profile {{.Profile}}.{{else}}Routes are exchanged only in activated address families.{{end}}</p>
+  </fieldset>
+{{opts "peer-af" "family" .IPv6 "v6." "" $.Net $vr}}
+  </div>
+  {{if and .IsProfile (not .New)}}<p class="muted small">{{if .UsedBy}}Used by: {{range $i, $u := .UsedBy}}{{if $i}}; {{end}}{{$u}}{{end}}. A change here reaches each of them.{{else}}Not used by any neighbor yet.{{end}}</p>{{end}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="{{if .IsProfile}}/routing-profiles/bgp-peer-profiles{{else}}/routing/bgp?vr={{$vr}}{{end}}">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

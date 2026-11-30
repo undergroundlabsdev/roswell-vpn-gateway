@@ -1,0 +1,221 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/vpn">VPN Connections</a> ›</p>
+  <h1>{{if .VPN.New}}New VPN Connection{{else}}{{.VPN.Form.Name}}{{end}}</h1>
+  <p class="lead">One site-to-site tunnel to one peer. {{if .VPN.New}}Fill in General; the other tabs have defaults that suit most peers.{{else}}Change what you need on any tab, then save once.{{end}}</p></div></div>
+{{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+{{if .Problems}}<div class="note bad" role="alert"><strong>Saved to the candidate, but it has problems and cannot be committed yet:</strong>
+  <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{with .VPN}}
+<form method="post" action="/vpn/edit" autocomplete="off">
+  <button class="defaultsubmit" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="tab" value="{{.Tab}}">
+  <div class="tabs" role="group" aria-label="Parts of the VPN Connection">
+    {{if .Live}}<button type="submit" name="action" value="tab-status" data-tab="status" formnovalidate{{if eq .Tab "status"}} aria-current="page"{{end}}>Status</button>{{end}}
+    <button type="submit" name="action" value="tab-general" data-tab="general" formnovalidate{{if eq .Tab "general"}} aria-current="page"{{end}}>General</button>
+    <button type="submit" name="action" value="tab-auth" data-tab="auth" formnovalidate{{if eq .Tab "auth"}} aria-current="page"{{end}}>Authentication</button>
+    <button type="submit" name="action" value="tab-crypto" data-tab="crypto" formnovalidate{{if eq .Tab "crypto"}} aria-current="page"{{end}}>Crypto</button>
+    <button type="submit" name="action" value="tab-proxy" data-tab="proxy" formnovalidate{{if eq .Tab "proxy"}} aria-current="page"{{end}}>Proxy IDs{{if or .Form.ProxyIDLocal .Form.ProxyIDRemote}} <span class="count">set</span>{{end}}</button>
+    <button type="submit" name="action" value="tab-nat" data-tab="nat" formnovalidate{{if eq .Tab "nat"}} aria-current="page"{{end}}>NAT{{if .Form.NAT}} <span class="count">{{len .Form.NAT}}</span>{{end}}</button>
+    <button type="submit" name="action" value="tab-tags" data-tab="tags" formnovalidate{{if eq .Tab "tags"}} aria-current="page"{{end}}>Tags{{if .Form.Tags}} <span class="count">{{len .Form.Tags}}</span>{{end}}</button>
+  </div>
+
+  {{with .Live}}<div class="panel" data-panel="status"{{if ne $.VPN.Tab "status"}} hidden{{end}}>
+  <fieldset><legend>Status</legend>
+    <table class="facts">
+      <tr><th scope="row">State</th><td><span class="state {{.Class}}">{{.State}}</span></td></tr>
+      {{if .IKE}}<tr><th scope="row">IKE Version</th><td>{{.IKE}}</td></tr>{{end}}
+      {{if .Since}}<tr><th scope="row">Established</th><td>{{.Since}} ago</td></tr>{{end}}
+      {{if .LocalID}}<tr><th scope="row">Local ID</th><td><code>{{.LocalID}}</code></td></tr>{{end}}
+      {{if .PeerID}}<tr><th scope="row">Peer ID</th><td><code>{{.PeerID}}</code></td></tr>{{end}}
+      {{if .Since}}<tr><th scope="row">Phase 2</th><td>{{.PartsUp}} of {{.Parts}} installed</td></tr>
+      <tr><th scope="row">Bytes Received</th><td>{{.In}}</td></tr>
+      <tr><th scope="row">Bytes Sent</th><td>{{.Out}}</td></tr>{{end}}
+    </table>
+    {{if .Detail}}<h3>IKE Daemon</h3><pre class="box">{{.Detail}}</pre>
+    {{else}}<p class="hint">Nothing is negotiated with the peer. The IKE Log under <a href="/troubleshooting/ike-log?vpn={{.Name}}">Troubleshooting</a> says why.</p>{{end}}
+  </fieldset></div>{{end}}
+
+  <div class="panel" data-panel="general"{{if ne .Tab "general"}} hidden{{end}}>
+  <fieldset><legend>Name and peer</legend>
+    <div class="grid">
+      <div><label for="name">Name</label>
+        <input id="name" name="name" type="text" value="{{.Form.Name}}" spellcheck="false" autocapitalize="none"{{if not .New}} readonly{{end}}>
+        <p class="hint">Letters, digits, dot, dash and underscore.</p></div>
+      <div><label>Peer addresses</label>
+        {{listboxSuggest "peer_addresses" "" .Form.Peers true "peerobjects"}}
+        <datalist id="peerobjects">{{range .PeerObjects}}<option value="{{.Name}}">{{.Value}}</option>{{end}}</datalist>
+        <p class="hint">The other gateway's public IP address, its host name, or the name of an <a href="/objects/addresses">address</a>. A peer with several connections to the internet has one for each, up to four, and then needs a Peer ID (Advanced). This gateway starts the negotiation with the first; the peer may start it from any of them.</p></div>
+    </div>
+    <div class="check"><input id="enabled" name="enabled" type="checkbox" value="1"{{if .Form.Enabled}} checked{{end}}>
+      <label for="enabled">Administrative State</label></div>
+  </fieldset>
+  <fieldset><legend>This gateway's end</legend>
+    {{if not .Outside}}<p class="note warn">No Outside interface is configured yet. Give an interface the label OUT-0001 and an address on the <a href="/interfaces">Interfaces</a> page first.</p>{{end}}
+    <div class="grid">
+      <div><label for="outside">Outside Interface</label>
+        <div class="row"><select id="outside" name="outside_interface" data-refresh>
+          {{range .Outside}}<option value="{{.Label}}"{{if eq .Label $.VPN.Form.OutsideInterface}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select><button class="quiet small nojs" type="submit" name="action" value="refresh">Update</button></div>
+        <p class="hint">The interface the peer reaches this gateway on.</p></div>
+      <div><label for="local">Local Address</label>
+        <select id="local" name="local_address">
+          {{range .LocalAddresses}}<option value="{{.}}"{{if eq . $.VPN.Form.LocalAddress}} selected{{end}}>{{.}}{{if $.VPN.OnCluster .}} (cluster address){{end}}</option>{{end}}
+        </select>
+        <p class="hint">The addresses of the chosen Outside interface.{{if .ClusterAddresses}} On a cluster address the tunnel is a Failover tunnel: one tunnel, up on the member that holds the address, with the same Local ID on both members.{{end}}</p></div>
+    </div>
+    <div class="grid">
+      <div><label for="tun">Tunnel Interface</label>
+        <div class="row"><select id="tun" name="tunnel_interface" data-refresh>
+          <option value="new"{{if eq .Form.TunnelInterface "new"}} selected{{end}}>Create a new one (TUN-{{printf "%04d" .NextTunnel}})</option>
+          {{range .FreeTunnels}}<option{{if eq . $.VPN.Form.TunnelInterface}} selected{{end}}>{{.}}</option>{{end}}
+        </select><button class="quiet small nojs" type="submit" name="action" value="refresh">Update</button></div>
+        <p class="hint">The interface this VPN's traffic is routed through.</p></div>
+      {{if eq .Form.TunnelInterface "new"}}
+      <div><label for="ntvr">Virtual Router for the new Tunnel Interface</label>
+        <select id="ntvr" name="new_tunnel_vr">{{range .VRs}}<option{{if eq . $.VPN.NewTunnelVR}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+      <div><label for="ntaddr">Tunnel addresses (optional)</label>
+        <input id="ntaddr" name="new_tunnel_addresses" type="text" value="{{.NewTunnelAddrs}}" spellcheck="false">
+        <p class="hint">Only needed for routing protocols over the tunnel.</p></div>
+      {{end}}
+    </div>
+  </fieldset>
+  <fieldset class="line"><label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Form.Comment}}" maxlength="120">
+  </fieldset>
+  </div>
+
+  <div class="panel" data-panel="auth"{{if ne .Tab "auth"}} hidden{{end}}>
+  <fieldset>
+    <div class="grid">
+      <div><label for="authmode">Authentication</label><div class="row"><select id="authmode" name="auth_mode" data-refresh data-seg>
+        <option value="psk"{{if eq .Form.AuthMode "psk"}} selected{{end}}>Pre-shared key</option>
+        <option value="psk2"{{if eq .Form.AuthMode "psk2"}} selected{{end}}>Two pre-shared keys</option>
+        <option value="certificate"{{if eq .Form.AuthMode "certificate"}} selected{{end}}>Certificates</option></select>
+        <button class="quiet small nojs" type="submit" name="action" value="refresh">Update</button></div></div>
+    {{if eq .Form.AuthMode "psk"}}
+      <div><label for="psk">Pre-shared key</label>
+        <input id="psk" name="psk" type="password" value="" autocomplete="new-password" placeholder="{{if .HasKey}}unchanged; type to replace{{else}}at least 8 characters{{end}}">
+        <p class="hint">The same key must be set on the peer. It is never shown again once saved.</p></div>
+    {{else if eq .Form.AuthMode "psk2"}}
+      <div><label for="psk">Key this gateway sends</label>
+        <input id="psk" name="psk" type="password" value="" autocomplete="new-password" placeholder="{{if .HasKey}}unchanged; type to replace{{else}}at least 8 characters{{end}}"></div>
+      <div><label for="peerpsk">Key the peer sends</label>
+        <input id="peerpsk" name="peer_psk" type="password" value="" autocomplete="new-password" placeholder="{{if .HasPeerKey}}unchanged; type to replace{{else}}at least 8 characters{{end}}">
+        <p class="hint">For a peer set up with a key for each direction (IKEv2 only). Not stronger than one key: this gateway also takes the peer when it sends this gateway's key. Neither is shown again once saved.</p></div>
+    {{end}}
+    </div>
+    <div class="grid">
+      {{if eq .Form.LocalAuth "certificate"}}
+      <div><label for="lcert">This gateway's certificate</label><select id="lcert" name="local_cert">
+        {{if not .Form.LocalCert}}<option value="">(choose one)</option>{{end}}
+        {{range .Choices .Certs .Form.LocalCert}}<option value="{{.}}"{{if eq . $.VPN.Form.LocalCert}} selected{{end}}>{{.}}</option>{{end}}</select>
+        <p class="hint">One of this gateway's <a href="/objects/certificates">Certificates</a>.</p></div>{{end}}
+      {{if eq .Form.PeerAuth "certificate"}}
+      <div><label for="pca">CA that issued the peer's certificate</label><select id="pca" name="peer_ca">
+        <option value="">(none)</option>
+        {{range .Choices .TrustedCAs .Form.PeerCA}}<option value="{{.}}"{{if eq . $.VPN.Form.PeerCA}} selected{{end}}>{{.}}</option>{{end}}</select>
+        <p class="hint">One of the <a href="/objects/trusted-cas">Trusted CAs</a>. Any certificate it issued is accepted, if the peer ID fits.</p></div>
+      <div><label for="pcert">Or exactly this certificate of the peer</label><select id="pcert" name="peer_cert">
+        <option value="">(none: any certificate of the CA)</option>
+        {{range .Choices .PeerCerts .Form.PeerCert}}<option value="{{.}}"{{if eq . $.VPN.Form.PeerCert}} selected{{end}}>{{.}}</option>{{end}}</select>
+        <p class="hint">A peer's own certificate from the <a href="/objects/certificates">Certificates</a> page. Only that one is accepted.</p></div>{{end}}
+    </div>
+  </fieldset>
+  <fieldset><legend>Identities</legend>
+    <p class="hint">The name each side gives for itself in the negotiation. Usually left empty.</p>
+    <div class="grid">
+      <div><label for="lidt">Local ID type</label><select id="lidt" name="local_id_type">
+        {{range .IDTypes}}<option value="{{.Value}}"{{if eq .Value $.VPN.Form.LocalIDType}} selected{{end}}>{{.Text}}</option>{{end}}</select></div>
+      <div><label for="lid">Local ID</label><input id="lid" name="local_id" type="text" value="{{.Form.LocalID}}" spellcheck="false" autocapitalize="none">
+        <p class="hint">Left empty: the Local Address. With a certificate it must be a name in the certificate.</p></div>
+      <div><label for="pidt">Peer ID type</label><select id="pidt" name="peer_id_type">
+        {{range .IDTypes}}<option value="{{.Value}}"{{if eq .Value $.VPN.Form.PeerIDType}} selected{{end}}>{{.Text}}</option>{{end}}</select></div>
+      <div><label for="pid">Peer ID</label><input id="pid" name="peer_id" type="text" value="{{.Form.PeerID}}" spellcheck="false" autocapitalize="none">
+        <p class="hint">Left empty: the peer address.</p></div>
+    </div>
+  </fieldset>
+  </div>
+
+  <div class="panel" data-panel="crypto"{{if ne .Tab "crypto"}} hidden{{end}}>
+  <p class="hint">A VPN comes up in two phases. In <strong>phase 1 (IKE)</strong> the two gateways prove who they are and set up a protected channel between them. In <strong>phase 2 (IPSec)</strong> they use that channel to agree on the keys that encrypt the traffic in the tunnel. Each phase has its own profile, and the peer must accept the same algorithms for both.</p>
+  <fieldset><legend>Phase 1: IKE, the negotiation</legend>
+    <div class="grid">
+      <div><label for="ike">IKE Crypto Profile</label><select id="ike" name="ike_profile">
+        {{range .IKEProfiles}}<option{{if eq . $.VPN.Form.IKEProfile}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+      <div><label for="neg">Negotiation</label>
+        <div class="row"><select id="neg" name="negotiation" data-seg>
+        <option value="initiate"{{if eq .Form.Negotiation "initiate"}} selected{{end}}>Permanent</option>
+        <option value="on_demand"{{if eq .Form.Negotiation "on_demand"}} selected{{end}}>On Demand</option>
+        <option value="wait"{{if eq .Form.Negotiation "wait"}} selected{{end}}>Respond Only</option></select></div>
+        <p class="hint">Permanent: started and kept up. On Demand: started by the first traffic. Respond Only: the peer starts it.</p></div>
+    </div>
+    <p class="hint">The profile holds the encryption, authentication, key exchange group and lifetime of the negotiation. Other devices call this the IKE SA or ISAKMP SA. When a tunnel does not come up at all, compare this profile with the peer's first. Profiles are made under <a href="/objects/ike-crypto">Objects, IKE Crypto</a>.</p>
+  </fieldset>
+  <fieldset><legend>Phase 2: IPSec, the traffic in the tunnel</legend>
+    <div class="grid">
+      <div><label for="esp">IPSec Crypto Profile</label><select id="esp" name="ipsec_profile">
+        {{range .IPsecProfiles}}<option{{if eq . $.VPN.Form.IPsecProfile}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    </div>
+    <p class="hint">The profile holds the encryption and authentication of the traffic and how long its keys last. Other devices call this the IPsec SA, Child SA or quick mode. When phase 1 is up but no traffic passes, compare this profile and the Proxy IDs with the peer's. Profiles are made under <a href="/objects/ipsec-crypto">Objects, IPSec Crypto</a>.</p>
+  </fieldset>
+  </div>
+
+  <div class="panel" data-panel="proxy"{{if ne .Tab "proxy"}} hidden{{end}}>
+  <fieldset><legend>Proxy IDs: what the tunnel carries</legend>
+    <div class="label">Address family</div>
+    <div class="radios" role="radiogroup" aria-label="Proxy ID address family">
+      <span><input id="fam4" type="radio" name="proxy_id_family" value="ipv4"{{if eq .Form.ProxyIDFamily "ipv4"}} checked{{end}}> <label for="fam4">IPv4</label></span>
+      <span><input id="fam6" type="radio" name="proxy_id_family" value="ipv6"{{if eq .Form.ProxyIDFamily "ipv6"}} checked{{end}}> <label for="fam6">IPv6</label></span>
+      <span><input id="famb" type="radio" name="proxy_id_family" value="both"{{if eq .Form.ProxyIDFamily "both"}} checked{{end}}> <label for="famb">Both</label></span>
+    </div>
+    <p class="hint">Without networks below, the tunnel carries any address of the chosen family, and your routes decide what goes into it. Most route-based peers expect exactly that.</p>
+      <div class="label">Limit the tunnel to named networks</div>
+      <div class="grid">
+        <div><label>Local networks</label>{{listbox "proxy_id_local" "" .Form.ProxyIDLocal true}}</div>
+        <div><label>Remote networks</label>{{listbox "proxy_id_remote" "" .Form.ProxyIDRemote true}}</div>
+        {{if .ProxyObjects}}<div><span class="label">Addresses you can name instead</span>
+          <p class="hint">{{range .ProxyObjects}}<code>{{.Name}}</code> ({{.Value}}) {{end}}</p></div>{{end}}
+      </div>
+      <p class="hint">Needed for peers that are set up per pair of networks. Left empty: any.</p>
+  </fieldset>
+  </div>
+
+  <div class="panel" data-panel="nat"{{if ne .Tab "nat"}} hidden{{end}}>
+  <fieldset>
+    <p class="muted">For sites that use the same addresses, or that should appear under others. A rule applies to the traffic through
+      {{if and .Form.TunnelInterface (ne .Form.TunnelInterface "new")}}<span class="{{chipOf "chip plain" .Form.TunnelInterface}}">{{.Form.TunnelInterface}}</span>{{else}}this VPN's Tunnel Interface{{end}}, in both directions. Prefer NAT on the upstream firewall where there is one.</p>
+    {{range $i, $n := .NATRows}}
+    <div class="grid natrow">
+      <div><label>{{if $n.Name}}Rule{{else}}New rule{{end}}<input name="nat_name" type="text" value="{{$n.Name}}" spellcheck="false" autocapitalize="none"></label></div>
+      <div><label>What to translate<select name="nat_kind">
+        <option value="static-local"{{if eq $n.Kind "static-local"}} selected{{end}}>Our network, as the peer sees it (same size, no state)</option>
+        <option value="static-peer"{{if eq $n.Kind "static-peer"}} selected{{end}}>The peer's network, as we see it (same size, no state)</option>
+        <option value="port"{{if eq $n.Kind "port"}} selected{{end}}>Our network, hidden behind one address (keeps connection state)</option></select></label></div>
+      <div><label>Real network<input name="nat_real" type="text" value="{{$n.Real}}" spellcheck="false"></label></div>
+      <div><label>Seen as<input name="nat_seen_as" type="text" value="{{$n.SeenAs}}" spellcheck="false"></label>
+        {{if $n.Name}}<label class="check"><input type="checkbox" name="nat_remove" value="{{$i}}" data-seg-yes> Remove this rule</label>{{end}}</div>
+    </div>
+    {{end}}
+    <p class="hint">"Seen as" is a network of the same size as the real one, or the one address to hide it behind. An empty row adds nothing; for more rows, save and open this tab again.</p>
+    <p class="hint">Routes on this gateway use our real addresses and the peer's "seen as" addresses; Proxy IDs use the translated ones. Hiding behind one address keeps connection state, which ties that traffic to this gateway.</p>
+  </fieldset>
+  </div>
+
+  <div class="panel" data-panel="tags"{{if ne .Tab "tags"}} hidden{{end}}>
+  <fieldset>
+    {{tagPicks .Tags .Form.Tags}}
+    <p class="hint">A tag narrows the list of VPN Connections to those that carry it. It changes nothing the gateway does.</p>
+  </fieldset>
+  </div>
+
+  <div class="actions">
+    <button type="submit" name="action" value="save">Save</button>
+    <a class="button quiet" href="/vpn">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Save stores every tab to the candidate. The tunnel starts after a commit.</p>
+</form>
+{{end}}
+{{template "bottom" .}}

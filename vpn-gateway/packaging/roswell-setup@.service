@@ -1,0 +1,23 @@
+# Roswell VPN Gateway: the setup wizard on one console (D305, D308): the
+# first virtual console (tty1) or a serial console (ttyS0, ttyAMA0, ...).
+# roswell-setup-generator starts one for every console the kernel writes
+# to. It runs at every boot until a conversion has been carried out to its
+# end (vgwd enabled at boot; D306), before that console's login prompt, and
+# hands the console to it when it ends.
+[Unit]
+Description=Roswell VPN Gateway setup wizard on %I
+ConditionPathExists=!/etc/systemd/system/multi-user.target.wants/roswell-vgwd.service
+After=systemd-user-sessions.service plymouth-quit-wait.service systemd-vconsole-setup.service dev-%i.device
+Before=getty@%i.service serial-getty@%i.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/vgw-setup --console
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+TimeoutStartSec=infinity

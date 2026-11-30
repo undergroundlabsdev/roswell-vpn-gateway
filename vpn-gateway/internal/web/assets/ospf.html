@@ -1,0 +1,117 @@
+{{template "top" .}}
+{{with .OSPFForm}}{{$vr := $.VR.Name}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> ›</p>
+  <h1>OSPF of {{$vr}}</h1>
+  <p class="lead">{{if .Enabled}}<span class="state up">enabled</span>{{else}}<span class="state disabled">disabled</span>{{end}}
+    <span class="muted small">{{if .RouterID}}router ID {{.RouterID}}{{else}}router ID chosen automatically{{end}} · OSPFv2 for IPv4, OSPFv3 for IPv6</span></p></div></div>
+{{template "notes" $}}
+<nav class="tabs" aria-label="Parts of OSPF">
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=interfaces"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}</a>
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=areas"{{if eq $.Tab "areas"}} aria-current="page"{{end}}>Areas{{if .Areas}} <span class="count">{{len .Areas}}</span>{{end}}</a>
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=redistribution"{{if eq $.Tab "redistribution"}} aria-current="page"{{end}}>Redistribution{{if .Redistribute}} <span class="count">{{len .Redistribute}}</span>{{end}}</a>
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=settings"{{if eq $.Tab "settings"}} aria-current="page"{{end}}>Settings</a>
+  <a href="/routing/ospf/status?vr={{$vr}}">Status</a>
+</nav>
+
+{{if eq $.Tab "interfaces"}}
+{{if $.CanWrite}}<form method="post" action="/routing/ospf">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="action" value="switch">
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}} data-submit><span><strong>Administrative State</strong></span></label>
+    <p class="hint">While it is not enabled, OSPF can be set up in full and nothing runs. The switch is saved to the candidate at once.</p>
+    <div class="actions nojs"><button class="small quiet" type="submit">Apply</button></div>
+  </fieldset>
+</form>{{end}}
+<div class="card flush">
+  {{if .Interfaces}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Area</th><th>Version</th><th>Cost</th><th>Neighbors</th></tr></thead>
+    <tbody>
+    {{range $i, $o := .Interfaces}}
+      <tr><td>{{if $.CanWrite}}<a href="/routing/ospf/interface?vr={{$vr}}&amp;index={{$i}}"><span class="{{chipOf "chip" $o.Interface}}">{{$o.Interface}}</span></a>{{else}}<span class="{{chipOf "chip" $o.Interface}}">{{$o.Interface}}</span>{{end}}{{if $o.Passive}} <span class="chip plain">passive</span>{{end}}{{if $o.BFD}} <span class="chip plain">BFD</span>{{end}}{{if $o.Key}} <span class="chip plain">key</span>{{end}}</td>
+        <td>{{$o.Area}}</td><td>{{$o.FamilyText}}</td><td>{{if $o.Cost}}{{$o.Cost}}{{else}}<span class="muted">auto</span>{{end}}</td>
+        <td>{{range $o.Live}}<div><span class="state {{.Class}}">{{.State}}</span> <code>{{.Neighbor}}</code>{{if .Detail}} <span class="muted small">{{.Detail}}</span>{{end}}{{if .Since}} <span class="muted small">{{.Since}}</span>{{end}}</div>{{else}}{{if $o.Passive}}<span class="muted">none: passive</span>{{else}}<span class="muted">none</span>{{end}}{{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No interface in OSPF.</strong></div>{{end}}
+  {{if $.CanWrite}}<form class="actions pad" method="post" action="/routing/ospf">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}">
+    <a class="button small quiet" href="/routing/ospf/interface?vr={{$vr}}&amp;new=1">Add interface</a>
+  </form>{{end}}
+</div>
+{{end}}
+
+{{if eq $.Tab "areas"}}
+<div class="card flush">
+  {{if .Areas}}<div class="scroll"><table>
+    <thead><tr><th>Area</th><th>Type</th><th>Ranges</th></tr></thead>
+    <tbody>
+    {{range $i, $a := .Areas}}
+      <tr><td>{{if $.CanWrite}}<a href="/routing/ospf/area?vr={{$vr}}&amp;index={{$i}}"><strong>{{$a.Area}}</strong></a>{{else}}{{$a.Area}}{{end}}</td><td>{{$a.KindText}}</td><td>{{range $a.Ranges}}<code>{{.}}</code> {{end}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No area has settings of its own.</strong>An area exists as soon as an interface is in it. It is listed here when it is a stub or NSSA area, is summarised by ranges, or has other settings.</div>{{end}}
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing/ospf/area?vr={{$vr}}&amp;new=1">Add area settings</a></div>{{end}}
+</div>
+{{end}}
+
+{{if eq $.Tab "redistribution"}}
+<form method="post" action="/routing/ospf" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="form" value="redistribution">
+  <fieldset>
+    <p class="muted">Routes of other protocols redistributed into OSPF as external routes. A route map filters or modifies them.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Redistribute</th><th>Source</th><th>Route map</th></tr></thead>
+      <tbody>
+        <tr><td><input type="checkbox" name="redistribute_connected" value="1"{{if .Redistributes "connected"}} checked{{end}} aria-label="Redistribute connected routes"></td><td>Connected: the directly connected networks of this Virtual Router</td>
+          <td><select name="map_connected" aria-label="Route map for connected routes"><option value="">none: all of them</option>{{$m := index .RedMaps "connected"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_static" value="1"{{if .Redistributes "static"}} checked{{end}} aria-label="Redistribute static routes"></td><td>Static: the static routes of this Virtual Router</td>
+          <td><select name="map_static" aria-label="Route map for static routes"><option value="">none: all of them</option>{{$m := index .RedMaps "static"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_bgp" value="1"{{if .Redistributes "bgp"}} checked{{end}} aria-label="Redistribute bgp routes"></td><td>BGP: routes learned by BGP{{if not $.VR.BGP}} <span class="muted small">(BGP is not set up here)</span>{{end}}</td>
+          <td><select name="map_bgp" aria-label="Route map for bgp routes"><option value="">none: all of them</option>{{$m := index .RedMaps "bgp"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+        <tr><td><input type="checkbox" name="redistribute_kernel" value="1"{{if .Redistributes "kernel"}} checked{{end}} aria-label="Redistribute kernel routes"></td><td>Kernel: routes installed outside the gateway's own configuration</td>
+          <td><select name="map_kernel" aria-label="Route map for kernel routes"><option value="">none: all of them</option>{{$m := index .RedMaps "kernel"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
+      </tbody></table></div>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+</form>
+{{end}}
+
+{{if eq $.Tab "settings"}}
+<form method="post" action="/routing/ospf" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="form" value="settings">
+  <input type="hidden" name="sub" value="{{$.Sub}}">
+  <div class="tabs" role="group" aria-label="Parts of the settings">
+    <button type="submit" name="action" value="tab-general" data-tab="general" formnovalidate{{if eq $.Sub "general"}} aria-current="page"{{end}}>General</button>
+    <button type="submit" name="action" value="tab-timers" data-tab="timers" formnovalidate{{if eq $.Sub "timers"}} aria-current="page"{{end}}>Timers</button>
+    <button type="submit" name="action" value="tab-restart" data-tab="restart" formnovalidate{{if eq $.Sub "restart"}} aria-current="page"{{end}}>Graceful Restart</button>
+    <button type="submit" name="action" value="tab-advanced" data-tab="advanced" formnovalidate{{if eq $.Sub "advanced"}} aria-current="page"{{end}}>Advanced</button>
+  </div>
+  <div class="panel" data-panel="general"{{if ne $.Sub "general"}} hidden{{end}}>
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
+    <p class="hint">While it is not enabled, OSPF can be set up in full and nothing runs.</p>
+    <label for="rid">Router ID</label>
+    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="chosen automatically" value="{{.RouterID}}">
+    <p class="hint">In IPv4 address format, for OSPFv2 and OSPFv3 alike. Usually a loopback address.</p>
+  </fieldset>
+{{opts "ospf" "general" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="timers"{{if ne $.Sub "timers"}} hidden{{end}}>
+{{opts "ospf" "timers" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="restart"{{if ne $.Sub "restart"}} hidden{{end}}>
+{{opts "ospf" "restart" .Options "o." "" $.Net $vr}}
+  </div>
+  <div class="panel" data-panel="advanced"{{if ne $.Sub "advanced"}} hidden{{end}}>
+{{opts "ospf" "advanced" .Options "o." "" $.Net $vr}}
+  </div>
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">Save</button>
+    {{if not $.OSPFNew}}<button class="danger right" type="submit" name="action" value="remove" formnovalidate>Remove OSPF</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed. A setting that only OSPFv2 has does not apply to IPv6.</p>{{end}}
+</form>
+{{end}}
+{{end}}
+{{template "bottom" .}}

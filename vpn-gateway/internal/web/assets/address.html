@@ -1,0 +1,38 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Addresses</h1>
+  <p class="lead">Named hosts, networks and host names, for use as a peer address or in Proxy IDs. A change here changes every VPN Connection that uses the name.</p></div></div>
+{{template "notes" .}}
+{{with .Obj}}{{$d := .}}
+{{if .Only}}<p class="note">Showing only the addresses tagged <span class="tag tag-{{.Color .Only}}">{{.Only}}</span>. <a href="/objects/addresses">Show all</a></p>{{end}}
+<div class="card flush">
+  {{if .Addresses}}<div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Tags</th><th>Used by</th></tr></thead>
+    <tbody>{{range .Addresses}}{{if or (not $d.Only) (.Has $d.Only)}}
+      <tr><td>{{if $.CanWrite}}<a href="/objects/addresses?edit={{.Name}}#form"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}{{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}</td>
+        <td>{{.KindText}}</td><td><code>{{.Value}}</code></td>
+        <td>{{range .Tags}}<a class="tag tag-{{$d.Color .}}" href="/objects/addresses?tag={{.}}">{{.}}</a> {{end}}</td>
+        <td>{{range .UsedBy}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}<span class="muted">not used</span>{{end}}</td></tr>{{end}}{{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No address yet.</strong>Addresses are optional: a VPN Connection can also hold its addresses itself.</div>{{end}}
+</div>
+
+{{if $.CanWrite}}
+<details id="form"{{if or (not .New) .FormAddr.Name .FormAddr.Value}} open{{end}}><summary>{{if .New}}Add an address{{else}}Change {{.FormAddr.Name}}{{end}}</summary>
+  <form method="post" action="/objects/addresses" autocomplete="off" class="card">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="new" value="{{if .New}}1{{end}}">
+    <div class="grid">
+      <div><label for="aname">Name</label><input id="aname" name="name" type="text" value="{{.FormAddr.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}>
+        <p class="hint">Begins with a letter. It cannot be changed later.</p></div>
+      <div><label for="avalue">Address, network or host name</label><input id="avalue" name="value" type="text" value="{{.FormAddr.Value}}" spellcheck="false" autocapitalize="none" required>
+        <p class="hint">One host (<code>203.0.113.7</code>), a network (<code>10.2.0.0/16</code>) or a host name (<code>vpn.example.net</code>, for a peer only). IPv4 or IPv6.</p></div>
+      <div><label for="acomment">Comment</label><input id="acomment" name="comment" type="text" value="{{.FormAddr.Comment}}"></div>
+    </div>
+    {{if .Tags}}<span class="label">Tags</span>
+    <div class="radios">{{range .Tags}}<label class="pick"><input type="checkbox" name="tags" value="{{.Name}}"{{if $d.FormAddr.Has .Name}} checked{{end}}><span class="tag tag-{{.Color}}">{{.Name}}</span></label>{{end}}</div>{{end}}
+    <div class="actions"><button type="submit" name="action" value="save">Save</button>
+      {{if not .New}}<a class="button quiet" href="/objects/addresses">Cancel</a>
+      <button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
+  </form></details>
+{{end}}
+{{end}}
+{{template "bottom" .}}

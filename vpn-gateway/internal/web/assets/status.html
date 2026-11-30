@@ -1,0 +1,130 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Overview</h1>
+  <p class="lead">What this gateway is doing now.</p></div></div>
+{{template "notes" .}}
+{{with .Over.Updates}}{{if .Text}}<p class="note warn" role="status"><strong>{{.Text}}</strong> {{.First}}. Install with <code>apt upgrade</code> on the gateway.{{if .Reboot}} An update that is installed needs a restart of the gateway.{{end}}</p>
+{{else if .Reboot}}<p class="note warn" role="status"><strong>An installed update needs a restart of the gateway.</strong></p>{{end}}
+{{if $.UpdatesStale}}<p class="note warn" role="status"><strong>The gateway cannot ask for updates of the operating system.</strong> {{.Problem}}</p>{{end}}{{end}}
+
+{{with .Over.Backup}}{{if .Error}}<p class="note warn" role="status"><strong>The last backup failed</strong> ({{.Attempt.Local.Format "2006-01-02 15:04"}}): {{.Error}} See <a href="/system/backups">Backups</a>.</p>{{end}}{{end}}
+{{range .Over.Expiry}}<p class="note warn" role="status"><strong>{{.Text}}</strong> (on {{.At.Local.Format "2006-01-02"}}). See <a href="/objects/certificates">Certificates</a>.</p>
+{{end}}
+{{with .Over.Watch}}{{if not .Running}}<p class="note warn" role="status"><strong>The watch is not running.</strong> Nothing restarts a service that stops or hangs. On the gateway: <code>journalctl -u roswell-watch.service</code>.</p>{{end}}
+{{range .Problems}}<p class="note warn" role="status"><strong>{{.What}}</strong> {{.Text}}.</p>{{end}}{{end}}
+
+{{if not .Over.Committed}}
+<div class="card">
+  <h2>First steps</h2>
+  <p class="muted">A VPN needs these five steps.</p>
+  <ol class="steps">
+    <li{{if .Over.Labels}} class="done"{{end}}><svg class="icon"><use href="#i-{{if .Over.Labels}}done{{else}}todo{{end}}"/></svg>
+      <div class="what"><strong>1. Label the interfaces</strong>Give the interface towards the peers an Outside label (OUT-0001), and the one towards your networks an Inside label (IN-0001).</div>
+      <a class="button small{{if .Over.Labels}} quiet{{end}}" href="/interfaces">Interfaces</a></li>
+    <li{{if and .Over.Outside .Over.Inside}} class="done"{{end}}><svg class="icon"><use href="#i-{{if and .Over.Outside .Over.Inside}}done{{else}}todo{{end}}"/></svg>
+      <div class="what"><strong>2. Give the interfaces their addresses</strong>The Outside interface gets its public address, the Inside interface an address in your network.</div>
+      <a class="button small{{if or (not .Over.Labels) (and .Over.Outside .Over.Inside)}} quiet{{end}}" href="/interfaces">Interfaces</a></li>
+    <li{{if .Over.VPNs}} class="done"{{end}}><svg class="icon"><use href="#i-{{if .Over.VPNs}}done{{else}}todo{{end}}"/></svg>
+      <div class="what"><strong>3. Create a VPN Connection</strong>The peer's address, how the two gateways authenticate each other, and what the tunnel carries.</div>
+      <a class="button small{{if or (not .Over.Outside) .Over.VPNs}} quiet{{end}}" href="/vpn/edit">New VPN Connection</a></li>
+    <li><svg class="icon"><use href="#i-todo"/></svg>
+      <div class="what"><strong>4. Route the remote networks into the tunnel</strong>Add a static route through the VPN's Tunnel Interface for each network behind the peer, or learn them with BGP or OSPF.</div>
+      <a class="button small quiet" href="/routing">Virtual Routers</a></li>
+    <li><svg class="icon"><use href="#i-todo"/></svg>
+      <div class="what"><strong>5. Commit</strong>Nothing takes effect until you commit. Review the changes first.</div>
+      <a class="button small{{if not .Pending}} quiet{{end}}" href="/changes">Changes</a></li>
+  </ol>
+</div>
+{{end}}
+
+{{if .StatusOf}}<p class="note"><strong>This is the status of {{.StatusOf}}</strong>, the other member of the cluster, as it was {{if lt .StatusAge 2}}a moment ago{{else}}{{.StatusAge}} seconds ago{{end}}: its tunnels, routing sessions and ports. Choose the other gateway in the Gateway bar to see this gateway's.</p>{{end}}
+<div class="tiles">
+  <div class="tile"><div class="n">{{.Tiles.VPNUp}} <span class="muted small">of {{.Tiles.VPNTotal}}</span></div><div class="l">VPN Connections up</div></div>
+  {{if .BGP}}<div class="tile"><div class="n">{{.Tiles.BGPUp}} <span class="muted small">of {{.Tiles.BGPTotal}}</span></div><div class="l">BGP neighbors up</div></div>{{end}}
+  {{if .OSPF}}<div class="tile"><div class="n">{{.Tiles.OSPFUp}} <span class="muted small">of {{.Tiles.OSPFTotal}}</span></div><div class="l">OSPF neighbors up</div></div>{{end}}
+  <div class="tile"><div class="n">{{.Tiles.LinkUp}} <span class="muted small">of {{.Tiles.Ports}}</span></div><div class="l">Interfaces with link</div></div>
+  <div class="tile"><div class="n">{{if .Pending}}Yes{{else}}None{{end}}</div><div class="l">Changes waiting to be committed</div></div>
+</div>
+
+{{template "filterbox" .}}
+
+<div class="card flush">
+  <div class="cardhead"><h2>VPN Connections</h2><a class="button small quiet" href="/vpn">Manage</a></div>
+  {{if .Tunnels}}<div class="scroll"><table>
+    <thead><tr><th>Name</th><th>State</th><th>Peer</th><th>Up for</th><th>Received</th><th>Sent</th><th>Details</th></tr></thead>
+    <tbody>{{range .Tunnels}}
+      <tr data-find="{{find .}}"{{if eq .State "disabled"}} class="off"{{end}}><td><strong>{{.Name}}</strong> {{tagChips $.Net.Tags .Tags "/vpn"}}{{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}</td>
+        <td><span class="state {{.Class}}">{{.State}}</span></td>
+        <td><code>{{.Peer}}</code></td><td>{{.Since}}</td><td class="num">{{.In}}</td><td class="num">{{.Out}}</td>
+        <td class="muted small">{{.Detail}}</td></tr>{{end}}
+    </tbody></table></div>
+  {{else if .Query}}<div class="empty">No VPN Connection matches.</div>
+  {{else}}<div class="empty"><strong>No VPN Connection is active.</strong>Create one, then commit.</div>{{end}}
+</div>
+
+{{if .BGP}}
+<div class="card flush">
+  <div class="cardhead"><h2>BGP neighbors</h2><a class="button small quiet" href="/routing">Manage</a></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Neighbor</th><th>State</th><th>Virtual Router</th><th>Remote AS</th><th>For</th><th class="num">Routes received</th><th class="num">Routes sent</th></tr></thead>
+    <tbody>{{range .BGP}}
+      <tr data-find="{{find .}}"{{if eq .State "disabled"}} class="off"{{end}}><td><code>{{.Address}}</code>{{if .Description}}<div class="muted small">{{.Description}}</div>{{end}}</td>
+        <td><span class="state {{.Class}}">{{.State}}</span>{{if and .Detail (ne .State "up")}} <span class="muted small">{{.Detail}}</span>{{end}}</td>
+        <td>{{.VirtualRouter}}</td><td>{{.RemoteAS}}</td><td>{{.Since}}</td>
+        <td class="num">{{if eq .State "up"}}{{.Received}}{{end}}</td><td class="num">{{if eq .State "up"}}{{.Sent}}{{end}}</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}
+
+{{if .OSPF}}
+<div class="card flush">
+  <div class="cardhead"><h2>OSPF neighbors</h2><a class="button small quiet" href="/routing">Manage</a></div>
+  <div class="scroll"><table>
+    <thead><tr><th>On</th><th>Neighbor</th><th>State</th><th>Virtual Router</th><th>For</th></tr></thead>
+    <tbody>{{range .OSPF}}
+      <tr data-find="{{find .}}"><td><span class="{{chipOf "chip plain" .Interface}}">{{.Interface}}</span> <span class="muted small">{{.Family}}</span></td>
+        <td>{{if .Neighbor}}<code>{{.Neighbor}}</code>{{else}}<span class="muted">none found</span>{{end}}</td>
+        <td><span class="state {{.Class}}">{{.State}}</span>{{if and .Detail (ne .Detail "Full")}} <span class="muted small">{{.Detail}}</span>{{end}}</td>
+        <td>{{.VirtualRouter}}</td><td>{{.Since}}</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}
+
+{{if .BFD}}
+<div class="card flush">
+  <div class="cardhead"><h2>BFD sessions</h2><a class="button small quiet" href="/routing">Virtual Routers</a></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Peer</th><th>State</th><th>On</th><th>Virtual Router</th><th>Watched by</th><th>For</th></tr></thead>
+    <tbody>{{range .BFD}}
+      <tr data-find="{{find .}}"><td><code>{{.Peer}}</code></td>
+        <td><span class="state {{.Class}}">{{.State}}</span>{{if and .Detail (ne .Detail "down")}} <span class="muted small">{{.Detail}}</span>{{end}}</td>
+        <td>{{if .Interface}}<span class="{{chipOf "chip plain" .Interface}}">{{.Interface}}</span>{{end}}</td><td>{{.VirtualRouter}}</td>
+        <td>{{range $i, $f := .For}}{{if $i}}, {{end}}{{$f}}{{else}}<span class="muted">nothing configured</span>{{end}}</td><td>{{.Since}}</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}
+
+<div class="card flush">
+  <div class="cardhead"><h2>Interfaces</h2><a class="button small quiet" href="/interfaces">Manage</a></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Link</th><th>Label</th><th>Virtual Router</th><th>Addresses</th><th>Comment</th></tr></thead>
+    <tbody>{{range .PortList}}
+      <tr data-find="{{find .}}"><td><code>{{.Device}}</code></td>
+        <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}no link{{end}}</span></td>
+        <td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{else}}<span class="muted">none</span>{{end}} {{tagChips $.Net.Tags .Tags "/interfaces"}}</td>
+        <td>{{.Where}}</td>
+        <td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td>
+        <td>{{.Comment}}</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+
+{{with .Over.Watch}}{{if .Events}}
+<div class="card flush">
+  <div class="cardhead"><h2>Watch</h2><span class="muted small">what it started or restarted in the last day</span></div>
+  <div class="scroll"><table>
+    <thead><tr><th>When</th><th>Service</th><th>Action</th><th>Reason</th></tr></thead>
+    <tbody>{{range .Events}}
+      <tr><td>{{.At.Local.Format "2006-01-02 15:04"}}</td><td><code>{{.What}}</code></td><td>{{.Did}}</td><td>{{.Why}}</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}{{end}}
+{{template "bottom" .}}

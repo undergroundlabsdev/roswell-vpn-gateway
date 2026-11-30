@@ -1,0 +1,24 @@
+# Roswell VPN Gateway: the PAM module's helper (D321). sshd and sudo run it
+# as root; it hands one step of a login to the API server, over its socket,
+# and writes the answer back. It reads nothing else but the account and
+# group files.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile roswell-vgw-auth /usr/sbin/vgw-auth flags=(attach_disconnected) {
+  include <abstractions/base>
+  /usr/sbin/vgw-auth mr,
+  network unix stream,
+  /run/roswell/api.sock rw,
+  /etc/localtime r,
+  # Whether the account is one vgwd made for SSH, in its group (D322).
+  /etc/passwd r,
+  /etc/group r,
+  @{PROC}/@{pid}/status r,
+  # The Go runtime sizes itself from its cgroup's CPU limit.
+  @{PROC}/@{pid}/cgroup r,
+  @{sys}/fs/cgroup/{,**/}cpu.max r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{sys}/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  include if exists <local/roswell-vgw-auth>
+}

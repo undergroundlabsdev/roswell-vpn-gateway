@@ -1,0 +1,40 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Login Page</h1>
+  <p class="lead">What everyone sees before they log in: a notice about authorized use, a background picture and a logo.{{if ne .Role "superuser"}} Only a superuser can change them.{{end}}</p></div></div>
+{{template "notes" .}}
+{{with .Brand}}
+<form method="post" action="/system/login-page" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset class="bare"><legend>Notice</legend>
+    <textarea name="notice" rows="6" maxlength="2000" aria-label="Notice"{{if ne $.Role "superuser"}} readonly{{end}}>{{.Notice}}</textarea>
+    <p class="hint">{{if .NoticeDefault}}This is the notice that comes with the product. {{end}}Shown under the login box, as plain text. Up to 2000 characters; left empty, no notice is shown. Have your own legal counsel approve the wording. The notice is part of the configuration: saved to the candidate, applied by a commit, and the same on every member of a cluster.</p>
+    {{if eq $.Role "superuser"}}<div class="actions"><button type="submit" name="action" value="notice-save">Save</button>
+      {{if not .NoticeDefault}}<button class="quiet" type="submit" name="action" value="notice-default">Use the default notice</button>{{end}}</div>{{end}}
+  </fieldset>
+</form>
+
+<div class="brandgrid">
+<form method="post" action="/system/login-page" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="which" value="background">
+  <fieldset class="bare"><legend>Background</legend>
+    <img class="brand-preview wide" src="/branding/background?v={{.BackgroundV}}" alt="The background of the login page">
+    <p class="hint">{{if .BackgroundWaits}}<strong>A change waits for a commit:</strong> this is what the login page shows now. {{else if .Background}}Your own picture. {{else}}The picture that comes with the product. {{end}} It fills the window behind the login box. PNG, JPEG or WebP, up to 3 MB; 1920 × 1080 or larger looks best.</p>
+    {{if eq $.Role "superuser"}}<input type="file" name="file" accept="image/png,image/jpeg,image/webp" aria-label="Background picture file">
+    <div class="actions"><button type="submit" name="action" value="image-upload">Upload</button>
+      {{if .BackgroundOwn}}<button class="quiet" type="submit" name="action" value="image-default">Use the default picture</button>{{end}}</div>{{end}}
+  </fieldset>
+</form>
+<form method="post" action="/system/login-page" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="which" value="logo">
+  <fieldset class="bare"><legend>Logo</legend>
+    <img class="brand-preview" src="/branding/logo?v={{.LogoV}}" alt="The logo of the login page">
+    <p class="hint">{{if .LogoWaits}}<strong>A change waits for a commit:</strong> this is what the login page shows now. {{else if .Logo}}Your own picture. {{else}}The picture that comes with the product. {{end}} Shown at the top of the login box, about 120 pixels high. PNG, JPEG or WebP, up to 1 MB; a square picture of 256 × 256 or more.</p>
+    {{if eq $.Role "superuser"}}<input type="file" name="file" accept="image/png,image/jpeg,image/webp" aria-label="Logo picture file">
+    <div class="actions"><button type="submit" name="action" value="image-upload">Upload</button>
+      {{if .LogoOwn}}<button class="quiet" type="submit" name="action" value="image-default">Use the default picture</button>{{end}}</div>{{end}}
+  </fieldset>
+</form>
+</div>
+<p class="muted small">The pictures are part of the configuration, like the notice: saved to the candidate, applied by a commit, and the same on every member of a cluster. The other member fetches a picture within a minute of the commit and shows the product's own until then.</p>
+{{end}}
+{{template "bottom" .}}

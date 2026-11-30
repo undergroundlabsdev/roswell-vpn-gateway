@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A flying saucer over a desert at dusk">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#070b1f"/><stop offset=".5" stop-color="#16244a"/><stop offset=".78" stop-color="#3b3f73"/><stop offset=".9" stop-color="#c2603a"/><stop offset="1" stop-color="#f0a04b"/>
+</linearGradient>
+<linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#eef2f6"/><stop offset=".55" stop-color="#aab6c4"/><stop offset="1" stop-color="#5d6b7d"/>
+</linearGradient>
+<linearGradient id="dome" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#c9f3ee"/><stop offset="1" stop-color="#3f9c97"/>
+</linearGradient>
+<linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffe9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/>
+</linearGradient>
+</defs>
+<rect width="1600" height="1000" fill="url(#sky)"/>
+<g fill="#fff6dc">
+<circle cx="120" cy="90" r="2.2"/><circle cx="260" cy="210" r="1.6"/><circle cx="410" cy="70" r="2.6"/><circle cx="520" cy="300" r="1.4"/><circle cx="640" cy="140" r="1.8"/>
+<circle cx="770" cy="60" r="1.5"/><circle cx="880" cy="230" r="1.3"/><circle cx="1290" cy="110" r="2.4"/><circle cx="1410" cy="260" r="1.6"/><circle cx="1520" cy="60" r="1.9"/>
+<circle cx="180" cy="380" r="1.5"/><circle cx="340" cy="470" r="1.2"/><circle cx="1480" cy="420" r="1.4"/><circle cx="60" cy="250" r="1.3"/><circle cx="1180" cy="40" r="1.4"/>
+<path d="M300 120l5 15 15 5-15 5-5 15-5-15-15-5 15-5z"/><path d="M1380 170l4 12 12 4-12 4-4 12-4-12-12-4 12-4z"/><path d="M700 330l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>
+</g>
+<circle cx="230" cy="250" r="64" fill="#f6e7bd"/><circle cx="254" cy="236" r="60" fill="#16244a"/>
+<g transform="rotate(-14 1060 370)">
+<polygon points="930,410 1190,410 1420,1050 700,1050" fill="url(#beam)"/>
+<ellipse cx="1060" cy="352" rx="118" ry="78" fill="url(#dome)"/>
+<path d="M990 318q26-34 62-38" fill="none" stroke="#ffffff" stroke-opacity=".7" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="1060" cy="380" rx="330" ry="72" fill="url(#hull)"/>
+<ellipse cx="1060" cy="368" rx="330" ry="58" fill="#dfe6ee"/>
+<ellipse cx="1060" cy="366" rx="150" ry="24" fill="#8f9cab"/>
+<g fill="#ffd166"><circle cx="790" cy="388" r="11"/><circle cx="880" cy="408" r="12"/><circle cx="970" cy="420" r="13"/><circle cx="1060" cy="424" r="13"/><circle cx="1150" cy="420" r="13"/><circle cx="1240" cy="408" r="12"/><circle cx="1330" cy="388" r="11"/></g>
+<ellipse cx="1060" cy="436" rx="150" ry="26" fill="#4b5868"/>
+<g fill="#c0392b"><ellipse cx="960" cy="452" rx="34" ry="20"/><ellipse cx="1060" cy="462" rx="36" ry="21"/><ellipse cx="1160" cy="452" rx="34" ry="20"/></g>
+<line x1="1060" y1="274" x2="1060" y2="226" stroke="#dfe6ee" stroke-width="6" stroke-linecap="round"/><circle cx="1060" cy="218" r="11" fill="#e4572e"/>
+</g>
+<path d="M0 830l150-70 80 30 120-110 90 20 60 70 130-40 110 60 160-90 70 10 90 90 140-50 120 40 110-80 80 30 90 70V1000H0z" fill="#2a1f3d"/>
+<path d="M0 900l210-50 190 40 230-70 180 50 260-60 200 50 330-70V1000H0z" fill="#17122a"/>
+<g fill="#17122a"><path d="M250 905v-70q0-14 12-14t12 14v24h14v-40q0-12 11-12t11 12v62h-22v24h-26z"/><path d="M1320 890v-56q0-12 10-12t10 12v18h12v-30q0-10 9-10t9 10v50h-18v18h-22z"/></g>
+</svg>

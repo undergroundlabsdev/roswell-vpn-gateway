@@ -1,0 +1,30 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>VPN Connections</h1>
+  <p class="lead">One site-to-site tunnel per VPN Connection.</p></div>
+  {{if .CanWrite}}<a class="button" href="/vpn/edit"><svg class="icon"><use href="#i-plus"/></svg>New VPN Connection</a>{{end}}</div>
+{{template "notes" .}}
+{{if .VPN.Only}}<p class="note">Showing only the VPN Connections tagged <span class="tag tag-{{.VPN.TagColor .VPN.Only}}">{{.VPN.Only}}</span>. <a href="/vpn">Show all</a></p>{{end}}
+
+{{template "filterbox" .}}
+<div class="card flush">
+  {{if .VPN.Connections}}<div class="scroll"><table>
+    <thead><tr><th>Name</th><th>State</th><th>Peer</th><th>Outside interface</th><th>Tunnel interface</th><th>Authentication</th><th>Tags</th></tr></thead>
+    <tbody>
+    {{range .VPN.Connections}}{{if or (not $.VPN.Only) (.Has $.VPN.Only)}}
+      <tr data-find="{{find .}} {{index $.VPN.States .Name}}"{{if not .Enabled}} class="off"{{end}}>
+        <td><a href="/vpn/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{if .Comment}}<div class="muted small wrap60">{{.Comment}}</div>{{end}}</td>
+        <td><span class="state {{index $.VPN.StateClass .Name}}">{{index $.VPN.States .Name}}</span></td>
+        <td>{{range .Peers}}<div>{{with $.VPN.Object .}}<span class="{{chipOf "chip plain" .Name}}">{{.Name}}</span><div class="muted small"><code>{{.Value}}</code></div>{{else}}<code>{{.}}</code>{{end}}</div>{{end}}</td>
+        <td>{{.OutsideInterface}}<div class="muted small"><code>{{.LocalAddress}}</code></div></td>
+        <td>{{.TunnelInterface}}</td><td>{{if eq .LocalAuth "psk"}}{{if .PeerPSK}}two pre-shared keys{{else}}pre-shared key{{end}}{{else}}certificates{{end}}</td>
+        <td>{{range .Tags}}<a class="tag tag-{{$.VPN.TagColor .}}" href="/vpn?tag={{.}}">{{.}}</a> {{end}}</td>
+      </tr>
+    {{end}}{{end}}
+    </tbody>
+  </table></div>
+  {{else if .Query}}<div class="empty">No VPN Connection matches.</div>
+  {{else}}<div class="empty"><strong>No VPN Connection yet.</strong>
+    {{if .VPN.Outside}}Create the first one with "New VPN Connection".{{else}}First give the Outside interface its label and address on the <a href="/interfaces">Interfaces</a> page.{{end}}</div>{{end}}
+</div>
+
+{{template "bottom" .}}

@@ -1,0 +1,99 @@
+{
+ "lldp": [
+  {
+   "interface": [
+    {
+     "name": "lt0",
+     "via": "LLDP",
+     "rid": "1",
+     "age": "0 day, 00:00:07",
+     "chassis": [
+      {
+       "id": [
+        {
+         "type": "mac",
+         "value": "f6:b5:ea:6c:0c:1f"
+        }
+       ],
+       "name": [
+        {
+         "value": "core-sw-1"
+        }
+       ],
+       "descr": [
+        {
+         "value": "Test switch, software 1.2"
+        }
+       ],
+       "mgmt-ip": [
+        {
+         "value": "192.0.2.77"
+        },
+        {
+         "value": "fe80::f4b5:eaff:fe6c:c1f"
+        }
+       ],
+       "mgmt-iface": [
+        {
+         "value": "13"
+        },
+        {
+         "value": "13"
+        }
+       ],
+       "capability": [
+        {
+         "type": "Bridge",
+         "enabled": false
+        },
+        {
+         "type": "Router",
+         "enabled": true
+        },
+        {
+         "type": "Wlan",
+         "enabled": false
+        },
+        {
+         "type": "Station",
+         "enabled": false
+        }
+       ]
+      }
+     ],
+     "port": [
+      {
+       "id": [
+        {
+         "type": "mac",
+         "value": "f6:b5:ea:6c:0c:1f"
+        }
+       ],
+       "descr": [
+        {
+         "value": "lt1"
+        }
+       ],
+       "ttl": [
+        {
+         "value": "20"
+        }
+       ],
+       "auto-negotiation": [
+        {
+         "supported": false,
+         "enabled": false,
+         "current": [
+          {
+           "value": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

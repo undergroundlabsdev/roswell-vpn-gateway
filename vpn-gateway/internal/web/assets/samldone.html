@@ -1,0 +1,11 @@
+{{template "plain" .}}
+<main class="loginbox">
+  <div class="card">
+    <h1>Roswell VPN Gateway</h1>
+    <h2>Logged in</h2>
+    <p>You are logged in as {{.User}}.</p>
+    <p><a class="button" href="/">Continue</a></p>
+  </div>
+</main>
+<meta http-equiv="refresh" content="0; url=/">
+{{template "foot" .}}

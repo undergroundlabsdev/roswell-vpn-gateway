@@ -1,0 +1,34 @@
+{{template "top" .}}
+{{with .BFDForm}}
+<div class="pagehead"><div class="titles"><p class="crumb">Routing Profiles › <a href="/routing-profiles/bfd-profiles">BFD Profiles</a> ›</p>
+  <h1>{{if .New}}Add BFD profile{{else}}BFD profile {{.Name}}{{end}}</h1>
+  <p class="lead">{{if .Builtin}}A built-in profile: it cannot be changed. Copy it to make one of your own.{{else}}Timers for BFD sessions. Empty: the default.{{end}}</p></div></div>
+{{template "notes" $}}
+<form method="post" action="/routing-profiles/bfd-profile" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  {{if .Builtin}}<fieldset class="line"><label>Comment</label><span>{{.Comment}}</span></fieldset>
+  <fieldset class="bare" disabled>{{opts "bfd" "" .Options "o." "" $.Net ""}}</fieldset>
+  <p class="muted small">{{if .UsedBy}}Used by: {{range $i, $u := .UsedBy}}{{if $i}}; {{end}}{{$u}}{{end}}.{{else}}Not used yet.{{end}}</p>
+  <div class="actions">{{if $.CanWrite}}<a class="button" href="/routing-profiles/bfd-profile?new=1&amp;from={{.Name}}">Copy to a new profile</a>{{end}}
+    <a class="button quiet" href="/routing-profiles/bfd-profiles">Back</a></div>
+  {{else}}
+  <fieldset><legend>Profile</legend>
+    {{if .New}}<label for="name">Name</label>
+    <input class="narrow" id="name" name="name" type="text" spellcheck="false" maxlength="32" value="{{.Name}}">
+    <p class="hint">Letters, digits, hyphens and underscores. It cannot be changed later.</p>{{else}}<input type="hidden" name="name" value="{{.Name}}">{{end}}
+    <label for="comment">Comment</label>
+    <input id="comment" name="comment" type="text" value="{{.Comment}}" maxlength="120">
+  </fieldset>
+  {{opts "bfd" "" .Options "o." "" $.Net ""}}
+  {{if not .New}}<p class="muted small">{{if .UsedBy}}Used by: {{range $i, $u := .UsedBy}}{{if $i}}; {{end}}{{$u}}{{end}}.{{else}}Not used yet.{{end}}</p>{{end}}
+  {{if $.CanWrite}}<div class="actions">
+    <button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/routing-profiles/bfd-profiles">Cancel</a>
+    {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
+  </div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+  {{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

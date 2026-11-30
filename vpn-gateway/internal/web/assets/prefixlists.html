@@ -1,0 +1,19 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Prefix Lists</h1>
+  <p class="lead">A prefix list names networks. Route map rules, BGP neighbors and OSPF areas name it to match routes.</p></div></div>
+{{template "notes" .}}
+<div class="card flush">
+  {{if .Net.PrefixLists}}<div class="scroll"><table>
+    <thead><tr><th>Prefix list</th><th>Entries</th><th>Used by</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range .Net.PrefixLists}}
+      <tr><td><a href="/routing-profiles/prefix-list?name={{.Name}}"><strong>{{.Name}}</strong></a></td>
+        <td>{{range .Entries}}<div>{{if eq .Action "deny"}}<span class="state down">deny</span>{{else}}<span class="state up">permit</span>{{end}} <code>{{.Prefix}}</code>{{if .GE}} ge {{.GE}}{{end}}{{if .LE}} le {{.LE}}{{end}} <span class="muted small">{{.Words}}</span></div>{{end}}</td>
+        <td>{{range .UsedBy}}<div class="small">{{.}}</div>{{else}}<span class="state unused">unused</span>{{end}}</td>
+        <td>{{.Comment}}</td></tr>
+    {{end}}
+    </tbody></table></div>
+  {{else}}<div class="empty"><strong>No prefix list.</strong></div>{{end}}
+  {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing-profiles/prefix-list?new=1">Add Prefix List</a></div>{{end}}
+</div>
+{{template "bottom" .}}

@@ -1,0 +1,125 @@
+{{define "mgmttabs"}}
+<div class="pagehead"><div class="titles"><h1>Management</h1>
+  <p class="lead">How this gateway is reached and managed. Nothing here carries VPN traffic.</p></div></div>
+{{template "notes" .}}
+{{with .System}}
+<nav class="tabs" aria-label="Parts of Management">
+  <a href="/management/names"{{if eq $.Tab "names"}} aria-current="page"{{end}}>Host Name and DNS</a>
+  <a href="/management/interface"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Ifaces}} <span class="count">{{len .Ifaces}}</span>{{end}}</a>
+  <a href="/management/address"{{if eq $.Tab "address"}} aria-current="page"{{end}}>IP Address</a>
+  <a href="/management/routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes{{if .HasRoutes}} <span class="count">{{.RouteCount}}</span>{{end}}</a>
+  <a href="/management/snmp"{{if eq $.Tab "snmp"}} aria-current="page"{{end}}>SNMP</a>
+  <a href="/management/lldp"{{if eq $.Tab "lldp"}} aria-current="page"{{end}}>LLDP</a>
+  <a href="/management/syslog"{{if eq $.Tab "syslog"}} aria-current="page"{{end}}>Syslog</a>
+  <a href="/cluster"{{if eq $.Tab "cluster"}} aria-current="page"{{end}}>Cluster</a>
+</nav>
+{{end}}
+{{end}}
+{{template "top" .}}
+{{template "mgmttabs" .}}
+{{with .System}}
+{{if .Other}}<p class="note">These are the settings of <strong>{{.Gateway}}</strong>, the other member of the cluster. What its system has now is not shown from here.</p>{{end}}
+
+{{if eq $.Tab "interfaces"}}
+{{if .Other}}<p class="note warn">Which interfaces of {{.Gateway}} are management interfaces is chosen on {{.Gateway}} itself. Choose this gateway in the Gateway bar to see its interfaces.</p>
+{{else}}
+<form method="post" action="/management/interface" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="card flush">
+    <div class="cardhead"><h2>Ethernet interfaces</h2></div>
+    <p class="muted pad">Tick the interfaces of the management network. An interface in use elsewhere cannot be ticked; remove its label on the <a href="/interfaces">Interfaces</a> page first.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Management</th><th>Interface</th><th>Link</th><th>Label</th><th>Virtual Router</th><th>Addresses</th></tr></thead>
+      <tbody>{{range .Interfaces}}
+        <tr>
+          <td>{{if .Primary}}<label class="check"><input type="checkbox" checked disabled aria-label="{{.Device}} is the first management interface"><span>locked</span></label>
+            {{else if .Management}}<label class="check"><input type="checkbox" name="device" value="{{.Device}}" checked{{if not $.CanWrite}} disabled{{end}} aria-label="{{.Device}} is a management interface"></label>
+            {{else if .Free}}<label class="check"><input type="checkbox" name="device" value="{{.Device}}"{{if not $.CanWrite}} disabled{{end}} aria-label="Make {{.Device}} a management interface"></label>
+            {{else}}<label class="check"><input type="checkbox" disabled aria-label="{{.Device}} is in use"><span class="muted">in use</span></label>{{end}}</td>
+          <td><code>{{.Device}}</code><div class="muted small"><code>{{.MAC}}</code></div></td>
+          <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}down{{end}}</span></td>
+          <td>{{if .Primary}}Management <span class="muted">(first)</span>{{else if .Management}}Management{{else if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{else}}<span class="muted">nothing yet</span>{{end}}</td>
+          <td>{{.Where}}</td>
+          <td>{{range .Addresses}}<code>{{.}}</code><br>{{else}}<span class="muted">none</span>{{end}}</td>
+        </tr>{{end}}
+      </tbody></table></div>
+    {{if $.CanWrite}}<div class="actions pad"><button type="submit">Save</button></div>{{end}}
+  </div>
+  <details><summary>What saving does</summary>
+    <p>An interface you tick joins the management network at once: the web pages and SSH then answer on it too, once you have given it an address on the IP Address tab.
+      An interface you untick leaves the management network at once and becomes an unused interface again. The first management interface cannot be unticked, so you cannot cut yourself off here.</p></details>
+</form>
+{{end}}
+{{end}}
+
+{{if eq $.Tab "address"}}
+{{with .Edit}}
+<form method="post" action="/management/address/edit" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="if" value="{{.Label}}">
+  {{if .FromSystem}}<p class="note">Nothing has been set for this interface yet. The list shows the address it has now. If you save it as it is, the address does not change.</p>{{end}}
+  {{if and .Primary $.System.Clustered}}<p class="note warn">The <strong>IP address</strong> of this interface cannot be changed while the gateway is in a cluster: the other member reaches it by that address.
+    To change it, leave the cluster on both gateways first.</p>{{end}}
+  <fieldset><legend>Interface <code>{{.Device}}</code>{{if .Primary}} (first management interface){{end}}</legend>
+    {{listbox "addresses" "IP address" .Addresses $.CanWrite}}
+    <p class="hint">IPv4 and IPv6, each with its mask: <code>192.168.1.10/24</code> or <code>192.168.1.10/255.255.255.0</code>.{{if not .Primary}} With no address, the interface is not used.{{end}}</p>
+  </fieldset>
+  <fieldset><legend>Management services</legend>
+    <p class="muted">Only ticked services answer on this interface.</p>
+    <label class="check"><input type="checkbox" name="service" value="https"{{if .HTTPS}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>HTTPS</strong>: these web pages</span></label>
+    <label class="check"><input type="checkbox" name="service" value="ssh"{{if .SSH}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>SSH</strong>: the command line</span></label>
+    <label class="check"><input type="checkbox" name="service" value="ping"{{if .Ping}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Ping</strong>: answers reachability tests</span></label>
+    <label class="check"><input type="checkbox" name="service" value="snmp"{{if .SNMP}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>SNMP</strong>: monitoring, once it is enabled on the <a href="/management/snmp">SNMP</a> tab</span></label>
+    <p class="hint">Who may connect at all is set under <a href="/filter">Packet filter</a>, Admin networks. At least one management interface must keep HTTPS or SSH.</p>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button> <a class="button quiet" href="/management/address">Cancel</a></div>{{end}}
+</form>
+{{else}}
+<div class="card flush">
+  <div class="cardhead"><h2>Management interfaces</h2><a class="button small quiet" href="/management/interface">Choose interfaces</a></div>
+  <p class="muted pad">Click an interface to set its addresses and services.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>IP addresses</th><th>Services</th><th>Link</th></tr></thead>
+    <tbody>{{range .Ifaces}}
+      <tr><td><a href="/management/address/edit?if={{.Label}}"><strong><code>{{.Device}}</code></strong></a>{{if .Primary}}<div class="muted small">first management interface</div>{{end}}</td>
+        <td>{{range .Addresses}}<code>{{.}}</code><br>{{else}}<span class="muted">not set</span>{{end}}{{if .FromSystem}}<div class="muted small">as the system has it</div>{{end}}</td>
+        <td>{{if .HTTPS}}<span class="chip">HTTPS</span> {{end}}{{if .SSH}}<span class="chip">SSH</span> {{end}}{{if .Ping}}<span class="chip">Ping</span> {{end}}{{if .SNMP}}<span class="chip">SNMP</span>{{end}}{{if not (or .HTTPS .SSH .Ping .SNMP)}}<span class="muted">none</span>{{end}}</td>
+        <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}down{{end}}</span></td></tr>{{else}}
+      <tr><td colspan="4" class="muted">The interfaces of the other member are shown on that member itself.</td></tr>{{end}}
+    </tbody></table></div>
+</div>
+{{end}}
+{{end}}
+
+{{if eq $.Tab "routes"}}
+<form method="post" action="/management/routes" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Default gateway</legend>
+    <div class="grid">
+      <div><label for="gw4">IPv4</label>
+        <input id="gw4" name="gw4" type="text" inputmode="decimal" value="{{.GW4}}" spellcheck="false"{{if not $.CanWrite}} readonly{{end}}>
+        <p class="hint">Your network's router. It must be in the network of a management address.</p></div>
+      <div><label for="gw6">IPv6 (optional)</label>
+        <input id="gw6" name="gw6" type="text" value="{{.GW6}}" spellcheck="false" autocapitalize="none"{{if not $.CanWrite}} readonly{{end}}>
+        <p class="hint">Empty if the network has no IPv6 or announces its router itself.</p></div>
+    </div>
+    {{if .NetFromSystem}}<p class="hint">Not set yet; this is what the system uses now.</p>{{end}}
+  </fieldset>
+  <div class="card flush">
+    <div class="cardhead"><h2>Static routes</h2></div>
+    <p class="muted pad">Needed only for networks reached through a router other than the default gateway.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Network</th><th>Subnet mask</th><th>Gateway</th><th>Comment</th></tr></thead>
+      <tbody>{{range .Routes}}
+        <tr><td><input name="rt_net_{{.N}}" type="text" value="{{.Network}}" spellcheck="false" autocapitalize="none" aria-label="Network {{inc .N}}"{{if not $.CanWrite}} readonly{{end}}></td>
+          <td><select name="rt_mask_{{.N}}" aria-label="Subnet mask {{inc .N}}"{{if not $.CanWrite}} disabled{{end}}>{{$row := .}}{{range $.System.Masks}}<option value="{{.Bits}}"{{if eq .Bits $row.Prefix}} selected{{end}}>{{.Label}}</option>{{end}}</select></td>
+          <td><input name="rt_gw_{{.N}}" type="text" value="{{.Gateway}}" spellcheck="false" autocapitalize="none" aria-label="Through router {{inc .N}}"{{if not $.CanWrite}} readonly{{end}}></td>
+          <td><input name="rt_note_{{.N}}" type="text" value="{{.Note}}" maxlength="80" aria-label="Note {{inc .N}}"{{if not $.CanWrite}} readonly{{end}}></td></tr>{{end}}
+      </tbody></table></div>
+    <p class="hint pad">To remove a route, empty its line. The gateway must be in the network of a management address. An IPv6 network is written with its prefix length, such as <code>2001:db8:20::/48</code>; the mask is then not used.</p>
+    {{if $.CanWrite}}<div class="actions pad"><button type="submit">Save</button></div>{{end}}
+  </div>
+</form>
+{{end}}
+{{end}}
+{{template "bottom" .}}

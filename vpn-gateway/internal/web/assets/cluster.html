@@ -1,0 +1,178 @@
+{{template "top" .}}
+{{template "mgmttabs" .}}
+<p class="lead">Two gateways managed as one. Not failover: each gateway keeps its own addresses, tunnels and routing sessions. Their management interfaces must be in the same network.</p>
+{{with .Cluster}}
+{{if eq .Mode "new-member"}}<meta http-equiv="refresh" content="2">{{end}}
+
+<div class="card flush fixed">
+  <div class="cardhead"><h2>Gateways</h2>
+    {{if ne .Mode "clustered"}}<span class="state {{if eq .Mode "disabled"}}disabled{{else}}connecting{{end}}">{{if eq .Mode "establish"}}Establish: awaiting a new member{{else if eq .Mode "new-member"}}New Member: joining{{else}}Disabled: by itself{{end}}</span>{{end}}</div>
+  <div class="scroll"><table>
+    <thead><tr><th>Gateway</th><th>Management addresses</th></tr></thead>
+    <tbody>
+      <tr><td><strong>{{.Me.Name}}</strong><div class="muted small">this gateway</div></td>
+        <td>{{range .Me.Addresses}}<code>{{.}}</code><br>{{end}}</td></tr>
+      {{if eq .Mode "clustered"}}{{with .Peer}}<tr><td><strong>{{.Name}}</strong><div class="muted small">the other member</div></td>
+        <td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td></tr>{{end}}{{end}}
+    </tbody></table></div>
+{{if eq .Mode "clustered"}}
+  {{if and .PeerSeen (not .PeerOK)}}<p class="note bad pad">{{.PeerDetail}}</p>{{end}}
+{{end}}
+</div>
+{{if eq .Mode "clustered"}}
+
+<div class="card flush fixed">
+  <div class="cardhead"><h2>Cluster status</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>What</th><th>State</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Heartbeat</strong></td>
+        <td>{{if not .PeerSeen}}<span class="state connecting">not asked yet</span>
+          {{else if .Beating}}<span class="state up" role="img" title="heard {{.SeenAgo}}" aria-label="heard {{.SeenAgo}}"></span>
+          {{else if .PeerOK}}<span class="state down">last heard {{.SeenAgo}}</span>
+          {{else}}<span class="state down">does not answer</span>{{end}}</td></tr>
+      <tr><td><strong>Software version</strong></td>
+        <td>{{if or (not .PeerOK) (not .PeerRelease)}}<span class="state down">not compared</span>
+          {{else if eq .PeerRelease $.Cluster.Release}}<span class="state up" role="img" title="the same on both" aria-label="the same on both"></span>
+          {{else}}<span class="state down">not the same</span>{{end}}</td></tr>
+      <tr><td><strong>Configuration</strong></td>
+        <td>{{if not .PeerOK}}<span class="state down">not compared</span>
+          {{else if eq .SyncAction "conflict"}}<span class="state down">both changed</span>
+          {{else if .SyncRefused}}<span class="state down">not taken by the other member</span>
+          {{else if eq .SyncAction "wait"}}<span class="state connecting">the other member is newer</span>
+          {{else if ne .Revision .PeerRevision}}<span class="state connecting">sending</span>
+          {{else}}<span class="state up" role="img" title="the same on both" aria-label="the same on both"></span>{{end}}</td></tr>
+      <tr><td><strong>Certificates</strong></td>
+        <td>{{if not .PeerOK}}<span class="state down">not compared</span>
+          {{else if eq .PKIAction "conflict"}}<span class="state down">both changed</span>
+          {{else if .PKIRefused}}<span class="state down">not taken by the other member</span>
+          {{else if eq .PKIAction "wait"}}<span class="state connecting">the other member is newer</span>
+          {{else if ne .PKIRevision .PeerPKIRevision}}<span class="state connecting">sending</span>
+          {{else}}<span class="state up" role="img" title="the same on both" aria-label="the same on both"></span>{{end}}</td></tr>
+      <tr><td><strong>Admin accounts</strong></td>
+        <td>{{if or (not .PeerOK) (not .AccountsKnown) (not .AccountsAction)}}<span class="state down">not compared</span>
+          {{else if eq .AccountsAction "conflict"}}<span class="state down">both changed</span>
+          {{else if .AccRefused}}<span class="state down">not taken by the other member</span>
+          {{else if eq .AccountsAction "wait"}}<span class="state connecting">the other member is newer</span>
+          {{else if ne .AccountsRevision .PeerAccountsRevision}}<span class="state connecting">sending</span>
+          {{else}}<span class="state up" role="img" title="the same on both" aria-label="the same on both"></span>{{end}}</td></tr>
+    </tbody></table></div>
+  {{if and .PeerOK .PeerRelease (ne .PeerRelease $.Cluster.Release)}}<p class="note bad pad"><strong>The two gateways run different software versions:</strong> {{.Release}} here, {{.PeerRelease}} on the other member. Install the same version on both; until then a change made on one may not be understood by the other.</p>{{end}}
+  {{if not .PeerOK}}<p class="note bad pad"><strong>Nothing can be compared while the other member does not answer.</strong> What is changed on either gateway in the meantime is sent when it answers again.</p>{{end}}
+  {{if and .PeerOK .SyncRefused}}<p class="note bad pad"><strong>The other member did not take this gateway's configuration.</strong> {{.SyncResult}}.
+    It is offered again every few seconds; put right what it names, here or there.</p>{{end}}
+  {{if and .PeerOK (eq .SyncAction "wait")}}<p class="note pad">The other member has a commit this gateway does not have yet. It arrives within a few seconds.</p>{{end}}
+  {{if and .PeerOK (eq .SyncAction "conflict")}}<p class="note bad pad"><strong>Both members were changed while they did not hold the same configuration.</strong>
+    Nothing is merged: choose which configuration stays. The other is kept as an earlier revision.</p>
+  {{if eq $.Role "superuser"}}<form method="post" action="/cluster" class="pad">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="actions">
+      <button class="danger" type="submit" name="action" value="keep-mine">Keep {{.Me.Name}}'s configuration</button>
+      <button class="danger" type="submit" name="action" value="keep-theirs">Keep {{with .Peer}}{{.Name}}{{end}}'s configuration</button>
+    </div></form>{{else}}<p class="hint pad">A superuser chooses.</p>{{end}}{{end}}
+  {{if and .PeerOK .PKIRefused}}<p class="note bad pad"><strong>The other member did not take this gateway's certificates.</strong> {{.PKIResult}}.
+    They are offered again every few seconds.</p>{{end}}
+  {{if and .PeerOK (eq .PKIAction "wait")}}<p class="note pad">The other member has certificates this gateway does not have yet. They arrive within a few seconds.</p>{{end}}
+  {{if and .PeerOK (eq .PKIAction "conflict")}}<p class="note bad pad"><strong>Certificates were changed on both members while they did not hold the same.</strong>
+    Nothing is merged: choose whose certificates, keys and CAs stay. The others are kept once on that member's disk, for root.
+    {{if eq .SyncAction "conflict"}}The choice above is for the configuration and the certificates together.{{end}}</p>
+  {{if ne .SyncAction "conflict"}}{{if eq $.Role "superuser"}}<form method="post" action="/cluster" class="pad">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="actions">
+      <button class="danger" type="submit" name="action" value="keep-mine">Keep {{.Me.Name}}'s certificates</button>
+      <button class="danger" type="submit" name="action" value="keep-theirs">Keep {{with .Peer}}{{.Name}}{{end}}'s certificates</button>
+    </div></form>{{else}}<p class="hint pad">A superuser chooses.</p>{{end}}{{end}}{{end}}
+  {{if and .PeerOK .AccRefused}}<p class="note bad pad"><strong>The other member did not take this gateway's accounts.</strong> {{.AccountsResult}}.
+    They are offered again every few seconds.</p>{{end}}
+  {{if and .PeerOK (eq .AccountsAction "conflict")}}<p class="note bad pad"><strong>Accounts were changed on both members while they did not hold the same.</strong>
+    Nothing is merged: choose whose accounts stay, with their passwords and second factors. An account that exists only on the other member can no longer log in.
+    {{if .OtherChoice}}The choice above is for these as well.{{end}}</p>
+  {{if not .OtherChoice}}{{if eq $.Role "superuser"}}<form method="post" action="/cluster" class="pad">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="actions">
+      <button class="danger" type="submit" name="action" value="keep-mine">Keep {{.Me.Name}}'s accounts</button>
+      <button class="danger" type="submit" name="action" value="keep-theirs">Keep {{with .Peer}}{{.Name}}{{end}}'s accounts</button>
+    </div></form>{{else}}<p class="hint pad">A superuser chooses.</p>{{end}}{{end}}{{end}}
+</div>
+{{if .Rehome}}<p class="note warn">The cluster port is open to the whole management network, until the other member is reached again. It still needs the cluster's certificate.</p>{{end}}
+{{if eq $.Role "superuser"}}<details><summary>The management addresses changed</summary>
+  <form method="post" action="/cluster" class="card">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <p class="muted">Each member lets the other in from its recorded addresses only, and looks for it there. After the management network was given new addresses both are wrong. The members still know each other by their certificates: no one-time password is needed. Do one of the two on each member.</p>
+    <fieldset>
+      <label for="rh">The Other Member's New Address</label>
+      <input class="narrow" id="rh" name="address" type="text" spellcheck="false" value="{{.Address}}">
+      <p class="hint">In this gateway's management network. It becomes the only address the other member is looked for at; once it is reached, the two exchange all their addresses again.</p>
+    </fieldset>
+    <div class="actions">
+      <button type="submit" name="action" value="rehome">Use This Address</button>
+      <button class="quiet" type="submit" name="action" value="rehome-open">Accept from the Management Network</button>
+    </div>
+    <p class="muted small gap-top">"Accept from the Management Network" changes no address: it lets the other member in from any address of the management network until it is reached, then closes by itself.</p>
+  </form></details>{{end}}
+{{if eq $.Role "superuser"}}<details><summary>Leave the cluster</summary>
+  <form method="post" action="/cluster" class="card">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <p class="muted">This gateway forgets the other member and closes the cluster port. The other member is not told: do the same there.
+      Tunnels and routing are not touched.</p>
+    <div class="actions"><button class="danger" type="submit" name="action" value="leave">Leave the cluster</button></div>
+  </form></details>{{end}}
+{{end}}
+
+{{if eq .Mode "establish"}}
+<div class="card">
+  <h2>Awaiting the new member until {{.UntilText}}</h2>
+  <ol class="plainsteps">
+    <li>Open the Cluster page of the <strong>other</strong> gateway.</li>
+    <li>Under "Join a cluster", enter this gateway's address, {{range $i, $a := .Me.Addresses}}{{if $i}} or {{end}}<code>{{$a}}</code>{{end}}, this gateway's fingerprint and the same one-time password.</li>
+  </ol>
+  <p>Fingerprint of this gateway: <code class="fingerprint">{{.Fingerprint}}</code></p>
+  <p class="hint">The other gateway checks that it reached this one by it, before it shows that it knows the password.</p>
+  <ol class="plainsteps" start="3">
+    <li>This page shows the other gateway once it has joined. Reload it to look.</li>
+  </ol>
+  <p class="hint">The wait ends by itself at {{.UntilText}}, or after five tries with a wrong password.</p>
+  {{if eq $.Role "superuser"}}<form method="post" action="/cluster"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="actions"><button class="quiet" type="submit" name="action" value="leave">Cancel</button></div></form>{{end}}
+</div>
+{{end}}
+
+{{if eq .Mode "new-member"}}
+<div class="card"><h2>Joining {{.JoinAddress}}</h2>
+  <p class="muted">This takes a few seconds. The page reloads by itself.</p></div>
+{{end}}
+
+{{if eq .Mode "disabled"}}
+{{if .LastError}}<p class="note warn"><strong>The last join did not succeed.</strong> {{.LastError}}</p>{{end}}
+{{if eq $.Role "superuser"}}
+<div class="card">
+  <h2>Form a cluster</h2>
+  <p class="muted">Choose a one-time password of 8 to 32 characters and type it on both gateways. It is good for this one join and is gone when the join is over.
+    Start on the gateway whose cluster the other one is to join.</p>
+  <details{{if not .Address}} open{{end}}><summary>1. On the first gateway: allow a new member</summary>
+    <form method="post" action="/cluster" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <div class="grid"><div><label for="epw">One-time password</label><input id="epw" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="32" required>
+        <p class="hint">This gateway then awaits the new member for 15 minutes.</p></div></div>
+      <div class="actions"><button type="submit" name="action" value="establish">Allow new member</button></div>
+    </form></details>
+  <details{{if .Address}} open{{end}}><summary>2. On the second gateway: join</summary>
+    <form method="post" action="/cluster" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <div class="grid">
+        <div><label for="jaddr">Address of the first gateway</label><input id="jaddr" name="address" type="text" value="{{.Address}}" spellcheck="false" required>
+          <p class="hint">Its management address, IPv4 or IPv6, in the same network as this gateway's.</p></div>
+        <div><label for="jfp">Fingerprint of the first gateway</label><input id="jfp" name="fingerprint" type="text" value="{{.Typed}}" spellcheck="false" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required>
+          <p class="hint">As its Cluster page shows it while it awaits the new member. Dashes and case do not matter.</p></div>
+        <div><label for="jpw">One-time password</label><input id="jpw" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="32" required></div>
+      </div>
+      <p class="note warn"><strong>Joining replaces this gateway's configuration, its certificates and its admin accounts</strong> with the first gateway's.
+        What it had configured is kept as an earlier revision and no longer applied.
+        <strong>After the join you log in here with an account of the first gateway.</strong> The management interface is not touched.</p>
+      <div class="actions"><button type="submit" name="action" value="join">Join</button></div>
+    </form></details>
+</div>
+{{else}}<p class="note">Only a superuser may form a cluster.</p>{{end}}
+{{end}}
+{{end}}
+{{template "bottom" .}}

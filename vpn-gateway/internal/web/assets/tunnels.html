@@ -1,0 +1,22 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Tunnel Interfaces</h1>
+  <p class="lead">The interface a VPN Connection routes its traffic through. A new VPN Connection can create its own.</p></div></div>
+{{template "notes" .}}
+{{tagNote .VPN.Tags .VPN.OnlyTunnels "Tunnel Interfaces" "/interfaces/tunnel"}}
+{{template "filterbox" .}}
+<div class="card flush">
+  {{if .VPN.Tunnels}}<div class="scroll"><table>
+    <thead><tr><th>Interface</th><th>Virtual Router</th><th>Addresses</th><th>VPN Connection</th><th>Tags</th><th>Comment</th></tr></thead>
+    <tbody>
+    {{range .VPN.Tunnels}}
+      <tr data-find="{{find .}}"><td>{{if $.CanWrite}}<a href="/interfaces/tunnel/edit?id={{.ID}}"><span class="{{chipOf "chip" .Label}}">{{.Label}}</span></a>{{else}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{end}}</td><td>{{.VirtualRouter}}</td><td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td>
+        <td>{{if .UsedBy}}{{.UsedBy}}{{else}}<span class="state unused">unused</span>{{end}}</td>
+        <td>{{tagChips $.VPN.Tags .Tags "/interfaces/tunnel"}}</td>
+        <td>{{.Comment}}</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}<div class="empty"><strong>{{if .VPN.OnlyTunnels}}No Tunnel Interface carries that tag.{{else if .Query}}No Tunnel Interface matches.{{else}}No Tunnel Interface.{{end}}</strong></div>{{end}}
+  {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/interfaces/tunnel/add">Add Tunnel Interface</a></div>{{end}}
+</div>
+{{template "bottom" .}}

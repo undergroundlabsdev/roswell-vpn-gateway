@@ -1,0 +1,36 @@
+# Roswell VPN Gateway: the web server (SPEC §9, §10, D297). It serves the
+# browsers on the socket vgwd hands it and asks vgw-api for everything.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile roswell-vgw-web /usr/sbin/vgw-web {
+  include <abstractions/base>
+
+  # Its own program: it starts again once, in its sandbox.
+  /usr/sbin/vgw-web mrix,
+
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  /run/roswell/api.sock rw,
+  # The certificate and key vgwd opens for it, root's alone (D297).
+  /var/lib/roswell/identity/web.{crt,key} r,
+  /usr/share/mime/** r,
+
+  # What the Go runtime reads: the time zone, the process's own state,
+  # the size of huge pages and the control group's processor limit.
+  /etc/localtime r,
+  /usr/share/zoneinfo/** r,
+  @{PROC}/@{pid}/status r,
+  @{PROC}/@{pid}/cgroup r,
+  @{PROC}/@{pid}/mountinfo r,
+  @{sys}/kernel/mm/transparent_hugepage/hpage_pmd_size r,
+  @{sys}/fs/cgroup/system.slice/roswell-vgwd.service/{,**/}cpu.max r,
+
+  signal (receive) set=(term kill) peer=roswell-vgwd,
+  # The watch asks it to end when it runs replaced files (D315); vgwd
+  # starts it again.
+  signal (receive) set=(term) peer=roswell-vgw-watch,
+
+  include if exists <local/roswell-vgw-web>
+}

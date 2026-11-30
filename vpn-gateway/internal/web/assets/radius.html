@@ -1,0 +1,61 @@
+{{template "top" .}}
+{{template "authtabs" .}}
+<p class="lead">A RADIUS server. Asked after LDAP when both are enabled.</p>
+{{with .RADIUS}}{{if .Forbidden}}
+<div class="card"><div class="empty"><strong>Only a superuser sets who may log in.</strong></div></div>
+{{else}}{{$d := .}}{{$r := .RADIUS}}
+<form method="post" action="/authentication/radius" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Server</legend>
+    <label for="enabled">Administrative State</label>
+    <div class="row"><select id="enabled" name="enabled" data-seg>
+      <option value="1"{{if $r.Enabled}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $r.Enabled}} selected{{end}}>Disabled</option></select></div>
+    <label>Servers</label>
+    {{listbox "servers" "" $r.Servers true}}
+    <p class="hint">Host name or IP address, tried in order. With a port after a colon when it is not 1812.</p>
+    <label for="secret">Shared Secret</label>
+    <input id="secret" name="secret" type="password" autocomplete="new-password">
+    <p class="hint">Range: 8 to 128 characters. {{if $r.Secret}}A secret is set; leave the field empty to keep it.{{end}} The server must know this gateway's management address as a client, and must send the Message-Authenticator.</p>
+    <label for="second_factor">Two-Step Login</label>
+    <div class="row"><select id="second_factor" name="second_factor" data-seg>
+      <option value="1"{{if $r.SecondFactor}} selected{{end}}>Enabled</option>
+      <option value="0"{{if not $r.SecondFactor}} selected{{end}}>Disabled</option></select></div>
+    <p class="hint">The gateway's own code after the server's password. Disable it when the server asks a second factor itself. A server that answers with a challenge is not supported.</p>
+  </fieldset>
+  <fieldset><legend>Role Mapping</legend>
+    <label for="role_attribute">Role Attribute</label>
+    <div class="row"><select id="role_attribute" name="role_attribute" data-seg>
+      <option value="filter-id"{{if eq $r.RoleAttribute "filter-id"}} selected{{end}}>Filter-Id</option>
+      <option value="class"{{if eq $r.RoleAttribute "class"}} selected{{end}}>Class</option></select></div>
+    {{range .Roles}}<label for="value-{{.}}">{{.}}</label>
+    <input id="value-{{.}}" name="value-{{.}}" type="text" value="{{$d.ValuesOf .}}" spellcheck="false" autocapitalize="none">
+    {{end}}
+    <p class="hint">The value of the attribute in the Access-Accept that gives the role; several values with a semicolon between. An admin with several gets the highest role; one with none cannot log in.</p>
+  </fieldset>
+  <div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster. Not available in FIPS mode.</p>
+</form>
+<form method="post" action="/authentication/radius" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Test</legend>
+    <div class="grid">
+      <div><label for="test_name">Name</label><input id="test_name" name="test_name" type="text" value="{{with .Test}}{{.Name}}{{end}}" spellcheck="false" autocapitalize="none" required></div>
+      <div><label for="test_password">Password</label><input id="test_password" name="test_password" type="password" autocomplete="off" required></div>
+    </div>
+    <p class="hint">Asks the server with the saved settings, before a commit. Nobody is logged in.</p>
+    {{with .Test}}
+    {{if .Message}}<p class="note {{if and .OK .Role}}ok{{else}}bad{{end}}" role="status">{{.Message}}</p>{{end}}
+    {{if .OK}}<table class="facts"><tbody>
+      <tr><th scope="row">Server</th><td>{{.Server}}</td></tr>
+      <tr><th scope="row">Password</th><td>accepted</td></tr>
+      <tr><th scope="row">Filter-Id</th><td>{{range .FilterID}}{{.}}<br>{{else}}none{{end}}</td></tr>
+      <tr><th scope="row">Class</th><td>{{range .Class}}{{.}}<br>{{else}}none{{end}}</td></tr>
+      <tr><th scope="row">Role</th><td>{{if .Role}}{{.Role}}{{else}}none{{end}}</td></tr>
+    </tbody></table>{{end}}
+    {{end}}
+    <div class="actions"><button class="quiet" type="submit" name="action" value="test">Test</button></div>
+  </fieldset>
+</form>
+{{end}}{{end}}
+{{template "bottom" .}}

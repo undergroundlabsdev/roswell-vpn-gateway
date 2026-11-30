@@ -1,0 +1,569 @@
+/* Roswell VPN Gateway web interface.
+   One stylesheet, served from the gateway; no inline styles anywhere, since
+   the browser policy forbids them. Light and dark follow the system. */
+:root {
+  --bg: #f3f5f8; --panel: #ffffff; --side: #111827; --side-text: #cbd5e1; --side-active: #1f2a3d;
+  --text: #16202e; --muted: #5b6676; --line: #dfe4ea; --field: #ffffff;
+  --accent: #1d5fd1; --accent-soft: #e6eefc; --accent-text: #ffffff;
+  --ok: #157347; --ok-soft: #e3f4ea; --warn: #8a5a00; --warn-soft: #fff3d1;
+  --bad: #b3261e; --bad-soft: #fdeceb; --idle: #7a8494;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --radius: 10px; --shadow: 0 1px 2px rgb(16 24 40 / .06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1218; --panel: #171c24; --side: #0a0d12; --side-text: #aab4c3; --side-active: #1a2230;
+    --text: #e7ebf0; --muted: #98a3b3; --line: #2a323d; --field: #10151c;
+    --accent: #5b9bff; --accent-soft: #16263f; --accent-text: #0a0d12;
+    --ok: #63d391; --ok-soft: #12301f; --warn: #f0c261; --warn-soft: #33290d;
+    --bad: #ff8f86; --bad-soft: #3a1715; --idle: #7f8a99; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0; text-wrap: balance; }
+h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+p { margin: 0 0 .8rem; }
+code { font: .92em var(--mono); }
+.sprite { position: absolute; }
+.icon { width: 1.15rem; height: 1.15rem; flex: none; vertical-align: -.2em; }
+.muted { color: var(--muted); }
+.small { font-size: .88rem; }
+.right { margin-left: auto; }
+.gap-top { margin-top: 1rem; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: .5rem; top: .5rem; background: var(--panel); padding: .5rem .8rem; border-radius: 6px; z-index: 10; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- the frame: menu on the left, page on the right ---- */
+.app { display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--side); color: var(--side-text); display: flex; flex-direction: column; padding: 1rem .75rem; gap: .25rem; }
+.brand { color: #fff; font-weight: 700; padding: .25rem .6rem 1rem; line-height: 1.2; }
+.brand small { display: block; font-weight: 400; color: var(--side-text); font-size: .8rem; }
+.side .group { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #7c8798; padding: .9rem .6rem .3rem; }
+.side nav a, .side .who a {
+  display: flex; align-items: center; gap: .6rem; padding: .5rem .6rem; border-radius: 8px;
+  color: var(--side-text); text-decoration: none;
+}
+.side nav a:hover, .side .who a:hover { background: var(--side-active); color: #fff; }
+.side nav a[aria-current="page"], .side .who a[aria-current="page"] { background: var(--side-active); color: #fff; font-weight: 600; }
+.side .who { margin-top: auto; border-top: 1px solid #222b38; padding-top: .75rem; }
+.side .who .role { font-size: .8rem; color: #7c8798; padding: 0 .6rem .4rem; }
+.side .who button {
+  display: flex; align-items: center; gap: .6rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: 8px;
+  background: none; color: var(--side-text); font: inherit; cursor: pointer; text-align: left;
+}
+.side .who button:hover { background: var(--side-active); color: #fff; }
+.page { min-width: 0; display: flex; flex-direction: column; }
+/* The content takes the width of the window: tables and cards grow with it (user, 2026-11-15). */
+.content { padding: 1.5rem 2rem 4rem; width: 100%; }
+.pagehead { display: flex; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+.pagehead .lead { color: var(--muted); margin: .3rem 0 0; max-width: 46rem; }
+.pagehead .titles { flex: 1; min-width: 16rem; }
+
+/* ---- changes waiting to be committed ---- */
+.commitbar {
+  display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .7rem 2rem;
+  background: var(--warn-soft); color: var(--warn); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5;
+}
+.commitbar strong { color: var(--text); }
+.gwbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem;
+  padding: .55rem 2rem; border-bottom: 1px solid var(--line); background: var(--panel); font-size: .9rem;
+}
+.gwbar.other { background: var(--warn-soft); }
+.gwbar .lbl { font-weight: 600; }
+.gwbar .what { color: var(--muted); }
+.gwbar.other .what { color: var(--text); }
+.gwbar .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.gwbar .seg button {
+  border: 0; border-radius: 0; background: transparent; color: var(--text); padding: .3rem .8rem; font: inherit; font-size: .88rem; cursor: pointer;
+}
+.gwbar .seg button + button { border-left: 1px solid var(--line); }
+.gwbar .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+.commitbar form { display: inline; }
+
+/* ---- surfaces ---- */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.1rem 1.25rem; margin-bottom: 1.1rem; }
+.card > h2 { display: flex; align-items: center; gap: .5rem; }
+.card.flush { padding: 0; overflow: hidden; }
+.card.flush > h2, .card.flush > .cardhead { padding: 1rem 1.25rem .2rem; }
+.cardhead { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.cardhead h2 { margin: 0; flex: 1; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin-bottom: 1.1rem; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1.1rem; box-shadow: var(--shadow); }
+.tile .n { font-size: 1.7rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.tile .l { color: var(--muted); font-size: .9rem; }
+
+/* ---- tables ---- */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .6rem 1.25rem; border-top: 1px solid var(--line); vertical-align: top; }
+th { font-size: .74rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.act { text-align: right; white-space: nowrap; }
+tr.off td { color: var(--muted); }
+.empty { padding: 1.6rem 1.25rem; color: var(--muted); border-top: 1px solid var(--line); }
+.empty strong { color: var(--text); display: block; margin-bottom: .2rem; }
+
+/* ---- state, shown as a dot and a word ---- */
+.state { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; font-weight: 600; }
+.state::before { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: var(--idle); }
+.state.up { color: var(--ok); } .state.up::before { background: var(--ok); }
+.state.p1 { color: var(--ok); } .state.p1::before { background: var(--warn); }
+.state.connecting, .state.waiting { color: var(--warn); } .state.connecting::before, .state.waiting::before { background: var(--warn); }
+.state.down { color: var(--bad); } .state.down::before { background: var(--bad); }
+.state.disabled, .state.unused { color: var(--idle); font-weight: 400; }
+.chip { display: inline-block; padding: .05rem .5rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .82rem; font-weight: 600; }
+.chip.plain { background: var(--bg); color: var(--muted); font-weight: 400; }
+
+/* ---- messages ---- */
+.note { border-radius: 8px; padding: .7rem .9rem; margin: 0 0 1rem; border: 1px solid transparent; }
+.note.bad { background: var(--bad-soft); color: var(--bad); }
+.note.ok { background: var(--ok-soft); color: var(--ok); }
+.note.warn { background: var(--warn-soft); color: var(--warn); }
+.note.info { background: var(--accent-soft); color: var(--text); }
+.note ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+
+/* ---- forms ---- */
+label, .label { display: block; font-weight: 600; margin: .95rem 0 .3rem; }
+.hint { color: var(--muted); font-size: .88rem; margin: .3rem 0 0; font-weight: 400; }
+input[type=text], input[type=password], select, textarea {
+  width: 100%; font: inherit; color: inherit; background: var(--field);
+  border: 1px solid var(--line); border-radius: 7px; padding: .5rem .6rem;
+}
+textarea { font: 13px/1.5 var(--mono); resize: vertical; tab-size: 2; }
+textarea.big { min-height: 28rem; }
+input[readonly] { background: var(--bg); color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0 1.25rem; }
+.row { display: flex; gap: .5rem; align-items: center; }
+.row > select, .row > input { flex: 1; }
+.check { display: flex; gap: .5rem; align-items: center; margin-top: 1rem; }
+.check label, .radios label { display: inline; margin: 0; font-weight: 400; }
+.radios { display: flex; gap: 1.4rem; flex-wrap: wrap; }
+fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: .4rem 1.25rem 1.2rem; margin: 0 0 1.1rem; background: var(--panel); box-shadow: var(--shadow); min-width: 0; }
+legend { font-weight: 700; padding: 0 .5rem; font-size: 1.02rem; }
+legend .step { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: .85rem; margin-right: .45rem; }
+form.inline { display: inline-flex; gap: .4rem; align-items: center; }
+form.inline select, form.inline input[type=text] { width: auto; padding: .3rem .45rem; }
+.actions { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; margin-top: 1.1rem; }
+.js .nojs { display: none; }
+
+/* ---- buttons ---- */
+button, a.button {
+  display: inline-flex; align-items: center; gap: .4rem; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
+  border-radius: 7px; padding: .5rem .95rem; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
+}
+button.quiet, a.button.quiet { background: transparent; color: var(--text); border-color: var(--line); font-weight: 500; }
+button.small, a.button.small { padding: .28rem .65rem; font-size: .9rem; }
+button.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 500; text-decoration: underline; }
+
+/* ---- first steps ---- */
+ol.steps { list-style: none; margin: 0; padding: 0; }
+ol.steps > li { display: flex; gap: .8rem; align-items: flex-start; padding: .75rem 0; border-top: 1px solid var(--line); }
+ol.steps > li:first-child { border-top: 0; }
+ol.steps .icon { width: 1.4rem; height: 1.4rem; color: var(--idle); margin-top: .1rem; }
+ol.steps li.done .icon { color: var(--ok); }
+ol.steps li.done .what { color: var(--muted); }
+ol.steps .what { flex: 1; }
+ol.steps .what strong { display: block; }
+
+/* ---- changes ---- */
+pre { font: 13px/1.5 var(--mono); margin: 0; overflow-x: auto; white-space: pre; }
+pre.diff { padding: .8rem 0; }
+pre.diff span { display: block; padding: 0 1.25rem; }
+pre.diff .add { background: var(--ok-soft); color: var(--ok); }
+pre.diff .del { background: var(--bad-soft); color: var(--bad); }
+pre.diff .ctx { color: var(--muted); }
+pre.box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1.1rem; }
+details { margin-bottom: 1.1rem; }
+details > summary { cursor: pointer; font-weight: 600; padding: .6rem 0; color: var(--accent); }
+details[open] > summary { margin-bottom: .4rem; }
+
+/* ---- login ---- */
+body.plain { display: grid; place-items: start center; padding: 4rem 1rem; }
+.loginbox { width: 100%; max-width: 24rem; }
+.loginbox.wide { max-width: 33rem; }
+.loginbox h1 { margin-bottom: 1rem; }
+.loginbox form button { margin-top: 1.1rem; width: 100%; justify-content: center; }
+.qrbox { margin: .8rem 0; }
+svg.qr { width: 13rem; height: 13rem; display: block; border-radius: 6px; }
+.keybox { margin: .5rem 0; padding: .6rem .75rem; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; }
+code.secret { font: 1rem/1.7 var(--mono); letter-spacing: .04em; }
+ol.plainsteps { padding-left: 1.2rem; }
+ol.plainsteps li { margin-bottom: .7rem; }
+
+/* ---- narrow screens: the menu moves to the top ---- */
+@media (max-width: 56rem) {
+  .app { grid-template-columns: 1fr; }
+  .side { flex-direction: row; flex-wrap: wrap; align-items: center; padding: .5rem; }
+  .side .group { display: none; }
+  .side nav { display: flex; flex-wrap: wrap; gap: .15rem; }
+  .side .who { margin: 0 0 0 auto; border: 0; padding: 0; display: flex; align-items: center; }
+  .side .who .role { display: none; }
+  .brand { padding: .25rem .6rem; }
+  .brand small { display: none; }
+  .content { padding: 1rem 1rem 3rem; }
+  .commitbar { padding: .7rem 1rem; }
+  th, td { padding: .55rem .8rem; }
+}
+
+.empty details { margin: 0; }
+.empty details > summary { padding: 0; }
+.empty details[open] > summary { margin-bottom: .6rem; }
+
+.commitbar.trial { background: var(--bad-soft, var(--warn-soft)); color: var(--text); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mono { font-family: var(--mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.cardhead.sub { padding-top: .9rem; border-top: 1px solid var(--line); }
+.cardhead.sub h3 { margin: 0; font-size: 1rem; }
+.note.pad { margin: .8rem 1.25rem 1rem; }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+label.check { font-weight: 400; margin: .35rem 0 0; }
+label.sub { display: flex; align-items: center; gap: .5rem; margin: .2rem 0 .3rem 1.6rem; font-weight: 400; font-size: .9rem; color: var(--muted); }
+label.sub select { width: auto; flex: 1; min-width: 8rem; }
+/* ---- the Objects tree in the menu: branches fold, leaves sit under them ---- */
+.side details.branch, .side details.tree { margin: 0; }
+.side details.tree > summary.group { display: flex; align-items: center; margin: 0; cursor: pointer; list-style: none; font-weight: 400; border-radius: 8px; }
+.side details.tree > summary.group:hover { color: #fff; }
+.side details.branch > summary {
+  display: flex; align-items: center; gap: .6rem; padding: .5rem .6rem; margin: 0; border-radius: 8px;
+  color: var(--side-text); font-weight: 400; cursor: pointer; list-style: none;
+}
+.side details.tree > summary::-webkit-details-marker, .side details.branch > summary::-webkit-details-marker { display: none; }
+.side details.tree > summary::after, .side details.branch > summary::after {
+  content: ""; margin-left: auto; width: .45rem; height: .45rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform .12s; opacity: .7;
+}
+.side details.tree[open] > summary::after, .side details.branch[open] > summary::after { transform: rotate(45deg); }
+.side details.branch > summary:hover { background: var(--side-active); color: #fff; }
+.side nav a.leaf { padding: .32rem .6rem .32rem 3.4rem; font-size: .95rem; }
+/* ---- tick boxes of a profile form ---- */
+.checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .1rem 1.25rem; margin: .2rem 0 .4rem; }
+.checks label.check { align-items: baseline; }
+.checks .algnote { display: block; color: var(--muted); font-size: .85rem; }
+.lacks { color: var(--bad); }
+.algnote .lacks { display: block; }
+@media (max-width: 56rem) { .side details.tree > summary { display: none; } .side details.tree, .side details.branch { display: contents; } .side details.branch > summary { display: none; } .side nav a.leaf { padding-left: .6rem; } }
+/* ---- an object page with tabs (a Virtual Router) ---- */
+.crumb { margin: 0 0 .15rem; font-size: .9rem; color: var(--muted); }
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--line); margin: 0 0 1.1rem; }
+.tabs a { padding: .55rem .95rem; text-decoration: none; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; border-radius: 8px 8px 0 0; font-weight: 600; }
+.tabs a:hover { color: var(--text); background: var(--bg); }
+.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs .count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .78rem; text-align: center; }
+h2.section { margin: 1.6rem 0 .3rem; }
+.hint.pad { padding: 0 1.25rem 1rem; }
+form.pad { padding: 0 1.25rem 1rem; }
+/* ---- tags: a coloured label; the name is always written, colour is never the only sign ---- */
+/* A comment under a name in a list: lines of about 60 characters (a "ch" is wider than the average letter). */
+.wrap60 { width: max-content; max-width: 52ch; white-space: normal; overflow-wrap: break-word; }
+.tag { display: inline-block; padding: .05rem .55rem; border-radius: 6px; font-size: .82rem; font-weight: 600; text-decoration: none; border: 1px solid transparent; }
+.tag-red { background: #fde2e1; color: #9b1c1c; } .tag-orange { background: #fde8d3; color: #8a4208; } .tag-yellow { background: #fbf0c2; color: #6b5300; }
+.tag-green { background: #d9f2dd; color: #1d6630; } .tag-cyan { background: #d3f0f3; color: #0f5d66; } .tag-blue { background: #dde8fc; color: #1e4fb0; }
+.tag-purple { background: #ebe0fb; color: #5b2aa8; } .tag-gray { background: #e6e9ee; color: #47505e; }
+@media (prefers-color-scheme: dark) {
+  .tag-red { background: #4a1d1d; color: #ffb4b0; } .tag-orange { background: #4a2e12; color: #ffc48a; } .tag-yellow { background: #453a0d; color: #f3dc7a; }
+  .tag-green { background: #17391f; color: #9fe0ad; } .tag-cyan { background: #123a40; color: #94dfe8; } .tag-blue { background: #1a2f55; color: #a9c6ff; }
+  .tag-purple { background: #33215a; color: #d2bbff; } .tag-gray { background: #2a313c; color: #c3cad5; }
+}
+.radios label.pick { display: inline-flex; align-items: center; gap: .4rem; }
+.side nav a.top { }
+.tabs button { padding: .55rem .95rem; border: 0; border-bottom: 3px solid transparent; margin: 0 0 -1px; border-radius: 8px 8px 0 0; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.tabs button:hover { color: var(--text); background: var(--bg); }
+.tabs button[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+.panel[hidden] { display: none; }
+/* Enter in a field saves: the first submit button of the form is Save, kept out of sight. */
+.defaultsubmit { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+/* ---- a table of facts: the name of each on the left ---- */
+table.facts th[scope="row"] { width: 14rem; text-align: left; font-weight: 600; text-transform: none; letter-spacing: 0; font-size: inherit; color: var(--muted); }
+.natrow { border-top: 1px solid var(--line); padding: .2rem 0 .6rem; }
+/* Text and buttons inside a card that has no padding of its own. */
+.card.flush > p.muted.pad, .card.flush > form > p.muted.pad { padding: 0 1.25rem; margin: 0 0 .8rem; }
+.card.flush .actions.pad { padding: 0 1.25rem 1.1rem; }
+td .check { margin-top: 0; }
+/* The list box: a line per entry, a bar below to add, delete and move (D179). */
+.listbox { width: 100%; max-width: 30rem; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); margin-top: .35rem; }
+.listbox .lb-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.2rem; padding: .2rem .45rem .2rem .7rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+.listbox .lb-head > span { font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.listbox .lb-rows { height: 8.5rem; overflow-y: auto; }
+.listbox .lb-row { display: flex; align-items: center; gap: .5rem; height: 2.125rem; box-sizing: border-box; padding: 0 .6rem; border-bottom: 1px solid var(--line); }
+.listbox .lb-row.sel, .listbox .lb-row:focus-within { background: var(--accent-soft); }
+.listbox .lb-row { cursor: text; }
+.listbox .lb-row input[type=text] { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: .45rem .1rem; margin: 0; font: 13px/1.5 var(--mono); }
+.listbox .lb-row input[type=text]:focus { outline: none; }
+.listbox .lb-bar { display: none; gap: .2rem; }
+.js .listbox .lb-bar { display: flex; }
+.listbox .lb-btn { background: none; border: 1px solid transparent; color: var(--accent); width: 1.9rem; height: 1.7rem; padding: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: none; }
+.listbox .lb-btn svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.listbox .lb-btn:hover { background: var(--panel); border-color: var(--line); }
+/* A card whose list has two short columns does not stretch with the window. */
+.card.fixed, fieldset.fixed { max-width: 36rem; }
+/* A label is never broken over two lines. */
+.chip { white-space: nowrap; }
+/* Interface labels by type (D196). Each type has a colour and a shape of
+   its own before the label, so the type is not told by colour alone; the
+   colours are ones that stay apart for the common kinds of colour blindness
+   (orange, blue, reddish purple). */
+:root {
+  --out: #8a4b00; --out-soft: #fdf0d9; --in: #0b5394; --in-soft: #e1effa; --tun: #8b2a6b; --tun-soft: #f6e3f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --out: #f2b84b; --out-soft: #3a2a0c; --in: #7cc0f5; --in-soft: #10283d; --tun: #e59bcb; --tun-soft: #3a1a31; }
+}
+.chip.out, .chip.in, .chip.tun, .chip.lo { display: inline-flex; align-items: center; gap: .3rem; }
+.chip.tun::before, .chip.lo::before { font-size: .62em; line-height: 1; }
+/* Block arrows, drawn as shapes so that they are as heavy in every font. */
+/* Outside and Inside labels are the same width and have a slot on each
+   side: the label sits in the middle, the arrow in the left slot (Inside)
+   or the right one (Outside), so a column of labels lines up and the
+   arrows stand out on their own sides. */
+.chip.out, .chip.in { justify-content: space-between; width: 9.4em; box-sizing: border-box; }
+.chip.out::before, .chip.out::after, .chip.in::before, .chip.in::after { content: ""; flex: none; width: 1em; height: .9em; }
+.chip.out::after, .chip.in::before { background: currentColor; }
+.chip.out { background: var(--out-soft); color: var(--out); }
+.chip.out::after { clip-path: polygon(0 28%, 50% 28%, 50% 0, 100% 50%, 50% 100%, 50% 72%, 0 72%); }   /* pointing right, after the label: out */
+.chip.in { background: var(--in-soft); color: var(--in); }
+.chip.in::before { clip-path: polygon(100% 28%, 50% 28%, 50% 0, 0 50%, 50% 100%, 50% 72%, 100% 72%); }   /* pointing left, before the label: in */
+.chip.tun { background: var(--tun-soft); color: var(--tun); }
+.chip.tun::before { content: "\25C6"; }  /* diamond */
+.chip.lo::before { content: "\25CB"; }   /* ring */
+/* A field whose values are short does not span the card. */
+.row.narrow, input.narrow { max-width: 22rem; }
+/* The filter box of the Overview. */
+.filter { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.filter label { margin: 0; }
+.filter input[type=search] { width: 22rem; max-width: 100%; }
+tr[hidden] { display: none; }
+
+/* A field that hangs on the one above it (D211). */
+.dep { margin-left: 1.6rem; padding-left: .9rem; border-left: 2px solid var(--line, #d6dbe4); }
+input.tiny { width: 7rem; }
+
+/* A box with one field: its label to the left of it, on one line (D216). */
+fieldset.line { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; column-gap: 1rem; padding: .75rem 1.25rem; }
+fieldset.line > label { margin: 0; }
+fieldset.line > input.narrow, fieldset.line > .row.narrow { justify-self: start; }
+fieldset.line > .hint, fieldset.line > .muted { grid-column: 2; margin: .3rem 0 0; }
+@media (max-width: 640px) {
+  fieldset.line { grid-template-columns: minmax(0, 1fr); row-gap: .3rem; }
+  fieldset.line > .hint, fieldset.line > .muted { grid-column: 1; }
+}
+
+/* A wrapper that only switches the fields in it off (a built-in profile, D218). */
+fieldset.bare { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
+
+/* ==== The design language of D219: one row, one setting ====
+   In a form, the label of a field is on the left and its control on the
+   right; a tick box is a switch at the right of its words; a short choice
+   is a row of buttons (made by the script from a list marked data-seg).
+   A section has a leading colour that its heading and controls take:
+   --lead, which is the accent, or the second colour where the page says
+   data-tone="second" (the interfaces). */
+:root { --second: #a85b00; --second-soft: #fdf0d9; --lead: var(--accent); --lead-soft: var(--accent-soft); --knob: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --second: #f0b35a; --second-soft: #3d3018; } }
+[data-tone="second"] { --lead: var(--second); --lead-soft: var(--second-soft); }
+
+form fieldset > legend { color: var(--lead); font-size: 1.12rem; }
+form fieldset:not(.line):not(.bare) { display: grid; grid-template-columns: minmax(11rem, 2fr) minmax(0, 3fr); column-gap: 1.5rem; align-items: center; padding-bottom: .9rem; }
+form fieldset:not(.line):not(.bare) > *, form fieldset .dep > * { grid-column: 1 / -1; }
+form fieldset:not(.line):not(.bare) > label:not(.check), form fieldset:not(.line):not(.bare) > .label,
+form fieldset .dep > label:not(.check), form fieldset .dep > .label { grid-column: 1; margin: 0; padding: .7rem 0; font-weight: 500; }
+form fieldset:not(.line):not(.bare) > label:not(.check) + *, form fieldset:not(.line):not(.bare) > .label + *,
+form fieldset .dep > label:not(.check) + *, form fieldset .dep > .label + * { grid-column: 2; justify-self: end; margin-top: 0; }
+form fieldset:not(.line):not(.bare) > label:not(.check) + input:not(.narrow), form fieldset .dep > label:not(.check) + input:not(.narrow) { justify-self: stretch; }
+form fieldset:not(.line):not(.bare) > label:not(.check) + .narrow, form fieldset .dep > label:not(.check) + .narrow { width: 100%; }
+form fieldset:not(.line):not(.bare) > label:not(.check) + input.narrow, form fieldset .dep > label:not(.check) + input.narrow { text-align: right; }
+form fieldset > .hint, form fieldset .dep > .hint { margin: 0 0 .45rem; }
+/* A field that hangs on another keeps its place in the rows, set in a little. */
+form fieldset .dep { display: contents; }
+form fieldset .dep[hidden] { display: none; }
+form fieldset .dep > label:not(.check), form fieldset .dep > .label, form fieldset .dep > label.check { padding-left: 1.1rem; }
+
+/* A tick box in a row of its own is a switch. */
+form fieldset > label.check, form fieldset .dep > label.check { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: .55rem 0; font-weight: 500; cursor: pointer; }
+form fieldset > label.check > input[type=checkbox], form fieldset .dep > label.check > input[type=checkbox] {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.9rem; height: 1.6rem; margin: 0; border: 0; border-radius: 1rem; background: var(--idle); cursor: pointer; transition: background .15s;
+}
+form fieldset > label.check > input[type=checkbox]::before, form fieldset .dep > label.check > input[type=checkbox]::before {
+  content: ""; position: absolute; top: .15rem; left: .15rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s;
+}
+form fieldset > label.check > input[type=checkbox]:checked, form fieldset .dep > label.check > input[type=checkbox]:checked { background: var(--lead); }
+form fieldset > label.check > input[type=checkbox]:checked::before, form fieldset .dep > label.check > input[type=checkbox]:checked::before { transform: translateX(1.3rem); }
+form fieldset > label.check > input[type=checkbox]:focus-visible, form fieldset .dep > label.check > input[type=checkbox]:focus-visible { outline: 2px solid var(--lead); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { form fieldset label.check > input[type=checkbox], form fieldset label.check > input[type=checkbox]::before { transition: none; } }
+
+/* A short choice as a row of buttons. The list it is made from stays in
+   the form and carries the value. */
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--lead-soft); }
+.seg button { min-height: 2.15rem; padding: 0 .85rem; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-weight: 500; font-size: .93rem; }
+.seg button[aria-pressed="true"] { background: var(--panel); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .22); }
+/* A three-way setting that is no longer at Default shows it. */
+.seg.set button[aria-pressed="true"] { background: var(--lead); color: var(--accent-text); }
+.seg button:focus-visible { outline: 2px solid var(--lead); outline-offset: 1px; }
+select.seg-src { display: none; }
+.row.narrow:has(> .seg) { max-width: none; width: auto; }
+
+/* The list box takes the colour of its section. */
+.listbox .lb-head { background: var(--lead-soft); border-bottom-color: transparent; }
+.listbox .lb-btn { color: var(--lead); }
+.listbox .lb-row.sel, .listbox .lb-row:focus-within { background: var(--lead-soft); }
+form fieldset:not(.line):not(.bare) > .label + .listbox { justify-self: end; margin-top: .35rem; }
+
+/* On a narrow screen a row is the label over its control. */
+@media (max-width: 640px) {
+  form fieldset:not(.line):not(.bare) { grid-template-columns: minmax(0, 1fr); }
+  form fieldset:not(.line):not(.bare) > label:not(.check) + *, form fieldset:not(.line):not(.bare) > .label + *, form fieldset .dep > label:not(.check) + * { grid-column: 1; justify-self: stretch; }
+  form fieldset:not(.line):not(.bare) > label:not(.check), form fieldset .dep > label:not(.check) { padding-bottom: .2rem; }
+}
+
+/* ==== Colour themes (D219). With none chosen the colours follow the
+   system, as above. A light theme first sets every colour to its light
+   value, so that a dark system does not show through. ==== */
+:root[data-theme="roswell"], :root[data-theme="daybreak"], :root[data-theme="forest"], :root[data-theme="graphite"] {
+  color-scheme: light;
+  --bg: #f3f5f8; --panel: #ffffff; --side: #111827; --side-text: #cbd5e1; --side-active: #1f2a3d;
+  --text: #16202e; --muted: #5b6676; --line: #dfe4ea; --field: #ffffff;
+  --accent: #1d5fd1; --accent-soft: #e6eefc; --accent-text: #ffffff;
+  --ok: #157347; --ok-soft: #e3f4ea; --warn: #8a5a00; --warn-soft: #fff3d1;
+  --bad: #b3261e; --bad-soft: #fdeceb; --idle: #7a8494; --shadow: 0 1px 2px rgb(16 24 40 / .06);
+  --out: #8a4b00; --out-soft: #fdf0d9; --in: #0b5394; --in-soft: #e1effa; --tun: #8b2a6b; --tun-soft: #f6e3f0;
+  --second: #a85b00; --second-soft: #fdf0d9;
+}
+:root[data-theme="daybreak"] {
+  --bg: #faf6f1; --side: #2a2018; --side-text: #e8ddd0; --side-active: #3d2f22; --text: #231a12; --muted: #6a5a4b; --line: #eadfd2;
+  --accent: #b4500a; --accent-soft: #fde8d3; --second: #1d5fd1; --second-soft: #e6eefc;
+}
+:root[data-theme="forest"] {
+  --bg: #f2f6f3; --side: #0f2a22; --side-text: #c9ddd3; --side-active: #1a3d32; --text: #13241c; --muted: #52655b; --line: #dde8e1;
+  --accent: #126b41; --accent-soft: #dff2e7; --second: #8a5a00; --second-soft: #fbefd3;
+}
+:root[data-theme="graphite"] {
+  --bg: #f4f5f7; --side: #1c2028; --side-text: #cdd3dd; --side-active: #2a303b; --text: #191d24; --muted: #596170; --line: #e2e5ea;
+  --accent: #3a4558; --accent-soft: #e5e9ef; --second: #6a5630; --second-soft: #f0eadc;
+}
+:root[data-theme="dusk"] {
+  color-scheme: dark;
+  --bg: #0f1420; --panel: #171d2b; --side: #0a0e17; --side-text: #c3cde0; --side-active: #1a2233;
+  --text: #e6eaf2; --muted: #a3aec0; --line: #2a3347; --field: #111725;
+  --accent: #8fb4ff; --accent-soft: #22304d; --accent-text: #0b1220;
+  --ok: #63d391; --ok-soft: #12301f; --warn: #f0c261; --warn-soft: #33290d;
+  --bad: #ff8f86; --bad-soft: #3a1715; --idle: #7f8a99; --shadow: none;
+  --out: #f2b84b; --out-soft: #3a2a0c; --in: #7cc0f5; --in-soft: #10283d; --tun: #e59bcb; --tun-soft: #3a1a31;
+  --second: #f0b35a; --second-soft: #3d3018;
+}
+
+/* The choice of a theme, on the Accounts page. */
+.themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; }
+.themes .theme { display: flex; align-items: center; gap: .7rem; margin: 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-weight: 400; cursor: pointer; }
+.themes .theme:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.themes .swatch { flex: none; width: 2.2rem; height: 2.2rem; border-radius: 8px; border: 1px solid var(--line); }
+.sw-auto { background: linear-gradient(135deg, #f3f5f8 50%, #0e1218 50%); }
+.sw-roswell { background: linear-gradient(90deg, #111827 34%, #1d5fd1 34% 67%, #a85b00 67%); }
+.sw-daybreak { background: linear-gradient(90deg, #2a2018 34%, #b4500a 34% 67%, #1d5fd1 67%); }
+.sw-forest { background: linear-gradient(90deg, #0f2a22 34%, #126b41 34% 67%, #8a5a00 67%); }
+.sw-graphite { background: linear-gradient(90deg, #1c2028 34%, #3a4558 34% 67%, #6a5630 67%); }
+.sw-dusk { background: linear-gradient(90deg, #0a0e17 34%, #8fb4ff 34% 67%, #f0b35a 67%); }
+
+/* A row of buttons stands at the right like every other control. */
+form fieldset .row:has(> .seg) { justify-content: flex-end; }
+/* The older forms, laid out as columns of label over field (.grid), are
+   rows as well: each column becomes a row of its own. */
+form fieldset .grid { display: block; }
+form fieldset .grid > div { display: grid; grid-template-columns: minmax(11rem, 2fr) minmax(0, 3fr); column-gap: 1.5rem; align-items: center; }
+form fieldset .grid > div > * { grid-column: 1 / -1; }
+form fieldset .grid > div > label:not(.check), form fieldset .grid > div > .label { grid-column: 1; margin: 0; padding: .7rem 0; font-weight: 500; }
+form fieldset .grid > div > label:not(.check) + *, form fieldset .grid > div > .label + * { grid-column: 2; margin-top: 0; }
+form fieldset .grid > div > .hint { margin: 0 0 .45rem; }
+/* A list box is taller than one line: its label stands at its top, level
+   with the bar of signs, not at its middle (D300). */
+form fieldset .grid > div > label:not(.check):has(+ .listbox), form fieldset .grid > div > .label:has(+ .listbox) { align-self: start; }
+/* A label that holds its own field. */
+form fieldset .grid > div > label:not(.check):has(> input, > select) { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(11rem, 2fr) minmax(0, 3fr); column-gap: 1.5rem; align-items: center; }
+form fieldset.bare > .hint { margin: .6rem 0 0; }
+form fieldset.bare > legend { padding: 0 0 .4rem; }
+@media (max-width: 640px) {
+  form fieldset .grid > div, form fieldset .grid > div > label:not(.check):has(> input, > select) { grid-template-columns: minmax(0, 1fr); }
+  form fieldset .grid > div > label:not(.check) + * { grid-column: 1; }
+}
+
+form fieldset.bare { margin-bottom: 1.4rem; }
+form fieldset > label:not(.check), form fieldset .dep > label:not(.check), form fieldset .grid > div > label:not(.check) { padding-bottom: .55rem; }
+/* The older tick box with its label beside it (div.check) is a switch too. */
+form fieldset div.check { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: .55rem 0; }
+form fieldset div.check > label { font-weight: 500; }
+form fieldset div.check > input[type=checkbox] {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.9rem; height: 1.6rem; margin: 0; border: 0; border-radius: 1rem; background: var(--idle); cursor: pointer; transition: background .15s;
+}
+form fieldset div.check > input[type=checkbox]::before { content: ""; position: absolute; top: .15rem; left: .15rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
+form fieldset div.check > input[type=checkbox]:checked { background: var(--lead); }
+form fieldset div.check > input[type=checkbox]:checked::before { transform: translateX(1.3rem); }
+form fieldset div.check > input[type=checkbox]:focus-visible { outline: 2px solid var(--lead); outline-offset: 2px; }
+
+/* The login page in the design language (D221): a heading in the leading
+   colour, and each field a row with its label on the left. */
+body.plain { padding-top: 14vh; }
+.loginbox { max-width: 28rem; }
+.loginbox h1 { text-align: center; margin-bottom: 1.3rem; }
+.loginbox .card { padding: 1.3rem 1.5rem 1.5rem; }
+.loginbox .card > h2 { color: var(--lead); font-size: 1.12rem; margin: 0 0 .9rem; }
+form.rows { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: 1rem; row-gap: .75rem; align-items: center; }
+form.rows > label { margin: 0; font-weight: 500; }
+form.rows > button { grid-column: 1 / -1; margin-top: .5rem; min-height: 2.6rem; }
+@media (max-width: 420px) {
+  form.rows { grid-template-columns: minmax(0, 1fr); row-gap: .3rem; }
+  form.rows > input { margin-bottom: .5rem; }
+}
+form.rows > .hint { grid-column: 1 / -1; margin: 0; }
+.loginbox > p.muted { text-align: center; }
+
+/* The pictures and the notice of the login page (D222). */
+.brand-bg { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
+.brand-logo { display: block; width: 7.5rem; height: 7.5rem; object-fit: contain; margin: 0 auto .7rem; }
+.loginbox .card > h1 { text-align: center; margin-bottom: 1.1rem; }
+.loginbox .card { box-shadow: 0 10px 30px rgb(0 0 0 / .35); }
+.loginbox .legal { margin: 1rem 0 0; padding: .8rem 1rem; border-radius: var(--radius); background: var(--panel); color: var(--muted); font-size: .84rem; line-height: 1.45; white-space: pre-line; box-shadow: 0 10px 30px rgb(0 0 0 / .35); }
+.brandgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 0 1.5rem; }
+.brand-preview { display: block; width: 9rem; height: 9rem; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.brand-preview.wide { width: 100%; max-width: 26rem; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+input[type=file] { font: inherit; margin-top: .7rem; max-width: 100%; }
+
+/* Every tick box of a form that stands by itself is a switch (D223): not
+   those of a list of choices (.checks, .radios, tags), nor those in a table. */
+form label.check:not(.checks *, .radios *, table *, .themes *) { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: .55rem 0; font-weight: 500; cursor: pointer; }
+form label.check:not(.checks *, .radios *, table *, .themes *) > input[type=checkbox] {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.9rem; height: 1.6rem; margin: 0; border: 0; border-radius: 1rem; background: var(--idle); cursor: pointer; transition: background .15s;
+}
+form label.check:not(.checks *, .radios *, table *, .themes *) > input[type=checkbox]::before { content: ""; position: absolute; top: .15rem; left: .15rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
+form label.check:not(.checks *, .radios *, table *, .themes *) > input[type=checkbox]:checked { background: var(--lead); }
+form label.check:not(.checks *, .radios *, table *, .themes *) > input[type=checkbox]:checked::before { transform: translateX(1.3rem); }
+form label.check:not(.checks *, .radios *, table *, .themes *) > input[type=checkbox]:focus-visible { outline: 2px solid var(--lead); outline-offset: 2px; }
+/* A row of buttons made from a list that is not in a .row. */
+form fieldset > label:not(.check) + .seg, form fieldset .grid > div > label:not(.check) + .seg { justify-self: end; }
+form fieldset select.seg-src + .seg { margin-left: auto; }
+/* The buttons made from a list that follows its label directly take the list's place in the row. */
+form fieldset > select.seg-src + .seg, form fieldset .dep > select.seg-src + .seg, form fieldset .grid > div > select.seg-src + .seg { grid-column: 2; justify-self: end; }
+
+/* On a wide screen a form keeps a width at which a label and its control
+   are read together (D224): its boxes, tabs and buttons end at one edge.
+   Lists and tables keep the whole width of the window. */
+.content form:not(.inline):not(.filter):not(.actions) { max-width: 64rem; }
+.content form .card.flush, .content form:has(> .card.flush) { max-width: none; }
+.brandgrid { max-width: 64rem; }
+.content > details > form, .content > form + p.muted { max-width: 64rem; }
+/* A list in a table shows its whole choice. */
+form table select { min-width: 12rem; }
+/* The filter box above a table inside a card without padding, and a note that is a form (D228). */
+.card.flush > .filter { padding: 1rem 1.25rem 0; margin: 0 0 .6rem; }
+form.note p { margin: 0 0 .8rem; }
+form.note .actions { margin: 0; }
+/* The picture before the heading of a box (D231). */
+legend .icon { width: 1.05em; height: 1.05em; vertical-align: -.16em; margin-right: .45rem; opacity: .85; }
+/* A tick box shown as two buttons (D235): the box itself is not drawn, and
+   the words of its row are not a thing to click. */
+input[type=checkbox].seg-src { display: none !important; }
+form label.check:has(> .seg), form fieldset div.check:has(> .seg) { cursor: default; }
+form label.check > .seg, form fieldset div.check > .seg { flex: none; }

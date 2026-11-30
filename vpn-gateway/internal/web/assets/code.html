@@ -1,0 +1,15 @@
+{{template "plain" .}}
+<main class="loginbox">
+  <div class="card">
+    <h1>Two-step login</h1>
+    {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+    <form class="rows" method="post" action="/login/code" autocomplete="off">
+      <label for="code">Code</label>
+      <input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*" maxlength="12" autocomplete="one-time-code" autofocus required>
+      <p class="hint">The code your authenticator app shows for this gateway.</p>
+      <button type="submit">Continue</button>
+    </form>
+  </div>
+  <p class="legal"><a href="/login">Start again</a></p>
+</main>
+{{template "foot" .}}

@@ -1,0 +1,134 @@
+{{define "head"}}<!doctype html>
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · Roswell VPN Gateway</title>
+<link rel="stylesheet" href="/static/style.css?v={{asset "style.css"}}">
+</head>
+{{end}}
+
+{{define "plain"}}{{template "head" .}}<body class="plain">{{with .Brand}}<img class="brand-bg" src="/branding/background?v={{.BackgroundV}}" alt="">{{end}}{{end}}
+
+{{define "top"}}{{template "head" .}}<body>
+{{template "icons"}}
+<a class="skip" href="#content">Skip to the page</a>
+<div class="app">
+<aside class="side">
+  <div class="brand">Roswell VPN Gateway<small>{{.Over.Hostname}}</small></div>
+  <nav aria-label="Sections">
+    <a href="/status"{{if eq .Section "status"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-overview"/></svg>Overview</a>
+    <div class="group">VPN</div>
+    <a href="/vpn"{{if eq .Section "vpn"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-vpn"/></svg>VPN Connections</a>
+    <div class="group">Network</div>
+    <details class="branch" data-menu="interfaces" open><summary><svg class="icon"><use href="#i-ports"/></svg>Interfaces</summary>
+      <a class="leaf" href="/interfaces"{{if eq .Section "interfaces"}} aria-current="page"{{end}}>Ethernet</a>
+      <a class="leaf" href="/interfaces/tunnel"{{if eq .Section "tunnels"}} aria-current="page"{{end}}>Tunnel</a>
+      <a class="leaf" href="/interfaces/loopback"{{if eq .Section "loopbacks"}} aria-current="page"{{end}}>Loopback</a>
+      <a class="leaf" href="/interfaces/cluster"{{if eq .Section "cluster-addresses"}} aria-current="page"{{end}}>Cluster Addresses</a>
+    </details>
+    <a href="/routing"{{if eq .Section "routing"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-routers"/></svg>Virtual Routers</a>
+    <details class="branch" data-menu="routing-profiles" open><summary><svg class="icon"><use href="#i-funnel"/></svg>Routing Profiles</summary>
+      <a class="leaf" href="/routing-profiles/prefix-lists"{{if eq .Section "prefix-lists"}} aria-current="page"{{end}}>Prefix Lists</a>
+      <a class="leaf" href="/routing-profiles/route-maps"{{if eq .Section "route-maps"}} aria-current="page"{{end}}>Route Maps</a>
+      <a class="leaf" href="/routing-profiles/as-path-lists"{{if eq .Section "as-path-lists"}} aria-current="page"{{end}}>AS Path Lists</a>
+      <a class="leaf" href="/routing-profiles/community-lists"{{if eq .Section "community-lists"}} aria-current="page"{{end}}>Community Lists</a>
+      <a class="leaf" href="/routing-profiles/bgp-peer-profiles"{{if eq .Section "bgp-peer-profiles"}} aria-current="page"{{end}}>BGP Peer Profiles</a>
+      <a class="leaf" href="/routing-profiles/bfd-profiles"{{if eq .Section "bfd-profiles"}} aria-current="page"{{end}}>BFD Profiles</a>
+    </details>
+    <details class="tree" data-menu="objects" open><summary class="group">Objects</summary>
+    <a href="/objects/addresses"{{if eq .Section "addresses"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-globe"/></svg>Addresses</a>
+    <details class="branch" data-menu="crypto" open><summary><svg class="icon"><use href="#i-key"/></svg>Crypto Profiles</summary>
+      <a class="leaf" href="/objects/ike-crypto"{{if eq .Section "ike-crypto"}} aria-current="page"{{end}}>IKE Crypto</a>
+      <a class="leaf" href="/objects/ipsec-crypto"{{if eq .Section "ipsec-crypto"}} aria-current="page"{{end}}>IPSec Crypto</a>
+    </details>
+    <details class="branch" data-menu="certificates" open><summary><svg class="icon"><use href="#i-certs"/></svg>Certificates</summary>
+      <a class="leaf" href="/objects/certificates"{{if eq .Section "certificates"}} aria-current="page"{{end}}>Certificates</a>
+      <a class="leaf" href="/objects/cas"{{if eq .Section "cas"}} aria-current="page"{{end}}>Certificate Authorities</a>
+      <a class="leaf" href="/objects/trusted-cas"{{if eq .Section "trusted-cas"}} aria-current="page"{{end}}>Trusted CAs</a>
+    </details>
+    <a href="/objects/tags"{{if eq .Section "tags"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-tag"/></svg>Tags</a>
+    </details>
+    <div class="group">System</div>
+    <a href="/management/names"{{if eq .Section "mgmt-network"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-ports"/></svg>Management</a>
+    <a href="/authentication/ldap"{{if eq .Section "authentication"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-key"/></svg>Authentication</a>
+    <a href="/system/login-page"{{if eq .Section "login-page"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>Login Page</a>
+    {{if or .Over.Mismatch (eq .Section "mismatch")}}<a href="/system/mismatch"{{if eq .Section "mismatch"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-info"/></svg>Configuration Mismatch</a>{{end}}
+    <a href="/system/bundle"{{if eq .Section "bundle"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Gateway Bundle</a>
+    <a href="/system/backups"{{if eq .Section "backups"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Backups</a>
+    <a href="/troubleshooting/ping"{{if eq .Section "troubleshooting"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-pulse"/></svg>Troubleshooting</a>
+    <a href="/logs"{{if eq .Section "logs"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-pulse"/></svg>Logs</a>
+    <a href="/filter"{{if eq .Section "filter"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-lock"/></svg>Packet filter</a>
+    <a href="/changes"{{if eq .Section "changes"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-edit"/></svg>Changes</a>
+    <a href="/changes/history"{{if eq .Section "history"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-edit"/></svg>History</a>
+    <a href="/config"{{if eq .Section "config"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Configuration text</a>
+  </nav>
+  <div class="who">
+    <a href="/accounts"{{if eq .Section "accounts"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>{{.User}}</a>
+    <div class="role">{{.Role}}</div>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit"><svg class="icon"><use href="#i-logout"/></svg>Log out</button>
+    </form>
+  </div>
+</aside>
+<div class="page">
+  {{if gt (len .Over.Members) 1}}
+  <form class="gwbar{{if .Over.Other}} other{{end}}" method="post" action="/gateway">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="{{.Here}}">
+    <span class="lbl">Gateway</span>
+    <span class="seg" role="group" aria-label="The gateway whose own values are shown and edited">
+      {{range .Over.Members}}<button type="submit" name="gateway" value="{{.UUID}}"{{if eq .UUID $.Over.Editing}} aria-pressed="true"{{else}} aria-pressed="false"{{end}}>{{.Name}}</button>{{end}}
+    </span>
+    {{with .Over.Other}}<span class="what">The addresses, routing and local VPN ends shown are those of <strong>{{.Name}}</strong>.
+      So is the status on the Overview and beside each VPN Connection and routing neighbor. Routing tables, the packet filter and the interface hardware on the Interfaces page are those of {{$.Over.OwnName}}, the gateway you are logged in to.</span>
+    {{end}}
+  </form>{{end}}
+  {{if .Over.ConfirmSeconds}}
+  <div class="commitbar trial" role="alert">
+    <span><strong>Confirm that you can still reach the gateway.</strong> The admin networks or the management addresses and routes changed.
+      Unless someone confirms before {{.Over.ConfirmUntil}} ({{.Over.ConfirmLeft}} from now), the change is undone.</span>
+    {{if .CanWrite}}<form class="right" method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="small" type="submit">Confirm</button></form>{{end}}
+  </div>{{end}}
+  {{if and .Over.Mismatch (ne .Section "mismatch")}}
+  <div class="commitbar" role="alert">
+    <span><strong>Configuration mismatch.</strong> The configuration belongs to another gateway, so nothing of it is applied on this one.</span>
+    <a class="button small right" href="/system/mismatch">Resolve</a>
+  </div>{{end}}
+  {{if and .Pending (ne .Section "changes")}}
+  <div class="commitbar" role="status">
+    <span><strong>Changes are waiting.</strong> Nothing you changed takes effect until it is committed.</span>
+    <a class="button small quiet right" href="/changes">Review changes</a>
+    {{if .CanWrite}}<form method="post" action="/commit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="small" type="submit">Commit</button></form>{{end}}
+  </div>{{end}}
+  <main class="content" id="content"{{if or (eq .Section "interfaces") (eq .Section "tunnels") (eq .Section "loopbacks")}} data-tone="second"{{end}}>
+{{end}}
+
+{{define "filterbox"}}
+<form class="filter" method="get" action="{{.FilterPath}}" role="search">
+  <label for="q">Filter</label>
+  <input id="q" name="q" type="search" value="{{.Query}}" data-filter autocomplete="off" spellcheck="false">
+  <button class="quiet small nojs" type="submit">Filter</button>
+  {{if .Query}}<a class="button quiet small" href="{{.FilterPath}}">Show all</a>{{end}}
+  <span class="muted small">Any word of a line: a name, an address, a state, a label, a tag, a comment.</span>
+</form>
+{{end}}
+{{define "notes"}}
+  {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
+  {{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
+  {{if .Problems}}<div class="note bad" role="alert"><strong>The candidate has problems and cannot be committed:</strong>
+    <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  {{if .Report}}<div class="note ok" role="status"><strong>Committed.</strong><ul>{{range .Report}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{end}}
+
+{{define "bottom"}}
+  </main>
+</div>
+</div>
+<script src="/static/form.js?v={{asset "form.js"}}"></script>
+</body>
+</html>{{end}}
+
+{{define "foot"}}</body>
+</html>{{end}}
