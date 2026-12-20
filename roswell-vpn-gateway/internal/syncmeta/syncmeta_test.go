@@ -44,3 +44,22 @@ func TestTheRecordFollowsTheContent(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 }
+
+// A record of the same content and something more goes on from the other's
+// number, once (D362).
+func TestBegin(t *testing.T) {
+	dir := t.TempDir()
+	a, b := &Tracker{Path: filepath.Join(dir, "a")}, &Tracker{Path: filepath.Join(dir, "b")}
+	_ = a.Took(448, "x")
+	if err := b.Begin(a); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := b.State("x and keys", false); m.Revision != 449 || m.Synced != "" {
+		t.Fatalf("%+v", m)
+	}
+	_ = a.Took(900, "y")
+	_ = b.Begin(a)
+	if m, _ := b.State("x and keys", false); m.Revision != 449 {
+		t.Fatalf("begun twice: %+v", m)
+	}
+}

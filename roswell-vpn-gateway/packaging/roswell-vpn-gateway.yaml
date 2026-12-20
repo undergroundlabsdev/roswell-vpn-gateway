@@ -14,10 +14,13 @@ description: |
 homepage: https://undergroundlabs.dev/roswell-vpn-gateway/
 license: GPL-3.0-or-later
 depends:
-  # The operating system's strongSwan (D267): the daemon the service
-  # manager runs, and swanctl.
-  - charon-systemd
-  - strongswan-swanctl
+  # strongSwan (D267): the daemon the service manager runs, and swanctl.
+  # 6.2.0 or later (D330), for ML-KEM: the project's build of it
+  # (packaging/strongswan, 6.2.0-0~~roswell13+N, in the product's
+  # repository and on the ISO) until Debian ships one, whose versions all
+  # meet this as well and replace ours. Trixie's 6.0.1 does not.
+  - charon-systemd (>= 6.2.0~)
+  - strongswan-swanctl (>= 6.2.0~)
   # Part of a minimal Debian install, and stated all the same (D252): the
   # gateway is managed over SSH, and fetches over HTTPS.
   - openssh-server
@@ -25,17 +28,25 @@ depends:
   - libsqlite3-0
   - libc6
   - ca-certificates
-  - frr
-  - frr-pythontools
+  # FRR 10.7.1 or later (D347): mgmtd starts before zebra (D338), and zebra
+  # survives a VRF's removal (D343). The project's build of it
+  # (packaging/frr, 10.7.1-0~~roswell13+N, in the product's repository and
+  # on the ISO) until Debian ships one, whose versions all meet this as
+  # well and replace ours. Trixie's 10.3 does not.
+  - frr (>= 10.7.1~)
+  - frr-pythontools (>= 10.7.1~)
   - nftables
   - chrony
   - snmpd
-  - frr-snmp
+  - frr-snmp (>= 10.7.1~)
   - lldpd
   # Remote syslog (D319): the daemon, and its TLS.
   - rsyslog
   - rsyslog-gnutls
   - keepalived
+  # Encrypted swap: systemd opens it at boot from /etc/crypttab (D327);
+  # cryptsetup closes it at the undo of an unconfirmed conversion.
+  - systemd-cryptsetup
   - cryptsetup-bin
   # The setup wizard's Blink, which makes a port's light flash (D305).
   - ethtool
@@ -45,6 +56,11 @@ depends:
   - iputils-ping
   - traceroute
   - tcpdump
+# Tab completion (D337) needs it; a Debian install from the standard task
+# has it, the product's install disc installs it, and without it the
+# gateway works the same.
+recommends:
+  - bash-completion
 contents:
   - src: bin/vgwd
     dst: /usr/sbin/vgwd
@@ -67,6 +83,11 @@ contents:
     dst: /etc/issue.d/roswell.issue
     type: config
     file_info: {mode: 0644}
+  # /usr/sbin, where vgw is, in every login shell's PATH (D336).
+  - src: packaging/roswell-path.sh
+    dst: /etc/profile.d/roswell-path.sh
+    type: config
+    file_info: {mode: 0644}
   - src: packaging/roswell-ufo.png
     dst: /usr/share/roswell-vpn-gateway/ufo.png
     file_info: {mode: 0644}
@@ -85,8 +106,8 @@ contents:
   - src: bin/vgw-cluster
     dst: /usr/sbin/vgw-cluster
     file_info: {mode: 0755}
-  - src: bin/vgw-watch
-    dst: /usr/sbin/vgw-watch
+  - src: bin/vgw-watchdog
+    dst: /usr/sbin/vgw-watchdog
     file_info: {mode: 0755}
   # SSH and sudo with the gateway's accounts (D321): the PAM module and
   # its helper.
@@ -102,6 +123,23 @@ contents:
   - src: LICENSE
     dst: /usr/share/doc/roswell-vpn-gateway/copyright
     file_info: {mode: 0644}
+  # The command line reference, for an admin at the gateway (D366).
+  - src: docs/CLI.md
+    dst: /usr/share/doc/roswell-vpn-gateway/CLI.md
+    file_info: {mode: 0644}
+  # Tab completion in bash for every program above (D337): one script,
+  # which bash-completion loads by the program's name, hence the links.
+  - src: packaging/vgw.bash-completion
+    dst: /usr/share/bash-completion/completions/vgw
+    file_info: {mode: 0644}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-init, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-setup, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgwd, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-api, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-web, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-cluster, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-watchdog, type: symlink}
+  - {src: vgw, dst: /usr/share/bash-completion/completions/vgw-auth, type: symlink}
   # The AppArmor profiles (SPEC §10, D297), loaded by the script below.
   # Site additions go in /etc/apparmor.d/local/<profile>.
   - src: packaging/apparmor/roswell-vgwd
@@ -124,15 +162,33 @@ contents:
     dst: /etc/apparmor.d/roswell-ike
     type: config
     file_info: {mode: 0644}
-  - src: packaging/apparmor/roswell-vgw-watch
-    dst: /etc/apparmor.d/roswell-vgw-watch
+  - src: packaging/apparmor/roswell-vgw-watchdog
+    dst: /etc/apparmor.d/roswell-vgw-watchdog
     type: config
     file_info: {mode: 0644}
   - src: packaging/apparmor/roswell-vgw-auth
     dst: /etc/apparmor.d/roswell-vgw-auth
     type: config
     file_info: {mode: 0644}
-# After an upgrade the running gateway is restarted with the new programs (D159).
+# After an upgrade the running gateway is restarted with the new programs
+# (D159). The preinst takes away the conffiles of earlier versions that
+# this one no longer has, with the postinst and the postrm (D344).
 scripts:
+  preinstall: packaging/preinstall.sh
   postinstall: packaging/postinstall.sh
   postremove: packaging/postremove.sh
+# dpkg's file triggers (D340): an upgrade of the IKE daemon's program or of
+# what it loads (strongSwan's libraries and plugins, whichever package
+# brings them, the project's of D329 or Debian's; OpenSSL's two libraries)
+# runs the postinst with "triggered" once, at the end of the dpkg run, once
+# the packages it depends on are configured. "noawait": the packages that
+# brought the files are configured without waiting for it. The postinst
+# has vgwd restart the IKE daemons that run replaced files; the watchdog is
+# the safety net. amd64 paths, as the product is built for amd64.
+deb:
+  triggers:
+    interest_noawait:
+      - /usr/sbin/charon-systemd
+      - /usr/lib/ipsec
+      - /usr/lib/x86_64-linux-gnu/libssl.so.3
+      - /usr/lib/x86_64-linux-gnu/libcrypto.so.3

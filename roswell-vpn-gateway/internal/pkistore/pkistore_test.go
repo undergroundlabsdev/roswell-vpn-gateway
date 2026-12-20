@@ -74,7 +74,7 @@ func TestCALifecycleIssueRevokeDelete(t *testing.T) {
 	if _, err := s.CreateIntermediateCA("lab-issuing", "lab-root", caOpts("Lab Issuing"), false); err != nil {
 		t.Fatal(err)
 	}
-	eff, err = s.Issue("gw1", "lab-issuing", issueOpts("gw1.lab.example", "10.30.101.101"))
+	eff, err = s.Issue("gw1", "lab-issuing", issueOpts("gw1.lab.example", "172.30.101.101"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestCSRImportsAndExports(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Local CSR, signed by "someone", imported back.
-	csr, err := s.CreateCSR("site2", pki.Subject{CN: "site2"}, []string{"10.30.102.102"}, pki.ECDSAP384)
+	csr, err := s.CreateCSR("site2", pki.Subject{CN: "site2"}, []string{"172.30.102.102"}, pki.ECDSAP384)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,6 +279,12 @@ func TestUnmanagedFilesAreNeverTouched(t *testing.T) {
 	sn, _ := s.Load()
 	if len(sn.Errors) != 1 {
 		t.Errorf("unreadable foreign file should be reported, got %v", sn.Errors)
+	}
+	// Said in words of this product's, not of the one the code came from.
+	for _, err := range []error{put(s.CertPath("admin"), nil, 0o644), remove(s.CertPath("admin"))} {
+		if err == nil || strings.Contains(err.Error(), "swanctl-tui") || !strings.Contains(err.Error(), "was not written by the gateway") {
+			t.Errorf("%v", err)
+		}
 	}
 }
 

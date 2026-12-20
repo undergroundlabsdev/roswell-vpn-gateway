@@ -20,7 +20,9 @@ import (
 	"time"
 
 	"roswell-vpn-gateway/internal/accounts"
+	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/platform"
+	"roswell-vpn-gateway/internal/sshkey"
 )
 
 // FileName is where the answers are kept, in the state directory. The
@@ -50,6 +52,8 @@ type Answers struct {
 	Domain   string   `json:"domain,omitempty"`
 	TimeZone string   `json:"time_zone,omitempty"`
 	Servers  []string `json:"time_servers,omitempty"`
+	// SSHKey is the administrator's public key, or empty (D362).
+	SSHKey string `json:"ssh_key,omitempty"`
 }
 
 // Load reads the answers of an earlier run; none is not an error.
@@ -94,7 +98,7 @@ func Masks() (masks []string, prefixes []int) {
 // Address checks an IPv4 address of the management port with its prefix
 // length.
 func Address(s string, prefix int) (netip.Prefix, error) {
-	a, err := netip.ParseAddr(strings.TrimSpace(s))
+	a, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case s == "":
 		return netip.Prefix{}, errors.New("give the address, as four numbers with dots, like 192.168.1.10")
@@ -130,7 +134,7 @@ func Gateway(s string, port netip.Prefix) (netip.Addr, error) {
 	if strings.TrimSpace(s) == "" {
 		return netip.Addr{}, nil
 	}
-	g, err := netip.ParseAddr(strings.TrimSpace(s))
+	g, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case err != nil || !g.Is4():
 		return g, errors.New("not an IPv4 address, like 192.168.1.1")
@@ -149,7 +153,7 @@ func Server(s string) (netip.Addr, error) {
 	if strings.TrimSpace(s) == "" {
 		return netip.Addr{}, nil
 	}
-	a, err := netip.ParseAddr(strings.TrimSpace(s))
+	a, err := config.ParseNameServer(strings.TrimSpace(s))
 	if err != nil || a.IsUnspecified() || a.IsMulticast() {
 		return a, errors.New("not an IP address, like 192.168.1.1")
 	}
@@ -158,7 +162,7 @@ func Server(s string) (netip.Addr, error) {
 
 // Address6 checks a fixed IPv6 address with its prefix length.
 func Address6(s string, prefix int) (netip.Prefix, error) {
-	a, err := netip.ParseAddr(strings.TrimSpace(s))
+	a, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case err != nil || !a.Is6() || a.Is4In6():
 		return netip.Prefix{}, errors.New("not an IPv6 address, like 2001:db8::10")
@@ -176,7 +180,7 @@ func Gateway6(s string, port netip.Prefix) (netip.Addr, error) {
 	if strings.TrimSpace(s) == "" {
 		return netip.Addr{}, nil
 	}
-	g, err := netip.ParseAddr(strings.TrimSpace(s))
+	g, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case err != nil || !g.Is6() || g.Is4In6():
 		return g, errors.New("not an IPv6 address, like fe80::1")
@@ -254,13 +258,23 @@ func Password(p, repeat string) error {
 	if err := accounts.CheckPassword(p); err != nil {
 		return err
 	}
-	if p == accounts.InitialPassword {
-		return errors.New("choose a password of your own")
-	}
 	if p != repeat {
 		return errors.New("the two passwords are not the same")
 	}
 	return nil
+}
+
+// SSHKey checks the administrator's public key for SSH (D362). Empty is
+// allowed: SSH lets nobody in then, and a key can be added later.
+func SSHKey(s string) ([]sshkey.Key, error) {
+	if strings.TrimSpace(s) == "" {
+		return nil, nil
+	}
+	k, err := sshkey.Parse(s)
+	if err != nil {
+		return nil, err
+	}
+	return []sshkey.Key{k}, nil
 }
 
 // LoginAdmin is the operating system's administrator the wizard makes,
@@ -268,9 +282,10 @@ func Password(p, repeat string) error {
 const LoginAdmin = accounts.InitialName
 
 // CreateAdmin makes the first account, admin, with the chosen password, in
-// the account store of vgw-api, before vgw-api first starts (D305). The
-// store belongs to vgw-api's own user, as vgwd prepares it.
-func CreateAdmin(ctx context.Context, lx *platform.Linux, password string) error {
+// the account store of vgw-api, before vgw-api first starts (D305), with
+// these SSH keys and no others. The store belongs to vgw-api's own user, as
+// vgwd prepares it.
+func CreateAdmin(ctx context.Context, lx *platform.Linux, password string, keys ...sshkey.Key) error {
 	uid, gid, err := lx.ServiceUser(ctx, platform.UserAPI)
 	if err != nil {
 		return err
@@ -284,7 +299,7 @@ func CreateAdmin(ctx context.Context, lx *platform.Linux, password string) error
 	if err != nil {
 		return err
 	}
-	ferr := st.First(password)
+	ferr := firstAccount(st, password, keys)
 	if err := st.Close(); err != nil && ferr == nil {
 		ferr = err
 	}
@@ -293,6 +308,28 @@ func CreateAdmin(ctx context.Context, lx *platform.Linux, password string) error
 	}
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {
 		if err := os.Chown(f, int(uid), int(gid)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func firstAccount(st *accounts.Store, password string, keys []sshkey.Key) error {
+	if err := st.First(password); err != nil {
+		return err
+	}
+	// Those of a setup that was undone.
+	old, err := st.Keys(accounts.InitialName)
+	if err != nil {
+		return err
+	}
+	for _, k := range old {
+		if _, err := st.DeleteKey(accounts.InitialName, k.Fingerprint()); err != nil {
+			return err
+		}
+	}
+	for _, k := range keys {
+		if err := st.AddKey(accounts.InitialName, k); err != nil {
 			return err
 		}
 	}

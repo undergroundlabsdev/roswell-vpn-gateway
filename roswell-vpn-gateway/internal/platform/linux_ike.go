@@ -11,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"roswell-vpn-gateway/internal/pki"
 	"roswell-vpn-gateway/internal/safefile"
 	"roswell-vpn-gateway/internal/watch"
 )
@@ -76,9 +78,19 @@ func (l *Linux) WriteIKE(ctx context.Context, out Instance, ports []string, swan
 	// interfaces, no routes of its own, no route lookups in other tables.
 	// MOBIKE is switched off per connection by the renderer.
 	conf := ikeSettingsText(ports, user, filepath.Join(l.ikeRun(out), "charon.vici"))
+	large := largeMessages(creds)
+	if large {
+		conf = strings.Replace(conf, "  plugins {\n", ikeMaxPacket+"  plugins {\n", 1)
+	}
 	settings := filepath.Join(dir, "strongswan.conf")
 	old, readErr := os.ReadFile(settings)
-	restart := readErr == nil && string(old) != conf
+	// The larger limit restarts the daemon when it comes; when it goes,
+	// it is left to the daemon's next start (D345).
+	// A daemon that runs with another limit (30000 before D346) takes
+	// the new one by a restart too; one without the line has none to
+	// change.
+	restart := readErr == nil && (ikeRestartKey(string(old)) != ikeRestartKey(conf) ||
+		large && !strings.Contains(string(old), ikeMaxPacket))
 	if err := writeIfChanged(settings, []byte(conf), 0o600); err != nil {
 		return false, err
 	}
@@ -119,7 +131,8 @@ func (l *Linux) WriteIKE(ctx context.Context, out Instance, ports []string, swan
 
 // ikeSettingsText is one IKE daemon's settings file. A change to it restarts
 // the daemon on the gateways that are upgraded, and with it every tunnel of
-// that Outside interface: release_test.go holds the text of each release.
+// that Outside interface (testdata/ike-daemon holds the text of the release
+// in use), unless only its logging changed (ikeRestartKey).
 func ikeSettingsText(ports []string, user, socket string) string {
 	return fmt.Sprintf(`# Written by the Roswell VPN Gateway. Do not edit.
 charon-systemd {
@@ -134,7 +147,74 @@ charon-systemd {
       socket = unix://%s
     }
   }
-  # Each line of the log names its VPN Connection (D264); the journal's own
+%s}
+# swanctl reads this file too: only the plugins that read keys and
+# certificates.
+swanctl {
+  load = %s
+}
+`, ikePlugins, strings.Join(ports, ","), user, user, socket, ikeLogSettings, ikeToolPlugins)
+}
+
+// ikeMaxPacket raises the size of an IKE message the daemon accepts, once
+// put together from its fragments, from strongSwan's 10000 bytes to 65535,
+// the most a UDP datagram can carry (D345, D346; 30000 before D346). An
+// IKE_AUTH message with an ML-DSA-87 certificate is about 12.5 KB (the
+// certificate 7.4 KB, the signature 4.6 KB), 20 KB with an intermediate
+// CA's certificate too; Cisco measured an ML-DSA-65 IKE_AUTH at 20,752
+// bytes, and longer chains pass 30000. A larger one is dropped
+// ("fragmented IKE message is too large"). It is written only for a daemon
+// that is given an ML-DSA certificate, so that an upgrade restarts no
+// daemon for it.
+const ikeMaxPacket = "  max_packet = 65535\n"
+
+// ikeMaxPacketLine is the line with any value, as an earlier release may
+// have written it.
+var ikeMaxPacketLine = regexp.MustCompile(`(?m)^  max_packet = [0-9]+\n`)
+
+// largeMessages reports whether credentials hold an ML-DSA certificate:
+// this gateway's, a peer's or a CA's (D345).
+func largeMessages(creds map[string][]byte) bool {
+	for name, data := range creds {
+		kind, _, _ := strings.Cut(name, "/")
+		if kind != CredCert && kind != CredCA {
+			continue
+		}
+		certs, err := pki.ParseCerts(data)
+		if err != nil {
+			continue
+		}
+		for _, c := range certs {
+			if pki.IsMLDSA(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ikeLogSettings is the daemon's logging. Each line of the log names its
+// VPN Connection (D264), which the journal's own logger cannot, so the lines
+// go through syslog, and through one syslog logger only: the journal keeps
+// every syslog line whatever its facility, and a second logger (auth at
+// level 0, as in strongSwan's defaults) wrote each line of level 0 twice
+// (D339).
+const ikeLogSettings = `  # Each line of the log names its VPN Connection (D264); the journal's own
+  # logger cannot, so the lines go through syslog, once (D339).
+  journal {
+    default = -1
+  }
+  syslog {
+    daemon {
+      ike_name = yes
+    }
+  }
+`
+
+// ikeLogSettingsBefore are the logging parts of earlier releases' settings.
+var ikeLogSettingsBefore = []string{
+	// From D264 to D339: a second logger, auth at level 0.
+	`  # Each line of the log names its VPN Connection (D264); the journal's own
   # logger cannot, so the lines go through syslog.
   journal {
     default = -1
@@ -148,13 +228,24 @@ charon-systemd {
       ike_name = yes
     }
   }
+`,
 }
-# swanctl reads this file too: only the plugins that read keys and
-# certificates.
-swanctl {
-  load = %s
-}
-`, ikePlugins, strings.Join(ports, ","), user, user, socket, ikeToolPlugins)
+
+// ikeRestartKey is the part of a settings file whose change restarts the
+// daemon: all of it but the logging. A change of the logging alone takes
+// effect at the daemon's next start (a reboot, the watchdog's restart after a
+// strongSwan upgrade, a changed port), so that an upgrade that changes only
+// the log does not renegotiate every tunnel (D273, D339). The daemon cannot
+// be told to read the file again instead: it runs as its own user, which
+// cannot read it.
+func ikeRestartKey(text string) string {
+	text = ikeMaxPacketLine.ReplaceAllString(text, "")
+	for _, b := range append([]string{ikeLogSettings}, ikeLogSettingsBefore...) {
+		if strings.Contains(text, b) {
+			return strings.Replace(text, b, "", 1)
+		}
+	}
+	return text
 }
 
 func ikeUnitText(label, vrfName, settings, runDir string) string {
@@ -217,7 +308,7 @@ func (l *Linux) StartIKE(ctx context.Context, out Instance, restart bool) (start
 		// A changed service takes effect when the daemon starts.
 		restart = restart || readErr == nil
 	}
-	// Watched by the watch (D315), which asks it for its statistics.
+	// Watched by the watchdog (D315), which asks it for its statistics.
 	if err := l.wantService(watch.Service{Unit: unit, Probe: watch.ProbeIKE, Arg: "/" + filepath.Join(ikeRunRoot, out.Label(), "charon.vici")}, true); err != nil {
 		return false, false, err
 	}
@@ -329,6 +420,57 @@ func (l *Linux) LoadIKE(ctx context.Context, out Instance) (string, error) {
 // IKEStatus implements IKE.
 func (l *Linux) IKEStatus(ctx context.Context, out Instance) (string, error) {
 	return l.swanctl(ctx, out, "--list-sas")
+}
+
+// IKESAs implements IKE.
+func (l *Linux) IKESAs(ctx context.Context, out Instance) ([]IKESA, error) {
+	text, err := l.swanctl(ctx, out, "--list-sas")
+	if err != nil {
+		return nil, err
+	}
+	return ParseIKESAs(text), nil
+}
+
+// CloseIKESA implements IKE. With --force and --timeout the daemon sends
+// the delete, waits that long for the answer and then removes the SA
+// itself; without --timeout it removes it at once (D331).
+func (l *Linux) CloseIKESA(ctx context.Context, out Instance, id uint32, wait time.Duration) (bool, error) {
+	args := []string{"--terminate", "--ike-id", strconv.FormatUint(uint64(id), 10), "--force"}
+	secs := 0
+	if wait > 0 {
+		secs = int((wait + time.Second - 1) / time.Second)
+		args = append(args, "--timeout", strconv.Itoa(secs))
+	}
+	// A daemon that does not answer swanctl does not hold the commit.
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(secs)*time.Second+10*time.Second)
+	defer cancel()
+	text, err := l.swanctl(ctx, out, args...)
+	if err == nil {
+		return secs == 0, nil
+	}
+	said := text + " " + err.Error()
+	switch {
+	case strings.Contains(said, "no matching SAs"):
+		// Gone already, closed by the peer or the daemon.
+		return false, nil
+	case strings.Contains(said, "terminating SA failed"):
+		// No answer in time: the daemon removed it without one.
+		return true, nil
+	}
+	return true, err
+}
+
+// InitiateIKE implements IKE. swanctl waits up to its timeout and then
+// leaves the daemon to go on; a peer that refuses or does not answer is
+// not an error here: the next look sees whether the tunnel came up.
+func (l *Linux) InitiateIKE(ctx context.Context, out Instance, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	text, err := l.swanctl(ctx, out, "--initiate", "--ike", name, "--child", name, "--timeout", "2")
+	if err != nil && strings.Contains(text+err.Error(), "no config named") {
+		return fmt.Errorf("the IKE daemon of %s has no VPN Connection %s", out.Label(), name)
+	}
+	return nil
 }
 
 // IKEAlgorithms implements IKE. Every daemon is the same program, so the

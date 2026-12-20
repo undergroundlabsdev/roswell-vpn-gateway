@@ -2,14 +2,15 @@
 
 A simplified IPsec VPN gateway for the masses and for enterprises. It turns a
 minimal Debian 13 machine into a site-to-site VPN gateway that you manage from a
-web browser: route-based and policy-based VPNs over IKEv1 and IKEv2, IPv4 and
-IPv6, every network in a Virtual Router of its own, BGP and OSPF, a CA of its
+web browser: route-based and policy-based VPNs over IKEv2, with post-quantum key
+exchange and certificates where the peer has them, IPv4 and IPv6, every network in a Virtual Router of its own, BGP and OSPF, a CA of its
 own that signs peers' certificate requests, and clusters of two gateways that
 share one configuration and fail over. It leans toward FIPS-minded choices:
 algorithm profiles after NIST SP 800-77r1, NSA CNSA and BSI.
 
 **Documentation:** <https://undergroundlabs.dev/roswell-vpn-gateway/>
-(installation, the web interface, the command line).
+(installation, the web interface, the command line). Every command in detail:
+[`docs/CLI.md`](roswell-vpn-gateway/docs/CLI.md).
 
 ## Install
 

@@ -62,7 +62,7 @@ func TestLDAPSettings(t *testing.T) {
 	if missing := moved.RestoreSecrets(c); len(missing) != 1 || moved.AdminAuth.LDAP.BindPassword == "a secret of the directory" {
 		t.Fatalf("restored for another server: %v %q", missing, moved.AdminAuth.LDAP.BindPassword)
 	}
-	if users := c.CertificateUsers("lab-ldap", true); len(users) != 1 || users[0] != "LDAP authentication" {
+	if users := c.TrustedCAUsers("lab-ldap"); len(users) != 1 || users[0] != "LDAP authentication" {
 		t.Fatalf("%v", users)
 	}
 }

@@ -17,9 +17,11 @@
 package pkistore
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
@@ -96,6 +98,9 @@ type CA struct {
 	Index   Index
 	CSR     []byte
 	Chain   []*x509.Certificate // issuers above it (intermediates)
+	// CRL is its revocation list as the IKE daemons are given it; nil
+	// when it has none that can be read.
+	CRL *x509.RevocationList
 }
 
 // Anchor is a trusted CA certificate in x509ca.
@@ -165,6 +170,39 @@ func (sn *Snapshot) Anchor(name string) *Anchor {
 		}
 	}
 	return nil
+}
+
+// Below reports whether a CA certificate is top, has top's key, or was
+// issued by one that is, through the CAs known here: what it signs is then
+// accepted where top is trusted.
+func (sn *Snapshot) Below(ca, top *x509.Certificate) bool {
+	known := []*x509.Certificate{top}
+	for _, c := range sn.CAs {
+		if c.Cert != nil {
+			known = append(known, c.Cert)
+		}
+		known = append(known, c.Chain...)
+	}
+	for _, a := range sn.Anchors {
+		known = append(known, a.Cert)
+	}
+	seen := map[*x509.Certificate]bool{}
+	var below func(c *x509.Certificate) bool
+	below = func(c *x509.Certificate) bool {
+		if bytes.Equal(c.RawSubjectPublicKeyInfo, top.RawSubjectPublicKeyInfo) {
+			return true
+		}
+		for _, up := range known {
+			if !seen[up] && c.CheckSignatureFrom(up) == nil {
+				seen[up] = true
+				if below(up) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return below(ca)
 }
 
 func managed(data []byte) bool { return strings.HasPrefix(string(data), model.ManagedHeader) }
@@ -313,6 +351,15 @@ func (s *Store) loadCA(name string) (*CA, error) {
 	if chain, err := os.ReadFile(filepath.Join(dir, "chain.pem")); err == nil {
 		ca.Chain, _ = pki.ParseCerts(chain)
 	}
+	// The copy the IKE daemons are fed from; the CA's own if that is gone.
+	for _, p := range []string{filepath.Join(s.x509crl(), name+".crl"), filepath.Join(dir, "crl.pem")} {
+		if data, err := os.ReadFile(p); err == nil {
+			if crl, err := pki.ParseCRL(data); err == nil {
+				ca.CRL = crl
+				break
+			}
+		}
+	}
 	return ca, nil
 }
 
@@ -364,7 +411,7 @@ func header(data []byte) []byte { return append([]byte(model.ManagedHeader+"\n")
 // put writes a managed file; it refuses to replace a file it does not manage.
 func put(path string, data []byte, mode os.FileMode) error {
 	if old, err := os.ReadFile(path); err == nil && !managed(old) {
-		return fmt.Errorf("%s exists and is not managed by swanctl-tui; it is never overwritten", path)
+		return fmt.Errorf("%s exists and was not written by the gateway; it is never overwritten", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), dirMode(path)); err != nil {
 		return err
@@ -388,16 +435,37 @@ func remove(path string) error {
 		return err
 	}
 	if !managed(data) {
-		return fmt.Errorf("%s is not managed by swanctl-tui; it is never deleted", path)
+		return fmt.Errorf("%s was not written by the gateway; it is never deleted", path)
 	}
 	return os.Remove(path)
 }
 
+// CheckName is the rule for the name of a new certificate or CA, and what
+// is said when a name does not keep it.
+func CheckName(name string) error {
+	switch {
+	case name == "":
+		return errors.New("a name is required")
+	case !reNewName.MatchString(name):
+		return fmt.Errorf("the name %q will not do: a name starts with a letter, holds letters, digits, - and _, and has 32 characters at most", name)
+	}
+	return nil
+}
+
+var reNewName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
+
+// SafeName reports whether a name can be that of something in the store,
+// and not a path: those of an imported chain are longer than CheckName
+// allows, and earlier releases may have allowed others.
+func SafeName(name string) bool { return reSafeName.MatchString(name) }
+
+var reSafeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
+
 func (s *Store) free(names ...string) error {
 	sn, _ := s.Load()
 	for _, n := range names {
-		if msg := model.CheckName(n); msg != "" {
-			return fmt.Errorf("name %q %s", n, msg)
+		if err := CheckName(n); err != nil {
+			return err
 		}
 		if sn.Cert(n) != nil || sn.CA(n) != nil || sn.Anchor(n) != nil {
 			return fmt.Errorf("a certificate or CA named %q already exists", n)
@@ -596,7 +664,36 @@ func (s *Store) SetTrustedAs(caName, as string) ([]Effect, error) {
 	return []Effect{{Kind: "ca", Data: ca.Cert.Raw}}, nil
 }
 
-// GenerateCRL signs a fresh CRL for one of our CAs (valid 30 days).
+// CRLValidity is how long a CRL of one of our CAs is valid; one with less
+// than CRLRenewBefore left is signed again by vgwd (D342), five days
+// before the expiry warnings (30 days, D317) would show it.
+const (
+	CRLValidity    = 90 * 24 * time.Hour
+	CRLRenewBefore = 35 * 24 * time.Hour
+)
+
+// CRLsDue lists our CAs whose CRL is to be signed again at now: it has
+// less than before left, or there is none that can be read. A CA still
+// waiting for its certificate, or whose certificate has expired, is left
+// out.
+func (sn *Snapshot) CRLsDue(now time.Time, before time.Duration) []string {
+	var out []string
+	for _, ca := range sn.CAs {
+		if ca.Cert == nil || !now.Before(ca.Cert.NotAfter) {
+			continue
+		}
+		if ca.CRL == nil || ca.CRL.NextUpdate.Before(now.Add(before)) {
+			out = append(out, ca.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// GenerateCRL signs a fresh CRL for one of our CAs, valid CRLValidity: the
+// certificates the index marks revoked, the next CRL number. It is how a
+// CRL is first made, made after a revocation, and signed again before it
+// expires (D342).
 func (s *Store) GenerateCRL(name string) ([]Effect, error) {
 	cert, key, idx, err := s.caKey(name)
 	if err != nil {
@@ -611,7 +708,7 @@ func (s *Store) GenerateCRL(name string) ([]Effect, error) {
 	}
 	idx.CRLNumber++
 	now := s.now()
-	crl, err := pki.CRL(cert, key, rev, idx.CRLNumber, now, now.Add(30*24*time.Hour))
+	crl, err := pki.CRL(cert, key, rev, idx.CRLNumber, now, now.Add(CRLValidity))
 	if err != nil {
 		return nil, err
 	}
@@ -678,7 +775,7 @@ func (s *Store) Issue(name, caName string, o pki.IssueOptions) ([]Effect, error)
 	serial := idx.take()
 	cert, key, err := pki.Issue(cc, ck, o, serial, s.now())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("CA %s: %w", caName, err)
 	}
 	idx.Issued = append(idx.Issued, Issued{Serial: fmt.Sprintf("%X", serial), Name: name, Subject: cert.Subject.String(), NotAfter: cert.NotAfter})
 	if err := s.saveIndex(caName, idx); err != nil {
@@ -694,8 +791,8 @@ func (s *Store) Issue(name, caName string, o pki.IssueOptions) ([]Effect, error)
 // replaces them. The certificate is recorded under the CA by name, kept to
 // be shown again, and can be revoked; it is not one of this gateway's.
 func (s *Store) SignRequest(caName, name string, csrData []byte, o pki.IssueOptions) (*x509.Certificate, error) {
-	if msg := model.CheckName(name); msg != "" {
-		return nil, fmt.Errorf("name %q %s", name, msg)
+	if err := CheckName(name); err != nil {
+		return nil, err
 	}
 	csr, err := pki.ParseCSR(csrData)
 	if err != nil {
@@ -725,7 +822,7 @@ func (s *Store) SignRequest(caName, name string, csrData []byte, o pki.IssueOpti
 	serial := idx.take()
 	cert, err := pki.SignCSR(cc, ck, csr, o, serial, s.now())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("CA %s: %w", caName, err)
 	}
 	hex := fmt.Sprintf("%X", serial)
 	dir := filepath.Join(s.caDir(caName), "issued")
@@ -747,7 +844,7 @@ var reSerial = regexp.MustCompile(`^[0-9A-Fa-f]{1,40}$`)
 // IssuedPEM is a certificate one of our CAs signed from a request, by its
 // serial (hexadecimal), as PEM.
 func (s *Store) IssuedPEM(caName, serial string) ([]byte, error) {
-	if !reSerial.MatchString(serial) || !reCAName.MatchString(caName) {
+	if !reSerial.MatchString(serial) || !SafeName(caName) {
 		return nil, fmt.Errorf("no certificate %s of CA %s", serial, caName)
 	}
 	b, err := os.ReadFile(filepath.Join(s.caDir(caName), "issued", strings.ToUpper(serial)+".pem"))
@@ -756,8 +853,6 @@ func (s *Store) IssuedPEM(caName, serial string) ([]byte, error) {
 	}
 	return b, nil
 }
-
-var reCAName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
 // checkRequestKey refuses keys too weak for a certificate of ours.
 func checkRequestKey(pub any) error {
@@ -773,6 +868,7 @@ func checkRequestKey(pub any) error {
 			return fmt.Errorf("the request's elliptic curve %s is not one of P-256, P-384, P-521", k.Curve.Params().Name)
 		}
 	case ed25519.PublicKey:
+	case *mldsa.PublicKey: // ML-DSA-44, -65 or -87 (D345)
 	default:
 		return fmt.Errorf("the request's key is of a kind that is not signed (%T)", pub)
 	}
@@ -819,6 +915,9 @@ func (s *Store) ImportSigned(name string, data []byte) ([]Effect, error) {
 	if !pki.KeyMatches(certs[0], key) {
 		return nil, errors.New("this certificate does not belong to the key of the request")
 	}
+	if err := s.chainFits(chainNames(name, certs[1:]), certs[1:]); err != nil {
+		return nil, err
+	}
 	eff, err := s.writeCert(name, certs[0], nil)
 	if err != nil {
 		return nil, err
@@ -829,12 +928,44 @@ func (s *Store) ImportSigned(name string, data []byte) ([]Effect, error) {
 	return append(eff, more...), err
 }
 
+// chainNames are the names the issuer certificates that came with a
+// certificate are stored under: <name>-chain<N>.
+func chainNames(name string, chain []*x509.Certificate) []string {
+	var out []string
+	for i := range chain {
+		out = append(out, fmt.Sprintf("%s-chain%d", name, i+1))
+	}
+	return out
+}
+
+// chainFits reports why certificates cannot be stored as trusted CAs under
+// the names: one is no CA, or the name is another object's. A trusted CA
+// is never replaced by an import: what trusts it names it, LDAP
+// authentication among others, which only a superuser sets (D359). The
+// same certificate under the same name is there already, and fits.
+func (s *Store) chainFits(names []string, certs []*x509.Certificate) error {
+	sn, _ := s.Load()
+	for i, n := range names {
+		c := certs[i]
+		if !c.IsCA {
+			return fmt.Errorf("%s, in the chain, is not a CA certificate", c.Subject)
+		}
+		if a := sn.Anchor(n); a != nil && a.Cert != nil && a.Cert.Equal(c) {
+			continue
+		}
+		if err := s.free(n); err != nil {
+			return fmt.Errorf("%s, in the chain, would be stored as %s: %w", c.Subject, n, err)
+		}
+	}
+	return nil
+}
+
 // addChain stores issuer certificates that came with a certificate as
-// trusted CAs named <name>-chain<N>.
+// trusted CAs; chainFits was asked first.
 func (s *Store) addChain(name string, chain []*x509.Certificate) ([]Effect, error) {
 	var eff []Effect
-	for i, c := range chain {
-		n := fmt.Sprintf("%s-chain%d", name, i+1)
+	for i, n := range chainNames(name, chain) {
+		c := chain[i]
 		if err := put(s.AnchorPath(n), pki.CertPEM(c), 0o644); err != nil {
 			return eff, err
 		}
@@ -870,6 +1001,9 @@ func (s *Store) ImportCertKey(name string, certData, keyData []byte, p12Pass str
 	}
 	if !pki.KeyMatches(certs[0], key) {
 		return nil, errors.New("the key does not belong to the certificate")
+	}
+	if err := s.chainFits(chainNames(name, certs[1:]), certs[1:]); err != nil {
+		return nil, err
 	}
 	eff, err := s.writeCert(name, certs[0], key)
 	if err != nil {
@@ -936,16 +1070,24 @@ func (s *Store) ImportAnchor(name string, data []byte) ([]Effect, error) {
 	if err != nil {
 		return nil, err
 	}
-	var eff []Effect
+	// Everything is checked before anything is written.
+	var names []string
 	for i, c := range certs {
 		if !c.IsCA {
-			return eff, fmt.Errorf("%s is not a CA certificate; import it as a peer certificate instead", c.Subject)
+			return nil, fmt.Errorf("%s is not a CA certificate; import it as a peer certificate instead", c.Subject)
 		}
 		n := name
 		if i > 0 {
 			n = fmt.Sprintf("%s-%d", name, i+1)
 		}
-		if err := put(s.AnchorPath(n), pki.CertPEM(c), 0o644); err != nil {
+		names = append(names, n)
+	}
+	if err := s.chainFits(names, certs); err != nil {
+		return nil, err
+	}
+	var eff []Effect
+	for i, c := range certs {
+		if err := put(s.AnchorPath(names[i]), pki.CertPEM(c), 0o644); err != nil {
 			return eff, err
 		}
 		eff = append(eff, Effect{Kind: "ca", Data: c.Raw})
@@ -953,12 +1095,19 @@ func (s *Store) ImportAnchor(name string, data []byte) ([]Effect, error) {
 	return eff, nil
 }
 
-// ImportCRL stores a CRL for a trusted CA after checking its signature.
+// ImportCRL stores a CRL for a trusted CA after checking its signature,
+// and that it takes no revocation back (D361): a CRL is public, so anybody
+// can send an old one again. It must not be older than the one stored, nor
+// past its next update, nor a delta, which holds only what changed. The
+// CRL of a CA of the gateway is signed here and never imported.
 func (s *Store) ImportCRL(anchor string, data []byte) ([]Effect, error) {
 	sn, _ := s.Load()
 	a := sn.Anchor(anchor)
 	if a == nil {
 		return nil, fmt.Errorf("no trusted CA named %s", anchor)
+	}
+	if a.OurCA {
+		return nil, fmt.Errorf("%s is a CA of this gateway: the gateway signs its revocation list itself; revoke a certificate under Certificate Authorities", anchor)
 	}
 	crl, err := pki.ParseCRL(data)
 	if err != nil {
@@ -967,10 +1116,40 @@ func (s *Store) ImportCRL(anchor string, data []byte) ([]Effect, error) {
 	if err := crl.CheckSignatureFrom(a.Cert); err != nil {
 		return nil, fmt.Errorf("this CRL was not signed by %s", anchor)
 	}
+	if pki.IsDeltaCRL(crl) {
+		return nil, errors.New("this is a delta CRL, which holds only what changed since a full one; import the full one")
+	}
+	if now := s.now(); !crl.NextUpdate.IsZero() && now.After(crl.NextUpdate) {
+		return nil, fmt.Errorf("this CRL is out of date: the next one was due on %s; get the present one from the CA", crl.NextUpdate.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	if old := a.CRL; old != nil && old.CheckSignatureFrom(a.Cert) == nil && olderCRL(crl, old) {
+		return nil, fmt.Errorf("this CRL (%s) is older than the one stored (%s): certificates revoked since would be accepted again", crlName(crl), crlName(old))
+	}
+	// What was checked is what is stored: nothing else that came with it.
+	data = pki.CRLPEM(crl)
 	if err := put(filepath.Join(s.x509crl(), anchor+".crl"), data, 0o644); err != nil {
 		return nil, err
 	}
 	return []Effect{{Kind: "crl", Data: data}}, nil
+}
+
+// olderCRL reports whether a CRL is older than another of the same CA: by
+// the number, which only grows (RFC 5280 §5.2.3), then by the date.
+func olderCRL(crl, than *x509.RevocationList) bool {
+	if crl.Number != nil && than.Number != nil {
+		if c := crl.Number.Cmp(than.Number); c != 0 {
+			return c < 0
+		}
+	}
+	return crl.ThisUpdate.Before(than.ThisUpdate)
+}
+
+func crlName(crl *x509.RevocationList) string {
+	at := "of " + crl.ThisUpdate.UTC().Format("2006-01-02 15:04 UTC")
+	if crl.Number != nil {
+		return "number " + crl.Number.String() + " " + at
+	}
+	return at
 }
 
 // DeleteAnchor removes a trusted CA (and its CRL).
@@ -1165,7 +1344,8 @@ func (s *Store) chainOf(sn *Snapshot, cert *x509.Certificate) []*x509.Certificat
 
 // ExpiryItem is something of the PKI that stops being valid at a date:
 // a certificate, a CA, a trusted CA, or the CRL of a trusted CA, which
-// must be refreshed by its next update (D317).
+// must be refreshed by its next update (D317), or of one of our CAs,
+// which vgwd signs again before then (D342).
 type ExpiryItem struct {
 	Kind string
 	Name string
@@ -1178,11 +1358,13 @@ const (
 	KindCA        = "CA"
 	KindTrustedCA = "trusted CA"
 	KindCRL       = "CRL of trusted CA"
+	KindOwnCRL    = "CRL of CA"
 )
 
 // Expiring lists what expires within d of now, or has expired, soonest
 // first. The trusted copy of one of the gateway's own CAs is listed once,
-// as the CA; a CRL with no next update never goes stale.
+// as the CA, and its CRL as the CA's; a CRL with no next update never goes
+// stale, and one that outlives its CA is not listed (the CA is).
 func (sn *Snapshot) Expiring(now time.Time, d time.Duration) []ExpiryItem {
 	var out []ExpiryItem
 	add := func(kind, name string, at time.Time) {
@@ -1198,6 +1380,9 @@ func (sn *Snapshot) Expiring(now time.Time, d time.Duration) []ExpiryItem {
 	for _, c := range sn.CAs {
 		if c.Cert != nil {
 			add(KindCA, c.Name, c.Cert.NotAfter)
+			if c.CRL != nil && c.CRL.NextUpdate.Before(c.Cert.NotAfter) {
+				add(KindOwnCRL, c.Name, c.CRL.NextUpdate)
+			}
 		}
 	}
 	for _, a := range sn.Anchors {

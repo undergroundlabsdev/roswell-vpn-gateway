@@ -30,6 +30,91 @@ negotiated again). Record the release's directory again in the same commit.
 
 ## What is here
 
+- `1.12.0`: the configuration of `1.11.3` again, and its output is 1.11.3's
+  to the letter. 1.12.0 carries D361 to D365 (the rest of the security
+  scan's fixes and what two reviews found in them) and D366: logins, SSH by
+  key, the PKI, the cluster's CA, backups and what is shown. None of it is
+  part of what a commit gives the operating system, so an upgrade restarts
+  no IKE daemon and no routing daemon.
+- `1.11.3`: the configuration of `1.11.2` again, and its output is 1.11.2's
+  to the letter. 1.11.3 carries D359 (the first round of the security
+  scan's fixes): what it refuses, an address with a zone or an import over
+  a trusted CA, is in no configuration that worked; and D360 (the setup
+  wizard's DHCP client outlives the wizard).
+- `1.11.2`: the configuration of `1.11.1` again, and its output is 1.11.1's
+  to the letter. 1.11.2 carries D357 (the install disc's BIOS boot menu and
+  the setup wizard's list of default gateways) and D358 (`vgw show` alone),
+  none of which is part of what a commit gives the operating system.
+- `1.11.1`: the configuration of `1.11.0` again. 1.11.1 changes what every
+  VPN Connection that starts by itself gives its IKE daemon:
+  `close_action = trap` where it was `close_action = start` (D355): the
+  daemon no longer starts such a tunnel again by itself when the peer
+  closes it; vgwd does, when the tunnel is gone, and also after a peer
+  refused it, and closes a second IKE SA. Every directory's expected files
+  were recorded again for it, that line alone. At the upgrade each such
+  VPN Connection's CHILD SA is closed and negotiated again once, as the
+  daemon is given the changed child (its IKE SA stays). Nothing else
+  changes: the web certificate's names (D355) and the masked `vgw show`
+  are not part of what a commit gives the operating system.
+- `1.11.0`: the configuration of `1.10.0` again, and its output is
+  1.10.0's (so 1.9.2's) to the letter. 1.11.0 carries D347: it requires the
+  project's FRR 10.7.1 and retires the workarounds of D338 (the start order
+  in FRR's daemons file, which this test does not render) and D343 (a
+  removed Virtual Router's device is deleted again, which happens only when
+  an instance leaves the configuration, not in what one configuration
+  gives); neither changes what a configuration gives the IKE daemons, FRR
+  or the packet filter. The watchdog's fix (D348) and the notes of D346
+  and D349 give nothing here either. First recorded on a branch made from
+  1.9.2;
+  recorded again from 1.10.0's configuration (the same as 1.9.2's) at the
+  merge: unchanged, and the same as 1.10.0's expected files byte for byte.
+- `1.10.0`: the configuration of `1.9.2` again, and its output is 1.9.2's
+  to the letter. 1.10.0 carries 1.9.3's package fix (D344) and adds ML-DSA
+  to the PKI (D345, D346): the key of a CA or certificate, and an IKE daemon
+  given an ML-DSA certificate takes larger messages (`max_packet` in its
+  strongswan.conf, which this test does not render; a daemon with none
+  keeps its settings of before). A configuration names certificates by
+  name, so what it gives is the same. The peer constraint of D346
+  (`auth = mldsa...-identity` in the remote section) is rendered only for
+  a VPN Connection whose own certificate is ML-DSA, which the lab's
+  configuration has none of (and this test gives the renderer no keys);
+  the web interface's certificates (`web_certificates` in a gateway's
+  section) are not part of what a commit gives the operating system here.
+  Recorded again after D346: unchanged. Not published: folded into
+  1.11.0.
+- `1.9.3`: the configuration of `1.9.2` again, and its output is 1.9.2's
+  to the letter. 1.9.3 changes only the package's scripts: dpkg forgets
+  the conffile 1.9.2 no longer has, the old watchdog's AppArmor profile
+  (D344). Not published: folded into 1.10.0.
+- `1.9.2`: the configuration of `1.9.1` again, and its output is 1.9.1's
+  to the letter. 1.9.2 carries D334 to D343: vtysh without a history file
+  (D334), the watchdog's restart timing (D335), /usr/sbin in every login
+  shell's PATH (D336), bash completion (D337), FRR's start order in its
+  daemons file (D338), six small fixes (D339; the IKE daemons' one syslog
+  logger is in their strongswan.conf, which this test does not render),
+  the dpkg trigger and `vgw restart ike` (D340), the watchdog renamed
+  (D341), own CAs' CRLs signed again (D342) and a removed Virtual Router's
+  device kept until the next boot (D343). None changes what a
+  configuration gives the IKE daemons, FRR or the packet filter.
+- `1.9.1`: the configuration of `1.9.0` again; 1.9.1 carries D331 to D333
+  (a commit closes the tunnels it ends before the packet filter, vgwd
+  starts without a name server, the built-in profiles revised); the lab's
+  configuration names the built-ins by their old names, and its output is
+  the same as `1.9.0`'s to the letter. `before-1.2.0` was recorded again for
+  the one wanted difference of D333: its enabled `p1-lab-pq` uses
+  `p2-NSA-CNSA2-GCM-256`, which now requires ML-KEM-1024
+  (`esp_proposals = aes256gcm16-ecp384-ke1_mlkem1024`).
+- `1.9.0`: the configuration of `1.8.0` again; 1.9.0 ships and requires the
+  project's strongSwan 6.2.0 (D330), which changes nothing a configuration
+  gives.
+- `1.8.0`: the lab's configuration without the IKEv1 VPN Connection
+  `p1-site2-v1` and its profiles, as the lab had it when IKEv1 was refused
+  at a commit (D328). Earlier releases' configurations still have IKEv1:
+  the test lets them have that one problem, as vgwd applies a running
+  configuration at start without validating it.
+- `1.7.2`: the configuration of `1.7.1` again; 1.7.2 has systemd open the
+  encrypted swap at boot (D327), which changes nothing a configuration
+  gives.
 - `1.7.1`: the configuration of `1.7.0` again; 1.7.1 keeps the name servers
   of DHCP in the setup wizard (D325), which changes nothing a configuration
   gives.

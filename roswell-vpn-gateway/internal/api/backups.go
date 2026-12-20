@@ -4,10 +4,15 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
+	"roswell-vpn-gateway/internal/accounts"
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/ldapauth"
+	"roswell-vpn-gateway/internal/radiusauth"
+	"roswell-vpn-gateway/internal/tacacsauth"
 )
 
 // The scheduled backups through the API (D320). Reading them is for every
@@ -48,10 +53,19 @@ func (s *Server) backupsPut(w http.ResponseWriter, r *http.Request, sess *sessio
 	if !s.need(w, sess, isSuper) {
 		return
 	}
-	var in config.Backups
-	if !read(w, r, &in) {
+	var req struct {
+		config.Backups
+		// Password of the account, again, when where the backups go or
+		// their passphrase changes (D361).
+		Password string `json:"password"`
+	}
+	if !read(w, r, &req) {
 		return
 	}
+	in := req.Backups
+	// A passphrase that is typed is a change, also when it is the one that
+	// is stored: the question for the password would tell (D363).
+	entered := typed(in.Passphrase)
 	c, _, ok := s.load(w, sess, "candidate")
 	if !ok {
 		return
@@ -68,11 +82,99 @@ func (s *Server) backupsPut(w http.ResponseWriter, r *http.Request, sess *sessio
 			return
 		}
 	}
-	c.Backups = &in
+	if (entered || !in.SameDestination(c.Backups)) && !s.proven(w, sess, req.Password, "where the backups go, or their passphrase, changes") {
+		return
+	}
+	c.Backups, c.Typed = &in, entered
 	if !in.Enabled && in.Server == "" {
 		c.Backups = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
+}
+
+// proven checks the password of the account again, for what a session alone
+// is not enough for (D361): a stolen session, or a browser left open, must
+// not be able to send the gateway's keys away. An admin of a directory, or
+// of a RADIUS or TACACS+ server, proves it there. It answers the request
+// itself when the password is missing or not right.
+func (s *Server) proven(w http.ResponseWriter, sess *session, password, why string) bool {
+	if password == "" {
+		fail(w, http.StatusForbidden, "password", "type the password of your account again: "+why)
+		return false
+	}
+	if sess.source == "" {
+		if !s.ownProven(w, sess, password, why, http.StatusForbidden, "password", "the password of your account is not right") {
+			return false
+		}
+	} else if !s.provenOutside(sess, password) {
+		s.sourceFailed(sess.limitKey)
+		audit(sess.name, sess.from, "the password typed again was not right (%s)", why)
+		fail(w, http.StatusForbidden, "password", "the password of your account is not right")
+		return false
+	}
+	return true
+}
+
+// ownProven checks the password of the account of the gateway's own that a
+// session is of. It costs a turn at the password hash, as a login does, and
+// nothing while the account's passwords are refused from there (D363): a
+// session of any role could otherwise keep every processor busy. A wrong
+// one counts as at the login. It answers the request itself when it is not
+// right, with the status and the words given.
+func (s *Server) ownProven(w http.ResponseWriter, sess *session, password, why string, status int, code, wrong string) bool {
+	if err := s.Accounts.Refused(sess.name, sess.limitKey); err != nil {
+		fail(w, http.StatusTooManyRequests, "locked", "the password was not checked: "+err.Error())
+		return false
+	}
+	done, ok := s.hashTurn(w, sess.limitKey)
+	if !ok {
+		return false
+	}
+	_, err := s.Accounts.CheckPasswordOf(sess.name, password, sess.limitKey)
+	done()
+	if err != nil {
+		s.sourceFailed(sess.limitKey)
+		audit(sess.name, sess.from, "the password typed again was not right (%s)%s", why, s.closedNow(sess.name, sess.limitKey))
+		fail(w, status, code, wrong)
+	}
+	return err == nil
+}
+
+// provenOutside asks the server that knows an admin for the password. The
+// attempt is counted before it is asked (D363).
+func (s *Server) provenOutside(sess *session, password string) bool {
+	undo, err := s.Accounts.ExternalTry(sess.name, sess.limitKey)
+	if err != nil {
+		return false
+	}
+	wrong := false
+	defer func() {
+		if !wrong {
+			undo()
+		}
+	}()
+	a, err := s.adminAuth("running")
+	if err != nil {
+		return false
+	}
+	switch {
+	case sess.source == accounts.SourceLDAP && a.LDAP != nil:
+		var res ldapauth.Result
+		res, _, err = s.askDirectory(a.LDAP, sess.asked, password, true)
+		if err == nil && !s.Accounts.Is(sess.name, identityOf(res)) {
+			return false
+		}
+		wrong = errors.Is(err, ldapauth.ErrCredentials)
+	case sess.source == accounts.SourceRADIUS && a.RADIUS != nil:
+		_, _, err = s.askRADIUS(a.RADIUS, sess.asked, password)
+		wrong = errors.Is(err, radiusauth.ErrCredentials)
+	case sess.source == accounts.SourceTACACS && a.TACACS != nil:
+		_, _, err = s.askTACACS(a.TACACS, sess.asked, password, sess.from)
+		wrong = errors.Is(err, tacacsauth.ErrCredentials)
+	default:
+		return false
+	}
+	return err == nil
 }
 
 // backupsAct: scan the server's keys, test the settings of the candidate,
@@ -95,7 +197,17 @@ func (s *Server) backupsAct(w http.ResponseWriter, r *http.Request, sess *sessio
 			in.Port = 22
 		}
 		req.Sub, req.Name, req.Port = "scan", in.Server, in.Port
-	case "test", "run":
+	case "test":
+		req.Sub = action
+	case "run":
+		// A backup is a gateway bundle: as its export, it takes the
+		// password of the account, not a session alone (D361).
+		var in struct {
+			Password string `json:"password"`
+		}
+		if !read(w, r, &in) || !s.proven(w, sess, in.Password, "a backup is made now") {
+			return
+		}
 		req.Sub = action
 	default:
 		fail(w, http.StatusNotFound, "not_found", "unknown action")

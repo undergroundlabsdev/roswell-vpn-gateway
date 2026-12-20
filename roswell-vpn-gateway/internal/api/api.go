@@ -30,6 +30,7 @@ import (
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/filterrender"
+	"roswell-vpn-gateway/internal/plain"
 	"roswell-vpn-gateway/internal/totp"
 )
 
@@ -45,15 +46,26 @@ const (
 type Backend func(control.Request) (*control.Response, error)
 
 type session struct {
-	name, role    string
+	name, role string
+	// asked is the name that was typed, for an admin outside the gateway:
+	// the account may have another of the same person's (D361).
+	asked         string
 	created, seen time.Time
 	// source: who knows the admin, when it is not the gateway (D279);
 	// checked is when that was last asked whether it still does (D280).
+	// answered is when the directory last said so, and unasked that it could
+	// not be asked since; gives is the role the settings give now for what a
+	// RADIUS or TACACS+ server said at the login (D363).
 	source       string
 	checked      time.Time
+	answered     time.Time
+	unasked      bool
+	gives        func(control.AdminAuth) (role string, on bool)
 	enrolling    bool // password proved, second factor being set up
-	changing     bool // a given-out password proved: a new one must be chosen first (D253)
 	awaitingCode bool // password proved, code not yet given
+	// secret is the second factor this login was given to set up: the code
+	// confirms that one and no other (D363).
+	secret []byte
 	// task names the session in TACACS+ accounting once its login is
 	// complete (D299); empty before.
 	task string
@@ -86,8 +98,29 @@ type Server struct {
 	TACACS     TACACS
 	Accounting Accounting
 
+	// externalMu: one login of an admin outside the gateway finds or makes
+	// its account at a time (D361).
+	externalMu sync.Mutex
+	// changeMu: one change of the candidate at a time (D363).
+	changeMu sync.Mutex
+
 	mu       sync.Mutex
 	sessions map[string]*session
+	// down: the servers outside the gateway, by source, that could not be
+	// asked when they last were (D361).
+	down map[string]bool
+	// loginsReady: vgwd has put the accounts and their keys in force for
+	// SSH (D362); syncNow wakes the exchange with it.
+	loginsReady bool
+	// keysUnread: why sshd takes none of the gateway's keys, as vgwd said
+	// last (D366).
+	keysUnread string
+	clustered  bool // as vgwd said last
+	// adoptLater: why the keys of a home directory could not be stored yet,
+	// by account (D364).
+	adoptLater map[string]string
+	syncOnce   sync.Once
+	syncNow    chan struct{}
 	// The limits of a login that are not an account's (D296).
 	limitsOnce sync.Once
 	lim        *loginLimits
@@ -153,7 +186,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/login-page/notice", s.auth(s.loginNoticeGet))
 	mux.HandleFunc("PUT /api/v1/login-page/image/{which}", s.auth(s.loginImagePut))
 	mux.HandleFunc("DELETE /api/v1/login-page/image/{which}", s.auth(s.loginImageDelete))
-	mux.HandleFunc("POST /api/v1/login/password", s.loginPassword)
 	mux.HandleFunc("POST /api/v1/login/code", s.loginCode)
 	mux.HandleFunc("POST /api/v1/login/enrol", s.loginEnrol)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
@@ -184,6 +216,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/backups", s.auth(s.backupsPut))
 	mux.HandleFunc("POST /api/v1/backups/{action}", s.auth(s.backupsAct))
 	mux.HandleFunc("PUT /api/v1/syslog", s.auth(s.syslogPut))
+	mux.HandleFunc("GET /api/v1/web-certificates", s.auth(s.webCertsGet))
+	mux.HandleFunc("PUT /api/v1/web-certificates", s.auth(s.webCertsPut))
 	mux.HandleFunc("PUT /api/v1/snmp", s.auth(s.snmpPut))
 	mux.HandleFunc("PUT /api/v1/snmp/users/{name}", s.auth(s.snmpUserPut))
 	mux.HandleFunc("DELETE /api/v1/snmp/users/{name}", s.auth(s.snmpUserDelete))
@@ -247,6 +281,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/pki", s.auth(s.pkiPost))
 	mux.HandleFunc("GET /api/v1/accounts", s.auth(s.accountsGet))
 	mux.HandleFunc("POST /api/v1/accounts", s.auth(s.accountsPost))
+	mux.HandleFunc("POST /api/v1/accounts/keys", s.auth(s.keysPost))
 	mux.HandleFunc("POST /api/v1/password", s.auth(s.ownPassword))
 	mux.HandleFunc("POST /local/v1/accounts", s.localAccounts)
 	mux.HandleFunc("POST /local/v1/ssh", s.sshLogin)
@@ -333,8 +368,7 @@ type loginReply struct {
 	Token string `json:"token"`
 	Name  string `json:"name,omitempty"`
 	Role  string `json:"role,omitempty"`
-	// Next says what the login still needs: "" (done), "code", "enrol", or
-	// "password": a new password must be chosen first (D253).
+	// Next says what the login still needs: "" (done), "code" or "enrol".
 	Next   string `json:"next,omitempty"`
 	Secret string `json:"secret,omitempty"` // enrol: for the authenticator app
 	URI    string `json:"uri,omitempty"`
@@ -352,18 +386,20 @@ func fromAddr(s string) string {
 // audit writes a line of the audit record (D319): who, from where, what.
 // The journal keeps it; remote syslog sends it on; the Logs page shows it.
 func audit(who, from, format string, a ...any) {
+	if len(who) > maxWho {
+		who = who[:maxWho] + " [cut]"
+	}
 	log.Printf("audit: %s from %s: %s", oneLine(who), oneLine(from), oneLine(fmt.Sprintf(format, a...)))
 }
 
+// maxWho is how much of a name the log takes: more than any account can
+// have (a directory's name, with its domain, 193 characters). What was
+// typed at the login page is logged before anybody is known (D359).
+const maxWho = 200
+
 // oneLine keeps a value from the outside on one line of the log.
 func oneLine(s string) string {
-	s = strings.ToValidUTF8(s, "?")
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return '?'
-		}
-		return r
-	}, s)
+	return plain.Line(s)
 }
 
 // accountChange says in words what was done to an account, for the log.
@@ -379,16 +415,27 @@ func accountChange(op, role string) string {
 		return "the second factor was removed"
 	case "delete":
 		return "deleted"
+	case "allow":
+		return "allowed for an admin outside the gateway, whose next login sets a second factor up"
 	}
 	return op
 }
 
 // loginFailed is the one answer to a login that failed (D293).
-const loginFailed = "the name, password or code is not right, or the account is locked for 15 minutes after too many failed logins"
+const loginFailed = "the name, password or code is not right, or logins to this account from your address are refused for a while after too many failed ones"
 
-// loginError answers a login that did not succeed. A locked account gets
-// the answer a wrong password gets, so that nobody can learn from it which
-// names have an account; the message says that a lock may be the reason.
+// outsideDown is added to that answer while a server outside the gateway
+// cannot be asked, whatever name was typed (D361).
+const outsideDown = "The gateway cannot reach %s now; its own accounts still work"
+
+// refusalStep: a refused login is answered at a whole step after it came.
+// Tests take none.
+var refusalStep = 250 * time.Millisecond
+
+// loginError answers a login that did not succeed. One that was refused
+// unchecked gets the answer a wrong password gets, so that nobody can learn
+// from it which names have an account; the message says that this may be
+// the reason.
 func loginError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, accounts.ErrLogin), errors.Is(err, accounts.ErrLocked):
@@ -401,59 +448,115 @@ func loginError(w http.ResponseWriter, err error) {
 // login checks the password. A session then exists that can do nothing but
 // give the code, or set a second factor up if the account has none.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Name, Password, From string }
+	var req struct {
+		Name, Password, From string
+		// Crowded: the IPv6 network the address is in sends more logins than
+		// the web server lets through, which does not know who logs in from
+		// where. Those who did lately are told apart here (D364).
+		Crowded bool
+	}
 	if !read(w, r, &req) {
 		return
 	}
 	from := fromAddr(req.From)
 	key := s.sourceKey(r, from)
-	if s.sourceLocked(key) {
+	if req.Crowded && key != "" && !s.Accounts.KnownSource(key) {
+		fail(w, http.StatusTooManyRequests, "too_many", "too many logins from that network; wait a minute and try again")
+		return
+	}
+	// Counted as a failure of the address before anything is checked, and
+	// taken back when it was none (D363).
+	notFailed, ok := s.sourceTry(key)
+	if !ok {
 		audit(req.Name, from, "login refused: too many failed logins from there")
 		loginError(w, accounts.ErrLocked)
 		return
 	}
+	// A refused login gets one answer after one time, whoever the name is:
+	// an account of the gateway's own, somebody outside, locked, or nobody
+	// (D361). Each costs one password hash here and one question to the
+	// servers outside, when there are any, whether they answer or not.
+	began := time.Now()
+	refuse := func(a control.AdminAuth, hashed, asked bool) {
+		if !asked && key != "" {
+			s.askOutside(a, nobody, noPassword(), from)
+		}
+		if !hashed {
+			done, ok := s.hashTurn(w, key)
+			if !ok {
+				return
+			}
+			s.Accounts.Spend(req.Password)
+			done()
+		}
+		// What is left, a write more or less, goes under in the step.
+		if over := time.Since(began) % refusalStep; over > 0 {
+			time.Sleep(refusalStep - over)
+		}
+		msg := loginFailed
+		if down := s.downNow(a); down != "" {
+			msg += ". " + fmt.Sprintf(outsideDown, down)
+		}
+		fail(w, http.StatusUnauthorized, "login_failed", msg)
+	}
+	outside := func() control.AdminAuth {
+		a, derr := s.adminAuth("running")
+		if derr != nil {
+			log.Printf("login: where admins are known beside the gateway could not be read: %v", derr)
+			return control.AdminAuth{}
+		}
+		return a
+	}
 	// An account of the gateway's own comes first, always (D279): only a
 	// name that has none is asked of a directory, when one is set up.
 	var had *accounts.Account
-	if a, gerr := s.Accounts.Get(strings.ToLower(strings.TrimSpace(req.Name))); gerr == nil {
+	asked := strings.ToLower(strings.TrimSpace(req.Name))
+	if a, gerr := s.Accounts.Get(asked); gerr == nil {
 		had = &a
+	} else if a, gerr := s.Accounts.Get(s.Accounts.LoggedInAs(asked)); gerr == nil {
+		had = &a // a directory's admin, by the name the entry has there now (D364)
 	}
-	if had == nil || had.Source != "" {
-		if a, derr := s.adminAuth("running"); derr != nil {
-			log.Printf("login: where admins are known beside the gateway could not be read: %v", derr)
-		} else if a.LDAP != nil || a.RADIUS != nil || a.TACACS != nil {
-			s.loginExternal(w, a, req.Name, req.Password, had, from, key)
+	var a control.AdminAuth
+	own := had != nil && had.Source == ""
+	if !own {
+		if a = outside(); a.LDAP != nil || a.RADIUS != nil || a.TACACS != nil {
+			s.loginExternal(w, a, req.Name, req.Password, had, from, key, notFailed, func(asked bool) { refuse(a, false, asked) })
 			return
 		}
 	}
-	done, ok := s.hashTurn(w)
+	done, ok := s.hashTurn(w, key)
 	if !ok {
+		notFailed()
 		return
 	}
-	acct, err := s.Accounts.CheckPasswordOf(req.Name, req.Password)
+	acct, err := s.Accounts.CheckPasswordOf(req.Name, req.Password, key)
 	done()
 	if err != nil {
-		s.sourceFailed(key)
 		// The audit trail of SPEC §9: every login, refused or not.
 		why := "wrong name or password"
 		if errors.Is(err, accounts.ErrLocked) {
-			why = "the account is locked"
+			why = "unchecked, " + err.Error()
+		} else if own {
+			why += s.closedNow(had.Name, key)
 		}
 		audit(req.Name, from, "login refused: %s", why)
-		loginError(w, err)
+		if !errors.Is(err, accounts.ErrLogin) && !errors.Is(err, accounts.ErrLocked) {
+			loginError(w, err)
+			return
+		}
+		if own {
+			a = outside()
+		}
+		refuse(a, true, false)
 		return
 	}
+	notFailed()
 	audit(acct.Name, from, "login: password accepted")
 	s.confirmConversion()
 	now := s.now()
 	sess := &session{name: acct.Name, role: acct.Role, created: now, seen: now, from: from, limitKey: key}
-	var out loginReply
-	if acct.MustChange {
-		// The password is one that was given out: this session can choose
-		// a new one, and do nothing else.
-		sess.changing = true
-		out = loginReply{Next: "password", Name: acct.Name}
-	} else if out, err = s.secondStep(sess, acct); err != nil {
+	out, err := s.secondStep(sess, acct)
+	if err != nil {
 		loginError(w, err)
 		return
 	}
@@ -462,6 +565,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// closedNow says, for the log, what a failure that was just counted closed.
+func (s *Server) closedNow(name, key string) string {
+	if err := s.Accounts.Refused(name, key); err != nil {
+		return "; from now on " + err.Error()
+	}
+	return ""
 }
 
 // confirmConversion tells vgwd that an admin's password was accepted: a
@@ -490,51 +601,9 @@ func (s *Server) secondStep(sess *session, acct accounts.Account) (loginReply, e
 	if err != nil {
 		return out, err
 	}
-	sess.enrolling = true
+	sess.enrolling, sess.secret = true, secret
 	out.Next, out.Secret, out.URI = "enrol", totp.Encode(secret), totp.URI(Issuer, acct.Name, secret)
 	return out, nil
-}
-
-// loginPassword replaces a password that was given out (D253), and then
-// goes on as a login does.
-func (s *Server) loginPassword(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Password string }
-	if !read(w, r, &req) {
-		return
-	}
-	sess, tok := s.find(r)
-	if sess == nil || !sess.changing {
-		fail(w, http.StatusUnauthorized, "login_failed", "log in with name and password first")
-		return
-	}
-	if s.Accounts.SamePassword(sess.name, req.Password) || req.Password == accounts.InitialPassword {
-		fail(w, http.StatusUnprocessableEntity, "password_refused", "choose a password that is not the one you logged in with")
-		return
-	}
-	if err := accounts.CheckPassword(req.Password); err != nil {
-		fail(w, http.StatusUnprocessableEntity, "password_refused", err.Error())
-		return
-	}
-	if err := s.Accounts.SetPassword(sess.name, req.Password); err != nil {
-		loginError(w, err)
-		return
-	}
-	acct, err := s.Accounts.Get(sess.name)
-	if err != nil {
-		loginError(w, err)
-		return
-	}
-	s.mu.Lock()
-	sess.changing = false
-	out, err := s.secondStep(sess, acct)
-	s.mu.Unlock()
-	if err != nil {
-		loginError(w, err)
-		return
-	}
-	out.Token = tok
-	audit(sess.name, sess.from, "the password that was given out has been replaced")
-	reply(w, http.StatusOK, out)
 }
 
 func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
@@ -547,12 +616,18 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "login_failed", "log in with name and password first")
 		return
 	}
-	if err := s.Accounts.CheckCode(sess.name, req.Code); err != nil {
+	s.takeUsedCodes()
+	if err := s.Accounts.CheckCode(sess.name, req.Code, sess.limitKey); err != nil {
 		s.sourceFailed(sess.limitKey)
-		audit(sess.name, sess.from, "login refused: wrong code, or the account is locked")
+		why := "wrong code" + s.closedNow(sess.name, sess.limitKey)
+		if errors.Is(err, accounts.ErrLocked) {
+			why = "the code was not checked, " + err.Error()
+		}
+		audit(sess.name, sess.from, "login refused: %s", why)
 		loginError(w, err)
 		return
 	}
+	s.accountsChanged() // the other member is told that the code is used (D363)
 	audit(sess.name, sess.from, "login done, role %s", sess.role)
 	s.mu.Lock()
 	sess.awaitingCode = false
@@ -576,13 +651,34 @@ func (s *Server) loginEnrol(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "login_failed", "log in with name and password first")
 		return
 	}
-	if err := s.Accounts.ConfirmEnrolment(sess.name, req.Code); err != nil {
-		fail(w, http.StatusUnauthorized, "code_wrong", err.Error())
+	if err := s.Accounts.ConfirmEnrolment(sess.name, req.Code, sess.limitKey, sess.secret); err != nil {
+		code, why := "code_wrong", "wrong code for the new second factor"+s.closedNow(sess.name, sess.limitKey)
+		switch {
+		case errors.Is(err, accounts.ErrEnrolCode):
+			s.sourceFailed(sess.limitKey)
+		case errors.Is(err, accounts.ErrLocked):
+			code, why = "locked", "the code was not checked, "+err.Error()
+		default:
+			// This half login is over: the account has another second factor.
+			code, why = "login_over", err.Error()
+			s.drop(tok)
+		}
+		audit(sess.name, sess.from, "login refused: %s", why)
+		fail(w, http.StatusUnauthorized, code, err.Error())
 		return
 	}
+	s.accountsChanged()
 	audit(sess.name, sess.from, "login done, a second factor was set up, role %s", sess.role)
+	// Every other login of the account that stopped half way ends: the
+	// second factor in force is none they were given.
 	s.mu.Lock()
-	sess.enrolling = false
+	sess.enrolling, sess.secret = false, nil
+	for k, v := range s.sessions {
+		if v.name == sess.name && v != sess && (v.enrolling || v.awaitingCode) {
+			delete(s.sessions, k)
+			s.ended(v)
+		}
+	}
 	s.mu.Unlock()
 	tok, err := s.rotate(tok)
 	if err != nil {
@@ -614,7 +710,7 @@ func (s *Server) auth(h authed) http.HandlerFunc {
 		if sess != nil {
 			// The flags change under the lock (the second factor given).
 			s.mu.Lock()
-			halfway := sess.awaitingCode || sess.enrolling || sess.changing
+			halfway := sess.awaitingCode || sess.enrolling
 			s.mu.Unlock()
 			if halfway {
 				sess = nil
@@ -623,6 +719,12 @@ func (s *Server) auth(h authed) http.HandlerFunc {
 		if sess == nil {
 			fail(w, http.StatusUnauthorized, "not_logged_in", "log in first")
 			return
+		}
+		// A change reads the candidate and writes it back: two at the same
+		// moment, such as a button pressed twice, take turns (D363).
+		if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+			s.changeMu.Lock()
+			defer s.changeMu.Unlock()
 		}
 		h(w, r, sess)
 	}
@@ -653,11 +755,21 @@ func (s *Server) ask(w http.ResponseWriter, req control.Request) *control.Respon
 		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
 		return nil
 	}
+	if resp.Changed {
+		changed(w, resp)
+		return nil
+	}
 	if resp.Error != "" {
 		fail(w, http.StatusBadGateway, "backend", resp.Error)
 		return nil
 	}
 	return resp
+}
+
+// changed answers a change that was made from a candidate somebody has
+// changed since (D363), with the revision it has now.
+func changed(w http.ResponseWriter, resp *control.Response) {
+	reply(w, http.StatusConflict, map[string]any{"error": "changed", "message": resp.Error, "revision": resp.CandidateRevision})
 }
 
 // status is readable by every role except the auditor, who sees logs only.
@@ -733,7 +845,12 @@ func (s *Server) localAccounts(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "forbidden", "only root on the gateway may do this")
 		return
 	}
-	var req struct{ Op, Name, Role, Password string }
+	var req struct {
+		Op, Name, Role, Password string
+		Key                      string
+		KeyName                  string `json:"key_name"`
+		Fingerprint              string
+	}
 	if !read(w, r, &req) {
 		return
 	}
@@ -745,18 +862,24 @@ func (s *Server) localAccounts(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, "error", lerr.Error())
 			return
 		}
-		type row struct {
-			Name   string `json:"name"`
-			Role   string `json:"role"`
-			MFA    bool   `json:"mfa"`
-			Locked bool   `json:"locked"`
-			Source string `json:"source"`
-		}
-		out := []row{}
+		out := []accountRow{}
 		for _, a := range list {
-			out = append(out, row{a.Name, a.Role, a.MFA, !a.Locked.IsZero(), a.Source})
+			out = append(out, s.accountRow(a))
 		}
-		reply(w, http.StatusOK, map[string]any{"accounts": out})
+		s.mu.Lock()
+		ready, unread := s.loginsReady, s.keysUnread
+		s.mu.Unlock()
+		reply(w, http.StatusOK, map[string]any{"accounts": out, "ssh_ready": ready, "ssh_problem": unread})
+		return
+	case "key-add", "key-delete":
+		if err := s.changeKeys("root", "the gateway", strings.TrimPrefix(req.Op, "key-"), req.Name, req.Key, req.KeyName, req.Fingerprint); err != nil {
+			fail(w, http.StatusBadRequest, "refused", err.Error())
+			return
+		}
+		s.mu.Lock()
+		unread := s.keysUnread
+		s.mu.Unlock()
+		reply(w, http.StatusOK, map[string]any{"ok": true, "ssh_problem": unread})
 		return
 	case "create":
 		err = s.Accounts.Create(req.Name, req.Role, req.Password)
@@ -766,6 +889,8 @@ func (s *Server) localAccounts(w http.ResponseWriter, r *http.Request) {
 		err = s.Accounts.ResetMFA(req.Name)
 	case "delete":
 		err = s.Accounts.Delete(req.Name)
+	case "allow":
+		err = s.allow(req.Name)
 	default:
 		fail(w, http.StatusBadRequest, "bad_request", "unknown operation")
 		return
@@ -775,8 +900,9 @@ func (s *Server) localAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit("root", "the gateway", "account %s: %s", req.Name, accountChange(req.Op, req.Role))
+	s.accountsChanged()
 	// A changed account ends its sessions.
-	if req.Op != "create" {
+	if req.Op != "create" && req.Op != "allow" {
 		s.mu.Lock()
 		for k, v := range s.sessions {
 			if v.name == req.Name {
@@ -841,11 +967,13 @@ func (s *Server) load(w http.ResponseWriter, sess *session, which string) (*conf
 		fail(w, http.StatusInternalServerError, "error", "the stored configuration cannot be read")
 		return nil, false, false
 	}
+	c.Base = resp.CandidateRevision
 	return c, resp.Pending, true
 }
 
 // configGet returns the running or the candidate configuration as text,
-// with every pre-shared key replaced by a placeholder.
+// with every pre-shared key replaced by a placeholder, and, below superuser,
+// without where admins are known and what gives them their roles (D363).
 func (s *Server) configGet(w http.ResponseWriter, r *http.Request, sess *session) {
 	which := r.PathValue("which")
 	if which != "running" && which != "candidate" && which != "revisions" && which != "revision" {
@@ -879,24 +1007,24 @@ func (s *Server) configGet(w http.ResponseWriter, r *http.Request, sess *session
 			fail(w, http.StatusUnprocessableEntity, "unreadable", "this revision cannot be read as a configuration of this release: "+err.Error())
 			return
 		}
-		text, err := c.Redact().Marshal()
+		text, err := c.TextFor(isSuper(sess.role))
 		if err != nil {
 			fail(w, http.StatusInternalServerError, "error", err.Error())
 			return
 		}
-		reply(w, http.StatusOK, map[string]any{"text": string(text)})
+		reply(w, http.StatusOK, map[string]any{"text": text})
 		return
 	}
 	c, pending, ok := s.load(w, sess, which)
 	if !ok {
 		return
 	}
-	text, err := c.Redact().Marshal()
+	text, err := c.TextFor(isSuper(sess.role))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "error", err.Error())
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"text": string(text), "pending": pending})
+	reply(w, http.StatusOK, map[string]any{"text": text, "pending": pending, "revision": c.Base})
 }
 
 // configPut replaces the candidate. Keys left as the placeholder keep
@@ -905,7 +1033,9 @@ func (s *Server) configPut(w http.ResponseWriter, r *http.Request, sess *session
 	if !s.need(w, sess, canWrite) {
 		return
 	}
-	var req struct{ Text string }
+	// Password: the account's, again, when the text changes where the
+	// scheduled backups go (D361).
+	var req struct{ Text, Password string }
 	if !read(w, r, &req) {
 		return
 	}
@@ -914,7 +1044,11 @@ func (s *Server) configPut(w http.ResponseWriter, r *http.Request, sess *session
 		return
 	}
 	// The text is read as this gateway's view, like the candidate itself.
-	c, err := config.ParseFor([]byte(req.Text), cand.Gateway(), cand.GatewayName())
+	err := config.Syntax([]byte(req.Text))
+	var c *config.Config
+	if err == nil {
+		c, err = config.ParseFor([]byte(req.Text), cand.Gateway(), cand.GatewayName())
+	}
 	if err != nil {
 		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{"the configuration cannot be read: " + err.Error()}})
 		return
@@ -923,34 +1057,48 @@ func (s *Server) configPut(w http.ResponseWriter, r *http.Request, sess *session
 	if !ok {
 		return
 	}
-	if missing := c.RestoreSecrets(cand, run); len(missing) > 0 {
-		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": missing})
+	// A whole text replaces everything: the candidate must be the one the
+	// text was made from, whoever changed it since (D363).
+	c.Base = cand.Base
+	if n := seen(r); n != 0 && n != cand.Base {
+		changed(w, &control.Response{CandidateRevision: cand.Base,
+			Error: "the configuration was changed since this text was made from it, so nothing was saved: look at the configuration as it is now, and then save again"})
+		return
+	}
+	refused := func(problems []string) bool {
+		if len(problems) > 0 {
+			reply(w, http.StatusOK, map[string]any{"saved": false, "problems": problems})
+		}
+		return len(problems) > 0
+	}
+	// What was typed is looked at before the stored secrets are put in: no
+	// answer says whether one that is typed is the one that is stored
+	// (D363).
+	c.Typed = c.SecretTyped()
+	if refused(c.SameTypedSecrets()) {
 		return
 	}
 	// The pages for these are a superuser's; so is changing them here
 	// (D293): an admin who could would make themselves a superuser.
-	if parts := c.SuperuserParts(cand); len(parts) > 0 && !isSuper(sess.role) {
-		var problems []string
-		for _, p := range parts {
-			problems = append(problems, "only a superuser can change "+p)
+	if !isSuper(sess.role) {
+		parts := c.KeepSuperuserParts(cand)
+		for i := range parts {
+			parts[i] = "only a superuser can change " + parts[i]
 		}
-		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": problems})
+		if refused(parts) {
+			return
+		}
+	} else if refused(c.ShortTypedSecrets()) {
 		return
 	}
-	text, err := c.Marshal()
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "error", err.Error())
+	sealed := isSuper(sess.role) && c.Backups != nil && typed(c.Backups.Passphrase)
+	if refused(c.RestoreSecrets(cand, run)) {
 		return
 	}
-	resp := s.ask(w, control.Request{Op: control.OpLoad, Text: string(text)})
-	if resp == nil {
+	if (sealed || !c.Backups.SameDestination(cand.Backups) && !c.Backups.SameDestination(run.Backups)) && !s.proven(w, sess, req.Password, "the text changes where the scheduled backups go, or their passphrase") {
 		return
 	}
-	problems := resp.Problems
-	if problems == nil {
-		problems = []string{}
-	}
-	reply(w, http.StatusOK, map[string]any{"saved": true, "problems": problems, "pending": resp.Pending})
+	s.store(w, r, sess, c)
 }
 
 // configAct validates, commits or discards the candidate.
@@ -969,37 +1117,54 @@ func (s *Server) configAct(w http.ResponseWriter, r *http.Request, sess *session
 		return
 	}
 	// Who asks, for the history of the configuration (D318).
-	req := control.Request{Op: op, By: sess.name}
+	req := control.Request{Op: op, By: sess.name, Role: sess.role}
+	// What replaces the candidate is refused when somebody else changed it
+	// since the page was made (D363).
+	if op == control.OpDiscard || op == control.OpLoadRevision {
+		req.Seen = seen(r)
+	}
 	if op == control.OpLoadRevision {
 		var body struct {
 			ID string `json:"id"`
+			// Password: the account's, again, when the revision sends the
+			// scheduled backups elsewhere (D361).
+			Password string `json:"password"`
 		}
 		if !read(w, r, &body) {
 			return
 		}
 		req.Name = body.ID
+		rev := s.ask(w, control.Request{Op: control.OpShow, Which: "revision", Name: body.ID})
+		if rev == nil {
+			return
+		}
+		cand, _, ok := s.load(w, sess, "candidate")
+		if !ok {
+			return
+		}
+		req.Base = cand.Base
+		old, err := config.ParseFor([]byte(rev.Text), cand.Gateway(), cand.GatewayName())
+		if err != nil {
+			reply(w, http.StatusOK, map[string]any{"ok": false, "message": "this revision cannot be read as a configuration of this release"})
+			return
+		}
 		// Not a way around the superuser's parts (D293): an admin may
 		// not load a revision that differs from the candidate in them.
 		if !isSuper(sess.role) {
-			rev := s.ask(w, control.Request{Op: control.OpShow, Which: "revision", Name: body.ID})
-			if rev == nil {
-				return
-			}
-			cand, _, ok := s.load(w, sess, "candidate")
-			if !ok {
-				return
-			}
-			old, err := config.ParseFor([]byte(rev.Text), cand.Gateway(), cand.GatewayName())
-			if err != nil {
-				reply(w, http.StatusOK, map[string]any{"ok": false, "message": "this revision cannot be read as a configuration of this release"})
-				return
-			}
 			if parts := old.SuperuserParts(cand); len(parts) > 0 {
 				var problems []string
 				for _, p := range parts {
 					problems = append(problems, "only a superuser can change "+p)
 				}
 				reply(w, http.StatusOK, map[string]any{"ok": false, "message": "this revision differs in what only a superuser may change", "problems": problems})
+				return
+			}
+		} else if !old.Backups.SameDestination(cand.Backups) {
+			run, _, ok := s.load(w, sess, "running")
+			if !ok {
+				return
+			}
+			if !old.Backups.SameDestination(run.Backups) && !s.proven(w, sess, body.Password, "this revision sends the scheduled backups elsewhere, or seals them with another passphrase") {
 				return
 			}
 		}
@@ -1022,6 +1187,10 @@ func (s *Server) configAct(w http.ResponseWriter, r *http.Request, sess *session
 	resp, err := s.Backend(req)
 	if err != nil {
 		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		return
+	}
+	if resp.Changed {
+		changed(w, resp)
 		return
 	}
 	done := resp.Error == "" && len(resp.Problems) == 0
@@ -1065,7 +1234,7 @@ func (s *Server) labelSet(w http.ResponseWriter, r *http.Request, sess *session)
 	if !read(w, r, &req) {
 		return
 	}
-	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpLabel, Label: req.Label, Device: req.Device})
+	resp, err := s.Backend(control.Request{By: sess.name, Role: sess.role, Op: control.OpLabel, Label: req.Label, Device: req.Device})
 	if err != nil {
 		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
 		return
@@ -1295,7 +1464,7 @@ func (s *Server) managementPut(w http.ResponseWriter, r *http.Request, sess *ses
 			c.Management.AdminNetworks = append(c.Management.AdminNetworks, n)
 		}
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // bgpStatusGet answers with BGP of one Virtual Router as it runs (D226):
@@ -1414,8 +1583,7 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request, sess *sessio
 		fail(w, http.StatusBadRequest, "bad_request", "the request was not understood, or the bundle is larger than 8 MB")
 		return
 	}
-	if _, err := s.Accounts.CheckPasswordOf(sess.name, in.Password); err != nil {
-		fail(w, http.StatusForbidden, "password", "the password of your account is not right")
+	if !s.proven(w, sess, in.Password, "a gateway bundle holds every key and every account") {
 		return
 	}
 	if what != "export" && len(in.Data) == 0 {

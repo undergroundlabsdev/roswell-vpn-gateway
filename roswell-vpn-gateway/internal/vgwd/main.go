@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -29,6 +30,7 @@ import (
 	"roswell-vpn-gateway/internal/assetstore"
 	"roswell-vpn-gateway/internal/backup"
 	"roswell-vpn-gateway/internal/cfgstore"
+	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/confirm"
 	"roswell-vpn-gateway/internal/control"
@@ -38,6 +40,7 @@ import (
 	"roswell-vpn-gateway/internal/localstate"
 	"roswell-vpn-gateway/internal/pkistore"
 	"roswell-vpn-gateway/internal/pkisync"
+	"roswell-vpn-gateway/internal/plain"
 	"roswell-vpn-gateway/internal/platform"
 	"roswell-vpn-gateway/internal/resolve"
 	"roswell-vpn-gateway/internal/supervise"
@@ -61,7 +64,9 @@ type daemon struct {
 	// accounts carries the admin accounts to and from the other member.
 	accounts *accountsSync
 	names    *resolve.Cache
-	ctx      context.Context
+	// keeper looks the peer host names up again in the background (D332).
+	keeper *resolve.Keeper
+	ctx    context.Context
 	// mu makes commits, start-up and the periodic name check take turns.
 	mu sync.Mutex
 	// ikeRuns: each IKE daemon's run as the last apply left it (D315),
@@ -70,6 +75,8 @@ type daemon struct {
 	ikeRuns map[string]string
 	// cluster is this gateway's part in a cluster, if any (SPEC §8).
 	cluster *clusterCtl
+	// web is what the web server was given (D346).
+	web *webState
 }
 
 // ResolveInterval is how often peer host names are looked up again (D110).
@@ -94,20 +101,91 @@ func wants(c *config.Config) []resolve.Want {
 }
 
 // apply resolves the peer host names of a configuration, then makes the
-// machine match it.
+// machine match it. The lookups take resolve.Foreground at most (D332): a
+// name without an answer keeps its last known address, and the background
+// tries it again at once.
 func (d *daemon) apply(c *config.Config, st *localstate.State) ([]string, error) {
-	_, failed := d.names.Refresh(d.ctx, wants(c))
+	_, failed := d.names.Refresh(d.ctx, wants(c), resolve.Foreground)
 	report, err := d.eng.Apply(d.ctx, c, st)
 	d.noteIKE()
+	d.refreshWeb(c)
 	for _, h := range failed {
 		report = append(report, fmt.Sprintf("peer host name %s did not resolve; its last known address is used if there is one", h))
 	}
+	if len(failed) > 0 && d.keeper != nil {
+		d.keeper.Soon()
+	}
 	return report, err
+}
+
+// applyAtStart makes the machine match the running configuration at a
+// start without asking a name server (D332): a peer host name takes the
+// address kept from the last run, and one never resolved waits. The names
+// are looked up in the background once the control socket is open, and
+// the configuration is applied again if an address changed. With the name
+// servers unreachable a start took over 40 seconds, and the watchdog
+// restarted vgwd in the middle of it.
+func (d *daemon) applyAtStart(c *config.Config, st *localstate.State) ([]string, error) {
+	report, err := d.eng.Apply(d.ctx, c, st)
+	d.noteIKE()
+	d.refreshWeb(c)
+	for _, h := range d.names.Unknown(wants(c)) {
+		report = append(report, fmt.Sprintf("peer host name %s has no known address yet; its VPN Connection waits until the name resolves (looked up in the background)", h))
+	}
+	return report, err
+}
+
+// runningWants lists the peer host names of the running configuration;
+// called by the Keeper with d.mu held.
+func (d *daemon) runningWants() ([]resolve.Want, error) {
+	c, err := d.store.Running()
+	if err != nil {
+		return nil, err
+	}
+	return wants(c), nil
+}
+
+// namesChanged applies the running configuration again after a peer's
+// address changed; called by the Keeper with d.mu held.
+func (d *daemon) namesChanged() {
+	log.Print("a peer's address changed; applying the running configuration again")
+	c, err := d.store.Running()
+	if err != nil {
+		log.Printf("apply after an address change: %v", err)
+		return
+	}
+	st, err := localstate.Load(d.lx.StateDir)
+	if err != nil {
+		log.Printf("apply after an address change: %v", err)
+		return
+	}
+	if _, err := d.eng.Apply(d.ctx, c, st); err != nil {
+		log.Printf("apply after an address change: %v", err)
+	}
+	d.noteIKE()
 }
 
 // watchFailover looks every second whether the cluster addresses came to
 // this member or left it (D248), and then applies the running
 // configuration again: the Failover tunnels start here, or stop.
+// keepVPNsUp starts the VPN Connections that start by themselves when
+// they have no tunnel, and closes a second IKE SA of one (D355): see
+// engine.KeepUp. It takes turns with commits.
+func (d *daemon) keepVPNsUp() {
+	t := time.NewTicker(engine.KeepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case <-t.C:
+		}
+		d.mu.Lock()
+		d.eng.KeepUp(d.ctx, time.Now(), log.Printf)
+		d.mu.Unlock()
+	}
+}
+
 func (d *daemon) watchFailover() {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -153,9 +231,9 @@ const ikeEvery = 10 * time.Second
 
 // watchIKE applies the running configuration again when an IKE daemon was
 // started again by someone else than vgwd (D315): by systemd after it
-// failed, by the watch after it no longer answered or ran replaced files,
+// failed, by the watchdog after it no longer answered or ran replaced files,
 // or by an admin. Such a daemon starts without the VPN Connections, which
-// vgwd loads into it (found in the lab: the watch restarted one and it
+// vgwd loads into it (found in the lab: the watchdog restarted one and it
 // stayed empty).
 func (d *daemon) watchIKE() {
 	t := time.NewTicker(ikeEvery)
@@ -206,40 +284,13 @@ func (d *daemon) watchIKE() {
 	}
 }
 
-// watchNames looks the peer host names of the running configuration up
-// again from time to time, and applies it again only if an address changed.
-func (d *daemon) watchNames(every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-d.ctx.Done():
-			return
-		case <-t.C:
-		}
-		d.mu.Lock()
-		c, err := d.store.Running()
-		if err == nil {
-			if changed, _ := d.names.Refresh(d.ctx, wants(c)); changed {
-				log.Print("a peer's address changed; applying the running configuration again")
-				if st, err := localstate.Load(d.lx.StateDir); err == nil {
-					if _, err := d.eng.Apply(d.ctx, c, st); err != nil {
-						log.Printf("apply after an address change: %v", err)
-					}
-					d.noteIKE()
-				}
-			}
-		}
-		d.mu.Unlock()
-	}
-}
-
 // Main is vgwd: the apply daemon (SPEC §9). It runs as root and is the
 // only process that changes the system.
 func Main() {
 	once := flag.Bool("once", false, "apply the running configuration and exit")
 	every := flag.Duration("resolve-interval", ResolveInterval, "how often peer host names are looked up again")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	complete.Flags(flag.CommandLine) // the shell's completion (D337)
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -247,6 +298,9 @@ func Main() {
 	}
 	log.SetFlags(0)
 	log.SetPrefix("vgwd: ")
+	// What the other member of a cluster, a daemon or a command says goes
+	// into it: an entry stays one line (D363).
+	log.SetOutput(plain.Log(os.Stderr))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -272,6 +326,9 @@ func Main() {
 	// A conversion whose confirmation time ran out while the machine was
 	// off or vgwd was down is undone before anything is placed.
 	if deadline, pending, perr := confirm.Pending(lx.StateDir); pending && (perr != nil || !time.Now().Before(deadline)) {
+		// Started, as far as systemd goes: a service that ends before it
+		// says so has failed, and would be started again.
+		notifyReady()
 		undo(ctx, lx)
 		return
 	}
@@ -283,6 +340,9 @@ func Main() {
 	// The configuration is this gateway's view of a file that may hold
 	// other gateways too; one from before that format becomes this
 	// gateway's own (D164).
+	if err := identity.Recover(lx.StateDir); err != nil {
+		log.Printf("gateway identity: the new %s could not be put in place: %v", identity.CAName, err)
+	}
 	if id, ierr := identity.Load(lx.StateDir); ierr != nil {
 		log.Printf("gateway identity: %v; the configuration is read as it is", ierr)
 	} else {
@@ -302,14 +362,17 @@ func Main() {
 	// anything looks at the PKI.
 	pkiSync := &pkisync.Store{StateDir: lx.StateDir}
 	pkiSync.Recover()
-	d := &daemon{lx: lx, store: store, eng: &engine.Engine{P: lx, Sup: sup}, pki: pkiStore(lx.StateDir), pkiSync: pkiSync, ctx: ctx}
+	d := &daemon{lx: lx, store: store, eng: &engine.Engine{P: lx, Sup: sup}, pki: pkiStore(lx.StateDir), pkiSync: pkiSync, ctx: ctx, web: &webState{}}
 	// A packet capture of an earlier run is not kept (D261).
 	d.eng.DropCapture()
 	d.eng.Creds = d.creds
+	d.eng.CertKeys = d.certKey
 	d.eng.TrustedCA = d.trustedCA
 	d.assets = &assetstore.Store{Dir: filepath.Join(lx.StateDir, "assets")}
 	d.names = resolve.Open(lx.StateDir, resolve.System)
 	d.eng.Resolve = d.names.Get
+	d.keeper = resolve.NewKeeper(d.names, &d.mu, d.runningWants, d.namesChanged)
+	d.keeper.Every = *every
 	// Who may reach the cluster port is part of the packet filter from the
 	// first apply on; the process behind the port is started further down.
 	d.accounts = newAccountsSync(d)
@@ -322,12 +385,12 @@ func Main() {
 		// under the operating system's own configuration (D8).
 		log.Fatalf("local state: %v", err)
 	}
-	// Swap is opened with a new key at every start (D98). A failure is
-	// reported and the gateway runs on without that swap area: plain swap
-	// is never switched back on.
+	// Swap is opened with a new key at every boot by the init system
+	// (D98, D327); one that did not open is reported. The gateway runs on
+	// without it: plain swap is never switched back on.
 	for _, r := range st.Swap {
-		if err := lx.EncryptSwap(ctx, r); err != nil {
-			log.Printf("encrypted swap on %s: %v", r.Device, err)
+		if !lx.SwapOn(r) {
+			log.Printf("encrypted swap on %s is not in use: see systemctl status 'systemd-cryptsetup@*'", r.Device)
 		}
 	}
 	// A commit that was on trial when vgwd or the machine stopped was
@@ -337,7 +400,7 @@ func Main() {
 	if err != nil {
 		log.Fatalf("running configuration: %v", err)
 	}
-	report, err := d.apply(running, st)
+	report, err := d.applyAtStart(running, st)
 	for _, l := range report {
 		log.Print(l)
 	}
@@ -377,14 +440,19 @@ func Main() {
 	// Each request by itself: what must not overlap is under the lock in
 	// handle; a report of the web service about the accounts waits for none.
 	go control.ServeEachAs(ln, lx.AllowedPeer(apiUID), lx.PeerUID, d.handle)
+	// vgwd answers: systemd counts it started (Type=notify, D332), and the
+	// watch, which is started after it, begins to ask it.
+	notifyReady()
 	if err := startAPI(lx, sup, apiUID, apiGID, webUID, webGID); err != nil {
 		log.Fatalf("API server: %v", err)
 	}
 	// Certificates half way through their lives are renewed before the
-	// processes that use them start (D294).
+	// processes that use them start (D294); the web certificate names the
+	// gateway as it is now (D355).
 	d.renewCerts(nil)
+	d.refreshWebNames(false)
 	if mgmt, ok := st.Management(); ok {
-		if err := startWeb(ctx, lx, sup, mgmt.Device, webUID, webGID); err != nil {
+		if err := d.startWeb(ctx, lx, sup, mgmt.Device, webUID, webGID); err != nil {
 			// The gateway still works and can be administered with the
 			// command-line tool.
 			log.Printf("web interface not started: %v", err)
@@ -403,12 +471,14 @@ func Main() {
 	}
 	go control.Serve(cln, lx.OnlyUID(d.cluster.uid), d.cluster.fromProcess)
 	d.cluster.atStart()
-	go d.watchNames(*every)
+	go d.keeper.Run(ctx)
 	go d.watchFailover()
 	go d.watchIKE()
+	go d.keepVPNsUp()
 	go d.backupLoop()
 	go d.updates.watch(d)
 	go d.watchCerts(sup)
+	go d.watchCRLs()
 	defer ln.Close()
 
 	log.Printf("version %s running", version)
@@ -428,8 +498,21 @@ func Main() {
 	log.Print("stopping")
 }
 
+// notifyReady tells systemd that vgwd has started (Type=notify, D332):
+// its control socket answers. Until then the service is "activating",
+// which the watchdog does not count against it; a start that never ends is
+// systemd's to stop (TimeoutStartSec). The programs vgwd runs from now on
+// are not given the socket.
+func notifyReady() {
+	watch.Notify("READY=1")
+	_ = os.Unsetenv("NOTIFY_SOCKET")
+}
+
 func undo(ctx context.Context, lx *platform.Linux) {
 	log.Print("the conversion was not confirmed in time: undoing it and rebooting into the earlier network configuration")
+	if err := lx.UndoKeysOnlySSH(ctx); err != nil {
+		log.Printf("undo: SSH: %v", err)
+	}
 	if err := confirm.Undo(ctx, lx, lx, lx.StateDir); err != nil {
 		log.Printf("undo: %v", err)
 	}
@@ -481,7 +564,7 @@ func (d *daemon) check(c *config.Config, st *localstate.State) []string {
 // a cluster is found out after the lock is released: the other member's
 // own answer needs it.
 func (d *daemon) handle(req control.Request) control.Response {
-	// The watch asks whether vgwd answers (D315), and what it did.
+	// The watchdog asks whether vgwd answers (D315), and what it did.
 	if req.Op == control.OpPing {
 		return d.ping(req)
 	}
@@ -503,6 +586,9 @@ func (d *daemon) handle(req control.Request) control.Response {
 	// A troubleshooting tool may run for a minute: it reads what it needs
 	// and then holds nothing (D261).
 	if req.Op == control.OpDiag {
+		if req.Root && req.Diag != nil {
+			req.Diag.Superuser = true
+		}
 		// On the other member of the cluster, over the cluster channel (D264).
 		if req.Which == control.WhichPeer {
 			return d.cluster.peerDiag(req)
@@ -578,6 +664,7 @@ var lockedOps = map[string]func(*daemon, control.Request, *localstate.State) con
 	control.OpMismatch:        (*daemon).opMismatch,
 	control.OpOSPFStatus:      (*daemon).opOSPFStatus,
 	control.OpBGPClear:        (*daemon).opBGPClear,
+	control.OpRestart:         (*daemon).opRestart,
 	control.OpBGPDetail:       (*daemon).opBGPDetail,
 	control.OpBGPStatus:       (*daemon).opBGPStatus,
 	control.OpRoutes:          (*daemon).opRoutes,
@@ -629,12 +716,42 @@ func (d *daemon) opShow(req control.Request, st *localstate.State) control.Respo
 	if err != nil {
 		return fail("%v", err)
 	}
-	return control.Response{OK: true, Text: string(b), Pending: d.store.Pending(), Gateway: c.Gateway(), GatewayName: c.GatewayName(),
+	return control.Response{OK: true, Text: string(b), Pending: d.store.Pending(), CandidateRevision: d.store.CandidateRevision(), Gateway: c.Gateway(), GatewayName: c.GatewayName(),
 		Members: d.cluster.members(c.Gateway(), c.GatewayName())}
 
 }
 
+// outdated refuses a request that would write over a candidate it was not
+// made from (D363).
+func (d *daemon) outdated(req control.Request) (control.Response, bool) {
+	now := d.store.CandidateRevision()
+	who, changed := "", false
+	if req.Seen != 0 {
+		who, changed = d.store.ChangedSince(req.Seen, committer(req))
+	}
+	msg := "somebody else changed the configuration meanwhile"
+	switch {
+	case changed && who != "":
+		msg += " (" + who + ")"
+	case changed:
+	case req.Base != 0 && req.Base != now:
+		if who, other := d.store.ChangedSince(req.Base, committer(req)); !other {
+			msg = "the configuration was changed meanwhile, in another window or at the same moment"
+		} else if who != "" {
+			msg += " (" + who + ")"
+		}
+	default:
+		return control.Response{}, false
+	}
+	resp := fail("%s, so nothing was saved: look at the configuration as it is now, and then save again", msg)
+	resp.Changed, resp.CandidateRevision = true, now
+	return resp, true
+}
+
 func (d *daemon) opLoad(req control.Request, st *localstate.State) control.Response {
+	if resp, old := d.outdated(req); old {
+		return resp
+	}
 	cur, err := d.store.Candidate()
 	if err != nil {
 		return fail("%v", err)
@@ -651,11 +768,36 @@ func (d *daemon) opLoad(req control.Request, st *localstate.State) control.Respo
 	if err != nil {
 		return fail("the configuration cannot be read: %v", err)
 	}
-	if err := d.store.SetCandidate(c); err != nil {
+	// A secret left as the placeholder, as "vgw show" and "vgw edit" give
+	// it (D355), keeps the value the object of that name has.
+	run, _ := d.store.Running()
+	if missing := c.RestoreSecrets(cur, run); len(missing) > 0 {
+		return fail("%s stands for a value kept on the gateway, and none is kept for: %s; give the value itself", config.Redacted, strings.Join(missing, "; "))
+	}
+	// The API server has looked at this already, for a better answer; here
+	// nothing can come between (D363).
+	if req.Role != "" && req.Role != "superuser" {
+		if parts := c.SuperuserParts(cur); len(parts) > 0 {
+			return fail("only a superuser can change %s", strings.Join(parts, ", "))
+		}
+	}
+	if err := d.store.PutCandidate(c, committer(req), req.Typed); err != nil {
 		return fail("%v", err)
 	}
-	return control.Response{OK: true, Problems: d.check(c, st), Pending: d.store.Pending()}
+	return control.Response{OK: true, Problems: append(d.check(c, st), rootsProblems(req, c)...), Pending: d.store.Pending(), CandidateRevision: d.store.CandidateRevision()}
 
+}
+
+// rootsProblems are found in the secrets themselves: two that must differ
+// and are the same. Only root, who can read them all, is told ("vgw load",
+// "edit", "validate" and "commit"): anybody else would learn whether one
+// that was typed is the one that is stored (D363, D365). The API server
+// looks at what is typed on the pages.
+func rootsProblems(req control.Request, c *config.Config) []string {
+	if !req.Root {
+		return nil
+	}
+	return c.SameTypedSecrets()
 }
 
 func (d *daemon) opValidate(req control.Request, st *localstate.State) control.Response {
@@ -663,12 +805,15 @@ func (d *daemon) opValidate(req control.Request, st *localstate.State) control.R
 	if err != nil {
 		return fail("%v", err)
 	}
-	return control.Response{OK: true, Problems: d.check(c, st), Pending: d.store.Pending()}
+	return control.Response{OK: true, Problems: append(d.check(c, st), rootsProblems(req, c)...), Pending: d.store.Pending()}
 
 }
 
 func (d *daemon) opDiscard(req control.Request, st *localstate.State) control.Response {
-	if err := d.store.Discard(); err != nil {
+	if resp, old := d.outdated(req); old {
+		return resp
+	}
+	if err := d.store.DiscardBy(committer(req)); err != nil {
 		return fail("%v", err)
 	}
 	// With the candidate goes the deletion that was to free a label.
@@ -683,7 +828,7 @@ func (d *daemon) opDiscard(req control.Request, st *localstate.State) control.Re
 }
 
 func (d *daemon) opCommit(req control.Request, st *localstate.State) control.Response {
-	return d.commit(st, committer(req))
+	return d.commit(st, req)
 
 }
 
@@ -819,7 +964,9 @@ func (d *daemon) opAdminAuth(req control.Request, st *localstate.State) control.
 			a.Roles = append(a.Roles, control.LDAPRole{Group: r.Group, Role: r.Role})
 		}
 		if l.TrustedCA != "" {
-			pem, err := os.ReadFile(d.pki.AnchorPath(l.TrustedCA))
+			// Looked up by its name, and never read by a path made from it:
+			// the candidate's has been checked by nobody (D363).
+			pem, err := d.trustedCA(l.TrustedCA)
 			if err != nil {
 				return fail("trusted CA %q of LDAP authentication is not in the PKI", l.TrustedCA)
 			}
@@ -1020,10 +1167,10 @@ func (d *daemon) opRoutes(req control.Request, st *localstate.State) control.Res
 }
 
 // pingWait is how long a ping waits for a commit or start-up to let go of
-// vgwd; then it answers that vgwd is busy, which the watch counts apart.
+// vgwd; then it answers that vgwd is busy, which the watchdog counts apart.
 const pingWait = 10 * time.Second
 
-// ping answers the watch: only root asks it.
+// ping answers the watchdog: only root asks it.
 func (d *daemon) ping(req control.Request) control.Response {
 	if !req.Root {
 		return fail("only root may ask that")
@@ -1039,7 +1186,7 @@ func (d *daemon) ping(req control.Request) control.Response {
 	return control.Response{OK: true, Text: control.PingOK}
 }
 
-// watchStatus is what the watch saw and did, as it wrote it.
+// watchStatus is what the watchdog saw and did, as it wrote it.
 func (d *daemon) watchStatus() control.Response {
 	b, err := os.ReadFile(filepath.Join(d.lx.SysRoot, watch.StatusFile))
 	if err != nil {
@@ -1060,7 +1207,7 @@ func (d *daemon) opOverview(req control.Request, st *localstate.State) control.R
 	if err != nil {
 		return fail("%v", err)
 	}
-	o := &control.Overview{Pending: d.store.Pending(), Version: version, Members: d.cluster.members(cand.Gateway(), cand.GatewayName())}
+	o := &control.Overview{Pending: d.store.Pending(), CandidateRevision: d.store.CandidateRevision(), Version: version, Members: d.cluster.members(cand.Gateway(), cand.GatewayName())}
 	o.Mismatch = d.mismatchOf(run).Mismatch
 	o.Hostname, _ = os.Hostname()
 	o.Watch = watchOverview(d.lx.SysRoot, time.Now())
@@ -1298,6 +1445,9 @@ func (d *daemon) opLabel(req control.Request, st *localstate.State) control.Resp
 		}
 		return control.Response{OK: true}
 	}
+	if why := d.superusersLabel(req); why != "" {
+		return fail("%s", why)
+	}
 	if err := d.label(st, req.Label, req.Device); err != nil {
 		return fail("%v", err)
 	}
@@ -1305,12 +1455,13 @@ func (d *daemon) opLabel(req control.Request, st *localstate.State) control.Resp
 	// at once: what runs is applied again with the labels as they
 	// now are (the packet filter names the management interfaces).
 	if localstate.IsMgmtMore(req.Label) {
-		if m, _ := trial.Pending(d.lx.StateDir); m == nil {
-			if now, err := localstate.Load(d.lx.StateDir); err == nil {
-				if running, err := d.store.Running(); err == nil {
-					if _, err := d.apply(running, now); err != nil {
-						return fail("the label is set, but the running configuration could not be applied again: %v", err)
-					}
+		if m, _ := trial.Pending(d.lx.StateDir); m != nil {
+			return control.Response{OK: true, Report: []string{"A commit waits to be confirmed: the interface changes its place with the next commit after that."}}
+		}
+		if now, err := localstate.Load(d.lx.StateDir); err == nil {
+			if running, err := d.store.Running(); err == nil {
+				if _, err := d.apply(running, now); err != nil {
+					return fail("the label is set, but the running configuration could not be applied again: %v", err)
 				}
 			}
 		}
@@ -1606,23 +1757,90 @@ func startAPI(lx *platform.Linux, sup *supervise.Manager, apiUID, apiGID, webUID
 
 // watchCerts renews the gateway's certificates once a day when they are
 // half way through their lives (D294), and restarts the process that uses
-// one so that it takes the new one.
+// one so that it takes the new one. Every minute it looks whether the web
+// certificate still names the gateway: its host name, full name and
+// management addresses, which DHCP or a commit may change (D355).
 func (d *daemon) watchCerts(sup *supervise.Manager) {
+	t := time.NewTicker(webNamesEvery)
+	defer t.Stop()
+	next := time.Now().Add(24 * time.Hour)
 	for {
 		select {
 		case <-d.ctx.Done():
 			return
-		case <-time.After(24 * time.Hour):
+		case <-t.C:
 		}
-		d.renewCerts(sup)
+		if !time.Now().Before(next) {
+			next = time.Now().Add(24 * time.Hour)
+			d.renewCerts(sup)
+		}
+		d.refreshWebNames(true)
 	}
+}
+
+// webNamesEvery is how often the web certificate's names are compared
+// with the gateway's (D355).
+const webNamesEvery = time.Minute
+
+// webHost is what the gateway's own web certificate is to name now: the
+// host name, the full name, and the addresses of every management
+// interface (D355).
+func (d *daemon) webHost() identity.Host {
+	var h identity.Host
+	h.Name, h.FQDN = d.lx.HostNames()
+	st, err := localstate.Load(d.lx.StateDir)
+	if err != nil {
+		return identity.Host{}
+	}
+	var devices []string
+	if m, ok := st.Management(); ok {
+		devices = append(devices, m.Device)
+	}
+	_, more := st.ManagementMore()
+	devices = append(devices, more...)
+	for _, dev := range devices {
+		h.Addrs = append(h.Addrs, d.lx.StableAddrs(dev)...)
+	}
+	return h
+}
+
+// refreshWebNames makes the gateway's own web certificate again, with the
+// same key, when it does not name the gateway as it is now (D355), and
+// with restart gives the web server the new one.
+func (d *daemon) refreshWebNames(restart bool) {
+	why, err := identity.RefreshWeb(d.lx.StateDir, d.webHost(), time.Now())
+	if err != nil {
+		log.Printf("web certificate: %v", err)
+		return
+	}
+	if why == "" {
+		return
+	}
+	if web, err := identity.WebCert(d.lx.StateDir); err == nil {
+		log.Printf("the web interface's own certificate was made again, with the same key, as it no longer named the gateway (%s): now %s, valid until %s, fingerprint SHA-256 %s; a browser that was told to trust the old one asks again",
+			why, strings.Join(append(append([]string(nil), web.DNSNames...), ipStrings(web.IPAddresses)...), ", "), web.NotAfter.Format("2006-01-02"), identity.Fingerprint(web))
+	}
+	if restart {
+		d.refreshWeb(nil)
+	}
+}
+
+func ipStrings(ips []net.IP) []string {
+	var out []string
+	for _, ip := range ips {
+		out = append(out, ip.String())
+	}
+	return out
 }
 
 // renewCerts renews what is due and says so in the log; with sup it
 // restarts the cluster channel for a new gateway certificate and the web
 // server for a new web certificate. Each certificate keeps its key.
 func (d *daemon) renewCerts(sup *supervise.Manager) {
+	// Not while a cluster's end writes a new CA and certificate (D361).
+	d.mu.Lock()
 	renewed, notes, err := identity.Renew(d.lx.StateDir, time.Now())
+	d.mu.Unlock()
 	if err != nil {
 		log.Printf("certificate renewal: %v", err)
 	}
@@ -1649,43 +1867,6 @@ func (d *daemon) renewCerts(sup *supervise.Manager) {
 			}
 		}
 	}
-}
-
-// startWeb opens port 443 on the management interface and starts vgw-web
-// as its own user, with the port and its certificate and key handed over
-// as open files. vgw-web can open none of them itself.
-func startWeb(ctx context.Context, lx *platform.Linux, sup *supervise.Manager, mgmtPort string, webUID, webGID uint32) error {
-	ln, err := lx.ListenManagement(ctx, mgmtPort, 443)
-	if err != nil {
-		return err
-	}
-	sock, err := ln.File()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(lx.StateDir, "identity")
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	argv := []string{filepath.Join(filepath.Dir(self), "vgw-web")}
-	sup.EnsureFunc("vgw-web", argv[0], func() *exec.Cmd {
-		// Opened anew for every start: a read moves the position in the file.
-		cert, cerr := os.Open(filepath.Join(dir, "web.crt"))
-		key, kerr := os.Open(filepath.Join(dir, "web.key"))
-		if cerr != nil || kerr != nil {
-			log.Printf("web certificate: %v %v", cerr, kerr)
-		}
-		cmd := lx.ChildCommand(argv, []string{"PATH=/usr/sbin:/usr/bin"}, webUID, webGID, nil, []*os.File{sock, cert, key})
-		go func() {
-			// The child has its own copies once it runs.
-			time.Sleep(5 * time.Second)
-			cert.Close()
-			key.Close()
-		}()
-		return cmd
-	})
-	return nil
 }
 
 // checkManagement finds what the management settings ask that this gateway

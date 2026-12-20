@@ -68,8 +68,8 @@ func unprivilegedFilter() filter {
 }
 
 // rootFilter is for vgwd and the programs it runs. They keep BPF (ip vrf
-// exec), the key rings and swap (cryptsetup, swapon), and clone3, which
-// Go uses to start a program.
+// exec), the key rings and swap (cryptsetup, swapoff: an undo gives
+// encrypted swap back), and clone3, which Go uses to start a program.
 func rootFilter() filter {
 	return filter{refuse: commonRefused(), noNamespaces: true}
 }

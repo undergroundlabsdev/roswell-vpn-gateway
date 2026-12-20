@@ -55,8 +55,8 @@ vpn_connections:
     local_address: 192.0.2.1
     peer_address: 192.0.2.3
     auth: {local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
 `
 
@@ -267,8 +267,8 @@ vpn_connections:
     local_address: 198.51.100.1
     peer_address: 198.51.100.9
     auth: {local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
 `))
 	if err != nil {

@@ -76,6 +76,8 @@ type Gateway struct {
 	// Management: this gateway's host name, management addresses and
 	// routes, and name servers (D174).
 	Management *System `yaml:"management,omitempty"`
+	// WebCertificates: this gateway's web interface's certificates (D346).
+	WebCertificates *WebCertificates `yaml:"web_certificates,omitempty"`
 }
 
 func (g Gateway) label() string {
@@ -102,17 +104,54 @@ type GatewayVPN struct {
 // Syntax says what is wrong with a text that is not YAML at all, with the
 // line, or nil. It comes before anything is made of the text's format: a
 // file that cannot be read has no format (D277).
+//
+// A text that comes from outside goes through here before it is decoded:
+// anchors and aliases are refused (D363). The product writes none, and a
+// long text with an anchor, named again ten thousand times in a few
+// characters each, is written out in full when the configuration is stored.
 func Syntax(data []byte) error {
+	if len(data) > MaxText {
+		return errTooLarge
+	}
 	var n yaml.Node
 	err := yaml.Unmarshal(data, &n)
 	if err == nil {
-		return nil
+		return noAliases(&n)
 	}
 	msg := strings.TrimPrefix(err.Error(), "yaml: ")
 	if strings.Contains(msg, "mapping values are not allowed") {
 		msg += `: a value with ": " in it, a comment for one, must stand in quotes`
 	}
 	return errors.New(msg)
+}
+
+// MaxText bounds a configuration as text: what is sent, and what is stored.
+// The cluster channel takes no larger one.
+const MaxText = 4 << 20
+
+var errTooLarge = fmt.Errorf("the configuration is larger than %d MB as text", MaxText>>20)
+
+// Fits reports why a configuration is too large to be stored, or nil.
+func Fits(text []byte) error {
+	if len(text) > MaxText {
+		return errTooLarge
+	}
+	return nil
+}
+
+func noAliases(n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode {
+		return fmt.Errorf("line %d: *%s refers to a value elsewhere in the text: write the value itself, the configuration has no anchors (&) and aliases (*)", n.Line, n.Value)
+	}
+	if n.Anchor != "" {
+		return fmt.Errorf("line %d: &%s names a value for use elsewhere in the text: write the value where it is used, the configuration has no anchors (&) and aliases (*)", n.Line, n.Anchor)
+	}
+	for _, c := range n.Content {
+		if err := noAliases(c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // isShared reports whether the text is a configuration with sections.
@@ -147,6 +186,7 @@ func ParseShared(data []byte) (*Shared, error) {
 		}
 		seen[g.UUID] = true
 	}
+	migrateProfiles(&s.IKEProfiles, &s.IPsecProfiles, s.VPNConnections)
 	return s, nil
 }
 
@@ -184,6 +224,10 @@ func (s *Shared) View(uuid, name string) *Config {
 	if g.Management != nil {
 		own := *g.Management
 		c.System = &own
+	}
+	if !g.WebCertificates.Empty() {
+		web := *g.WebCertificates
+		c.Web = &web
 	}
 	// In a cluster of two, where the other member is on each interface:
 	// the members speak VRRP there (D248).
@@ -265,6 +309,10 @@ func (s *Shared) with(uuid, name string, c *Config) *Shared {
 		sys := *c.System
 		own.Management = &sys
 	}
+	if !c.Web.Empty() {
+		web := *c.Web
+		own.WebCertificates = &web
+	}
 	labels, vrs, vpns := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	tunnels, loops := map[uint32]bool{}, map[uint32]bool{}
 	failover := map[string]GatewayVPN{}
@@ -324,7 +372,7 @@ func (s *Shared) with(uuid, name string, c *Config) *Shared {
 			continue
 		}
 		// What another gateway holds for an object that is gone goes too.
-		kept := Gateway{UUID: g.UUID, Name: g.Name, Management: g.Management}
+		kept := Gateway{UUID: g.UUID, Name: g.Name, Management: g.Management, WebCertificates: g.WebCertificates}
 		for _, in := range g.Interfaces {
 			if labels[in.Label] {
 				kept.Interfaces = append(kept.Interfaces, in)

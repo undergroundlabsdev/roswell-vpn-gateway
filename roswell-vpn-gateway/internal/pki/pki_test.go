@@ -18,6 +18,14 @@ var now = time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
 func TestAllKeyTypesBuildAVerifiableChain(t *testing.T) {
 	for _, kt := range KeyTypes {
 		t.Run(string(kt), func(t *testing.T) {
+			if kt == MLDSA44 {
+				// Read, never made (D346): TestMLDSALevelsInAChain
+				// builds an ML-DSA-44 CA as another organisation would.
+				if _, err := GenerateKey(kt); err == nil {
+					t.Error("an ML-DSA-44 key was made")
+				}
+				return
+			}
 			ca, caKey, err := NewRootCA(CAOptions{Subject: Subject{CN: "Lab Root", O: "Lab"}, KeyType: kt, Validity: 10 * 365 * 24 * time.Hour, PathLen: 1}, now)
 			if err != nil {
 				t.Fatal(err)
@@ -27,7 +35,7 @@ func TestAllKeyTypesBuildAVerifiableChain(t *testing.T) {
 				t.Fatal(err)
 			}
 			leaf, leafKey, err := Issue(mid, midKey, IssueOptions{Subject: Subject{CN: "gw1.lab.example"},
-				SANs: []string{"10.30.101.101", "gw1.lab.example", "vpn@lab.example"}, KeyType: kt,
+				SANs: []string{"172.30.101.101", "gw1.lab.example", "vpn@lab.example"}, KeyType: kt,
 				Validity: 2 * 365 * 24 * time.Hour, Usage: Usage{ServerAuth: true, ClientAuth: true, IKEIntermediate: true}}, big.NewInt(3), now)
 			if err != nil {
 				t.Fatal(err)
@@ -48,12 +56,12 @@ func TestAllKeyTypesBuildAVerifiableChain(t *testing.T) {
 			if !Describe(ca).SelfSigned {
 				t.Errorf("root not self-signed")
 			}
-			for _, id := range []string{"10.30.101.101", "gw1.lab.example", "vpn@lab.example", "CN=gw1.lab.example"} {
+			for _, id := range []string{"172.30.101.101", "gw1.lab.example", "vpn@lab.example", "CN=gw1.lab.example"} {
 				if !HasIdentity(leaf, id) {
 					t.Errorf("identity %s not found", id)
 				}
 			}
-			if HasIdentity(leaf, "10.30.101.102") {
+			if HasIdentity(leaf, "172.30.101.102") {
 				t.Errorf("wrong IP accepted as identity")
 			}
 			// Keys round-trip through PEM.
@@ -83,7 +91,7 @@ func TestLeafNeverOutlivesIssuerAndExpiredCARefuses(t *testing.T) {
 func TestCSRFlow(t *testing.T) {
 	ca, caKey, _ := NewRootCA(CAOptions{Subject: Subject{CN: "CA"}, Validity: time.Hour * 24 * 365, PathLen: -1}, now)
 	key, _ := GenerateKey(ECDSAP384)
-	csrPEM, err := CreateCSR(key, Subject{CN: "site2", O: "Lab"}, []string{"10.30.102.102", "site2.lab.example"})
+	csrPEM, err := CreateCSR(key, Subject{CN: "site2", O: "Lab"}, []string{"172.30.102.102", "site2.lab.example"})
 	if err != nil {
 		t.Fatal(err)
 	}

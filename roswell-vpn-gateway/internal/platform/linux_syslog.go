@@ -17,7 +17,7 @@ import (
 	"roswell-vpn-gateway/internal/watch"
 )
 
-// syslogProgram is Debian's rsyslog daemon, run by the watch (D315, D319).
+// syslogProgram is Debian's rsyslog daemon, run by the watchdog (D315, D319).
 const syslogProgram = "/usr/sbin/rsyslogd"
 
 // syslogArgv runs it in the foreground with the gateway's file alone and
@@ -25,7 +25,7 @@ const syslogProgram = "/usr/sbin/rsyslogd"
 var syslogArgv = []string{syslogProgram, "-n", "-f", syslogrender.File, "-iNONE"}
 
 // ApplySyslog implements Routing: the file, the servers' trusted CAs (by
-// path) and the queue's directory, all root's alone; the watch runs the
+// path) and the queue's directory, all root's alone; the watchdog runs the
 // daemon. Off, the daemon stops and the files go; a queue that waits is
 // kept.
 func (l *Linux) ApplySyslog(ctx context.Context, conf string, cas map[string][]byte, on bool) (bool, error) {

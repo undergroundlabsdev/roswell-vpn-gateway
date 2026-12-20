@@ -1,0 +1,59 @@
+#!/bin/sh
+
+set -e
+
+Remove_default_file()
+{
+	FILENAME="${1}"
+	CHECKSUM="${2}"
+
+	if [ ! -e "${FILENAME}" ] || [ -z "${CHECKSUM}" ]
+	then
+		return 0
+	fi
+
+	MD5SUM="$(md5sum "${FILENAME}" | cut -d' ' -f1)"
+
+	if [ "${CHECKSUM}" = "${MD5SUM}" ]
+	then
+		rm -f "${FILENAME}"
+	fi
+}
+
+# sysuers need to run first
+#DEBHELPER#
+
+case "${1}" in
+	configure)
+		mkdir -p /etc/frr
+		if ! dpkg-statoverride --list /etc/frr > /dev/null 2>&1
+		then
+			dpkg-statoverride --update --add frr frr 0750 /etc/frr
+		fi
+
+		mkdir -p /var/lib/frr
+		chown frr:frr /var/lib/frr
+
+		mkdir -p /var/log/frr
+		chown frr:adm /var/log/frr
+
+		if [ -e /etc/frr/.pkg.frr.nointegrated ]
+		then
+			Remove_default_file	/etc/frr/frr.conf	53456334f26ca14c15053dff133b4ac0
+			Remove_default_file	/etc/frr/vtysh.conf	a9381cc58d80a472e8f51522e007e507
+
+			rm -f /etc/frr/.pkg.frr.nointegrated
+		fi
+		;;
+
+	abort-upgrade|abort-remove|abort-deconfigure)
+
+		;;
+
+	*)
+		echo "postinst called with unknown argument \`${1}'" >&2
+		exit 1
+		;;
+esac
+
+exit 0

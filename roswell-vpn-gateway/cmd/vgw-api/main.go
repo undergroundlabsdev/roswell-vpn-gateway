@@ -17,7 +17,9 @@ import (
 
 	"roswell-vpn-gateway/internal/accounts"
 	"roswell-vpn-gateway/internal/api"
+	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/plain"
 	"roswell-vpn-gateway/internal/platform"
 )
 
@@ -27,12 +29,14 @@ func main() {
 	webUID := flag.Uint("web-uid", 0, "the user the web server runs as")
 	dir := flag.String("dir", "", "the directory of the account store")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	complete.Flags(flag.CommandLine) // the shell's completion (D337)
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
 		return
 	}
 	log.SetFlags(0)
+	log.SetOutput(plain.Log(os.Stderr)) // an entry is one line (D363)
 	lx := platform.NewLinux()
 	if lx.IsRoot() {
 		log.Fatal("vgw-api must not run as root; vgwd starts it")
@@ -58,11 +62,19 @@ func main() {
 		log.Fatalf("account store: %v", err)
 	}
 	defer store.Close()
-	// A gateway that never had an account gets its first one (D253).
-	if made, err := store.Seed(); err != nil {
+	// Setup makes the first account with a password the admin chose; no
+	// password comes with the product (D362).
+	list, err := store.List()
+	if err != nil {
 		log.Fatalf("account store: %v", err)
-	} else if made {
-		log.Printf("the first account, %q, was made with the initial password; the first login must change it", accounts.InitialName)
+	}
+	if len(list) == 0 {
+		log.Printf("there is no account yet: make the first one on the gateway with \"vgw admin create %s\"", accounts.InitialName)
+	}
+	for _, a := range list {
+		if a.NoPassword {
+			log.Printf("the account %s has no password: the one given out with the product stopped working; set one on the gateway with \"vgw admin password %s\"", a.Name, a.Name)
+		}
 	}
 
 	srv := &api.Server{

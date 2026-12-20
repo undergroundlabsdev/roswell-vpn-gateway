@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
 
-// Package watch is the gateway's watch (D315): vgw-watch, a service of its
+// Package watch is the gateway's watchdog (D315): vgw-watchdog, a service of its
 // own that systemd starts, runs the minor daemons (the SNMP and LLDP
 // daemons) as its children, and watches the critical processes that
 // systemd starts: vgwd, the IKE daemons, the routing daemon and the daemon
@@ -9,7 +9,7 @@
 // longer answers, and one that still runs program files an upgrade has
 // replaced, and says what it did.
 //
-// vgwd says what is wanted in one file (Want); the watch says what it saw
+// vgwd says what is wanted in one file (Want); the watchdog says what it saw
 // and did in another (Status).
 package watch
 
@@ -33,13 +33,13 @@ const (
 
 // Want is what vgwd wants kept running.
 type Want struct {
-	// Daemons are run by the watch itself, as its children.
+	// Daemons are run by the watchdog itself, as its children.
 	Daemons []Daemon `json:"daemons,omitempty"`
 	// Services are systemd's; vgwd starts and stops them.
 	Services []Service `json:"services,omitempty"`
 }
 
-// Daemon is a minor daemon the watch runs. A change of Argv or Stamp
+// Daemon is a minor daemon the watchdog runs. A change of Argv or Stamp
 // restarts it.
 type Daemon struct {
 	Name string   `json:"name"`
@@ -135,7 +135,7 @@ func (w *Want) SetService(s Service, on bool) {
 	w.Services = out
 }
 
-// Status is what the watch saw and did.
+// Status is what the watchdog saw and did.
 type Status struct {
 	Updated time.Time `json:"updated"`
 	// Events are the last things it did, the newest last.
@@ -144,7 +144,7 @@ type Status struct {
 	Problems []Problem `json:"problems,omitempty"`
 }
 
-// Event is one thing the watch did.
+// Event is one thing the watchdog did.
 type Event struct {
 	At   time.Time `json:"at"`
 	What string    `json:"what"` // the service or daemon
@@ -152,7 +152,7 @@ type Event struct {
 	Why  string    `json:"why"`
 }
 
-// Problem is something the watch found and left to an admin.
+// Problem is something the watchdog found and left to an admin.
 type Problem struct {
 	What  string    `json:"what"`
 	Text  string    `json:"text"`
@@ -162,7 +162,7 @@ type Problem struct {
 // MaxEvents is how many events the status keeps.
 const MaxEvents = 50
 
-// ReadStatus reads the watch's status; none is an empty one.
+// ReadStatus reads the watchdog's status; none is an empty one.
 func ReadStatus(root string) (Status, error) {
 	var s Status
 	b, err := os.ReadFile(filepath.Join(root, StatusFile))

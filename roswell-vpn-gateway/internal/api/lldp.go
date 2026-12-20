@@ -65,5 +65,5 @@ func (s *Server) lldpPut(w http.ResponseWriter, r *http.Request, sess *session) 
 	if !in.Enabled && len(in.Transmit) == 0 {
 		c.LLDP = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }

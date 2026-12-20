@@ -127,9 +127,6 @@ func (c *Config) validateSNMP(ps *problems) {
 				ps.add(uw, "the %s passphrase has 8 to 64 characters, without spaces, quotes and backslashes", what)
 			}
 		}
-		if u.AuthPassword != "" && u.AuthPassword == u.PrivacyPassword && u.AuthPassword != Redacted {
-			ps.add(uw, "the authentication and the privacy passphrase must differ")
-		}
 		if len(strings.TrimSpace(u.Comment)) > 120 {
 			ps.add(uw, "the comment may have up to 120 characters")
 		}

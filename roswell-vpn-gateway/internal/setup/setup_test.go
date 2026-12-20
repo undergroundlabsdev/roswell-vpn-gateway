@@ -5,9 +5,12 @@ package setup
 
 import (
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"roswell-vpn-gateway/internal/accounts"
 )
 
 func TestAddressAndGateway(t *testing.T) {
@@ -107,7 +110,7 @@ func TestWhenAndPassword(t *testing.T) {
 	if err := Password("a-good-long-one", "a-good-long-one"); err != nil {
 		t.Error(err)
 	}
-	for _, c := range [][2]string{{"short", "short"}, {"Roswell-1947", "Roswell-1947"}, {"a-good-long-one", "another-long-one"}} {
+	for _, c := range [][2]string{{"short", "short"}, {"a-good-long-one", "another-long-one"}} {
 		if err := Password(c[0], c[1]); err == nil {
 			t.Errorf("%v taken", c)
 		}
@@ -142,5 +145,29 @@ func TestSaveLoadAndSetup(t *testing.T) {
 	masks, prefixes := Masks()
 	if masks[16] != "255.255.255.0 (/24)" || prefixes[16] != 24 || masks[0] != "255.0.0.0 (/8)" {
 		t.Fatalf("%v", masks)
+	}
+}
+
+// The administrator's SSH key goes into the store with the account; a setup
+// that is run again has the key given then, and no other (D362).
+func TestTheFirstAccountsKey(t *testing.T) {
+	st, err := accounts.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.Iterations = 1000
+	for _, c := range [][2]string{{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIc6a50JF5e8LG5NEUhO3AbC5DHlq1rXV7xkgDnShrxw alice@laptop", "alice@laptop"}, {"ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBJsRgEd92pGkHToTQ4uWyBQpTmYGs6bbfWDZWFqCVrO09c7oLrb91jt3Xp4uTtQ2Scis7/tvEmZvMfV7aXQKJec= bob ecdsa", "bob ecdsa"}, {"", ""}} {
+		keys, err := SSHKey(c[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := firstAccount(st, "a-good-long-one", keys); err != nil {
+			t.Fatal(err)
+		}
+		have, err := st.Keys(accounts.InitialName)
+		if err != nil || len(have) != len(keys) || (len(have) == 1 && have[0].Comment != c[1]) {
+			t.Errorf("%q: %+v %v", c[1], have, err)
+		}
 	}
 }

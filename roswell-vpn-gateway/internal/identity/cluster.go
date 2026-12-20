@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"net/url"
 	"os"
@@ -226,6 +227,11 @@ func Install(stateDir string, certPEM, caPEM []byte, now time.Time) error {
 	if !ok || !ok2 || !pub.Equal(&key.PublicKey) {
 		return errors.New("the certificate is not for the key of this gateway's request")
 	}
+	// A CA made here that was not put in place yet is none of this cluster's:
+	// the next start would put it over what follows (D365).
+	if err := dropNext(stateDir); err != nil {
+		return err
+	}
 	// The key first, so that a certificate never lies without its key;
 	// the old CA key goes, as it belongs to a CA that is no longer used.
 	if err := writeFile(dir, fileGWKey, kb); err != nil {
@@ -269,6 +275,72 @@ func InstallCAKey(stateDir string, keyPEM []byte) error {
 		return fmt.Errorf("that is not the key of this gateway's %s", CAName)
 	}
 	return writeFile(dir, fileCAKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: blk.Bytes}))
+}
+
+// NewClusterCA replaces this gateway's ClusterCA and gateway certificate by
+// new ones (D361). Both members of a cluster hold the ClusterCA's key, and
+// a member is known by a certificate of it alone: a gateway that was a
+// member once could make itself any member of whatever is built on the same
+// CA. The gateway's UUID and its web certificate stay.
+//
+// The new files are made beside the old ones first. Cut short before they
+// are all there, nothing has changed; after that, Recover goes on with it.
+func NewClusterCA(stateDir string, now time.Time) error {
+	uuid, err := readUUID(filepath.Join(stateDir, Dir))
+	if err != nil {
+		return err
+	}
+	next := filepath.Join(stateDir, dirNext)
+	making := next + ".making"
+	if err := os.RemoveAll(making); err != nil {
+		return err
+	}
+	if err := os.Mkdir(making, 0o700); err != nil {
+		return err
+	}
+	ca, key, err := newCA(making, now)
+	if err != nil {
+		return err
+	}
+	if _, err := newGatewayCert(making, uuid, ca, key, now); err != nil {
+		return err
+	}
+	// One of before that was put in place in part is kept until now: until
+	// then it is the only whole one.
+	if err := os.RemoveAll(next); err != nil {
+		return err
+	}
+	if err := os.Rename(making, next); err != nil {
+		return err
+	}
+	return Recover(stateDir)
+}
+
+const dirNext = Dir + ".next"
+
+// dropNext forgets a ClusterCA that NewClusterCA made and that is not in
+// place yet, when another takes this gateway's place.
+func dropNext(stateDir string) error { return os.RemoveAll(filepath.Join(stateDir, dirNext)) }
+
+// Recover puts a ClusterCA that NewClusterCA has made in place, when there
+// is one: vgwd calls it when it starts, before it reads the identity.
+func Recover(stateDir string) error {
+	dir, next := filepath.Join(stateDir, Dir), filepath.Join(stateDir, dirNext)
+	if _, err := os.Stat(next); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, f := range []string{fileCAKey, fileCACert, fileGWKey, fileGWCert} {
+		b, err := os.ReadFile(filepath.Join(next, f))
+		if err != nil {
+			return err
+		}
+		if err := writeFile(dir, f, b); err != nil {
+			return err
+		}
+	}
+	// A request to join that is still out is for the certificate of before.
+	_ = os.Remove(filepath.Join(dir, fileNewKey))
+	return os.RemoveAll(next)
 }
 
 // Fingerprint is the SHA-256 fingerprint of a certificate, as the gateway
@@ -315,6 +387,9 @@ func TakeOver(stateDir, uuid string, caCert, caKey []byte, now time.Time) error 
 	key, ok := k.(*ecdsa.PrivateKey)
 	if !ok || !key.PublicKey.Equal(ca.PublicKey) {
 		return errors.New("the bundle's ClusterCA key is not the key of its ClusterCA")
+	}
+	if err := dropNext(stateDir); err != nil {
+		return err
 	}
 	dir := filepath.Join(stateDir, Dir)
 	before := filepath.Join(stateDir, Dir+".before")

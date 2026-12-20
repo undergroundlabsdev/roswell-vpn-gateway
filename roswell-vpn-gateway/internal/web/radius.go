@@ -4,6 +4,8 @@
 package web
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"net/http"
 	"strings"
 )
@@ -15,6 +17,14 @@ import (
 type valueRole struct {
 	Value string `json:"value"`
 	Role  string `json:"role"`
+}
+
+// newSecret makes a shared secret: 192 random bits, as characters every
+// server takes.
+func newSecret() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b) // never fails
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // valuesOf are the values that give one role, as the field for it holds
@@ -67,6 +77,10 @@ type radiusData struct {
 	Roles     []string       `json:"roles"`
 	Test      *radiusTest
 	Forbidden bool
+	// Short: the stored secret is shorter than a new one may be. Made is one
+	// the gateway just made, shown until it is saved (D361).
+	Short bool   `json:"short_secret"`
+	Made  string `json:"-"`
 }
 
 func (d *radiusData) ValuesOf(role string) string { return valuesOf(d.RADIUS.Roles, role) }
@@ -127,6 +141,15 @@ func (s *Server) radiusPost(w http.ResponseWriter, r *http.Request) {
 		if v = strings.TrimSpace(v); v != "" {
 			set.Servers = append(set.Servers, v)
 		}
+	}
+	if f("action") == "generate" {
+		// Shown in the field, with what was typed beside it: nothing is
+		// saved yet.
+		d.Made = newSecret()
+		set.Secret = d.RADIUS.Secret
+		d.RADIUS, p.RADIUS = set, d
+		s.render(w, http.StatusOK, "radius.html", p)
+		return
 	}
 	// A secret left empty where one is set stays as it is.
 	if set.Secret == "" && d.RADIUS.Secret != "" {

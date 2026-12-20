@@ -24,6 +24,7 @@ import (
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/identity"
 	"roswell-vpn-gateway/internal/localstate"
+	"roswell-vpn-gateway/internal/ratelimit"
 	"roswell-vpn-gateway/internal/supervise"
 	"roswell-vpn-gateway/internal/trial"
 )
@@ -38,9 +39,10 @@ type clusterCtl struct {
 	uid, gid uint32
 
 	mu       sync.Mutex
-	password string // the one-time password, in memory only, while a join is open
-	fails    int
-	proofs   int // proofs of this gateway's own made for the join that is open
+	password string         // the one-time password, in memory only, while a join is open
+	fails    int            // wrong one-time passwords tried in the join that is open
+	failsBy  map[string]int // of these, from each address (D363) and IPv6 /64 (D364)
+	proofs   int            // proofs of this gateway's own made for the join that is open
 	token    string
 	timer    *time.Timer
 	sock     *os.File // the cluster port, open while the mode is not disabled
@@ -54,6 +56,11 @@ type clusterCtl struct {
 		// carries on an interface, as it last told them; nil while it has
 		// told none (a release before D197, or no visit yet).
 		labels map[string]bool
+		// accountsKeys: the other member knows the accounts' SSH keys, so
+		// the numbers of sync count both (D362).
+		accountsKeys bool
+		// usedCodes: it takes the message that a code was used (D363).
+		usedCodes bool
 	}
 	// diag: troubleshooting tools in flight between the members (D264).
 	diag diagJobs
@@ -71,6 +78,10 @@ type clusterCtl struct {
 	// dueTaken is when the channel's process last took that up.
 	due      bool
 	dueTaken time.Time
+	// lastOK is when a visit to the other member last succeeded, and
+	// started when vgwd started: how long the other member has been away
+	// decides who signs the CRLs again (D342).
+	lastOK, started time.Time
 }
 
 const clusterProc = "vgw-cluster"
@@ -158,17 +169,54 @@ func (c *clusterCtl) from() ([]netip.Prefix, bool) {
 // atStart puts things in order after vgwd starts. A join that was open is
 // over: the one-time password was in memory only.
 func (c *clusterCtl) atStart() {
+	c.mu.Lock()
+	c.started = time.Now()
+	c.mu.Unlock()
+	if !c.openJoinsEnd() {
+		return
+	}
+	c.sync(false)
+}
+
+// openJoinsEnd ends a join that was open when vgwd stopped, and goes on
+// with a leave that was cut short (D365).
+func (c *clusterCtl) openJoinsEnd() bool {
+	// The control socket is open already.
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
 	st, err := cluster.LoadState(c.d.lx.StateDir)
 	if err != nil {
 		log.Printf("cluster: %v", err)
-		return
+		return false
 	}
-	if st.Mode == cluster.ModeEstablish || st.Mode == cluster.ModeNewMember {
+	c.mu.Lock()
+	opened := c.password != "" // since the start, by an admin
+	c.mu.Unlock()
+	if !opened && (st.Mode == cluster.ModeEstablish || st.Mode == cluster.ModeNewMember) {
 		st.Mode, st.JoinAddress, st.Until = cluster.ModeDisabled, "", 0
 		st.LastError = "the gateway was restarted while a join was open; start the join again"
 		_ = cluster.SaveState(c.d.lx.StateDir, st)
 	}
-	c.sync(false)
+	if st.NewCA {
+		if err := c.finishLeave(st); err != nil {
+			log.Printf("cluster: this gateway left a cluster, and a new %s could still not be made: %v", identity.CAName, err)
+		}
+	}
+	return true
+}
+
+// finishLeave gives a gateway that left a cluster its new ClusterCA, and
+// then forgets that it was due; called with d.mu held.
+func (c *clusterCtl) finishLeave(st *cluster.State) error {
+	if err := c.newCA(); err != nil {
+		return err
+	}
+	st.NewCA = false
+	if err := cluster.SaveState(c.d.lx.StateDir, st); err != nil {
+		return err
+	}
+	log.Printf("cluster: left; the gateway has a new %s and gateway certificate", identity.CAName)
+	return nil
 }
 
 // sync starts, restarts or stops the cluster channel's process to fit the
@@ -189,7 +237,7 @@ func (c *clusterCtl) sync(refilter bool) {
 			c.sock.Close()
 			c.sock = nil
 		}
-		c.password, c.token, c.fails, c.proofs = "", "", 0, 0
+		c.password, c.token, c.fails, c.failsBy, c.proofs = "", "", 0, nil, 0
 		c.mu.Unlock()
 	} else {
 		dev, addrs, err := c.management()
@@ -241,14 +289,7 @@ func (c *clusterCtl) sync(refilter bool) {
 				files = append(files, f)
 			}
 			cmd := c.d.lx.ChildCommand(argv, []string{"PATH=/usr/sbin:/usr/bin"}, c.uid, c.gid, nil, files)
-			go func() {
-				time.Sleep(5 * time.Second)
-				for _, f := range files[1:] {
-					if f != nil {
-						f.Close()
-					}
-				}
-			}()
+			supervise.CloseOnceStarted(cmd, files[1:])
 			return cmd
 		})
 	}
@@ -318,6 +359,8 @@ func (c *clusterCtl) fromAdmin(req control.Request) control.Response {
 			out.Fingerprint = cluster.JoinCode(id.Gateway)
 		}
 		c.mu.Lock()
+		// The number that the other member's is compared with.
+		withKeys := c.seen.accountsKeys || st.Mode != cluster.ModeClustered
 		if st.Mode == cluster.ModeClustered && !c.seen.at.IsZero() {
 			out.PeerOK, out.PeerSeen, out.PeerRelease, out.PeerDetail = c.seen.ok, c.seen.at.Unix(), c.seen.release, c.seen.detail
 			if c.seen.ok {
@@ -331,7 +374,7 @@ func (c *clusterCtl) fromAdmin(req control.Request) control.Response {
 		if pm, err := c.d.pkiSync.State(); err == nil {
 			out.PKIRevision = pm.Revision
 		}
-		if am := c.d.accounts.state(); am != nil {
+		if am := c.d.accounts.state(withKeys); am != nil {
 			out.AccountsKnown, out.AccountsRevision = true, am.Revision
 		}
 		return answer(out)
@@ -366,7 +409,7 @@ func (c *clusterCtl) fromAdmin(req control.Request) control.Response {
 				}
 			}
 			if accts {
-				if err := c.d.accounts.tr.Raise(seen.sync.AccountsRevision); err != nil {
+				if err := c.d.accounts.raise(seen.sync.AccountsRevision, seen.accountsKeys); err != nil {
 					return fail("%v", err)
 				}
 			}
@@ -386,7 +429,7 @@ func (c *clusterCtl) fromAdmin(req control.Request) control.Response {
 				}
 			}
 			if accts {
-				if err := c.d.accounts.tr.SetAdopt(true); err != nil {
+				if err := c.d.accounts.setAdopt(true, seen.accountsKeys); err != nil {
 					return fail("%v", err)
 				}
 			}
@@ -430,11 +473,20 @@ func (c *clusterCtl) fromAdmin(req control.Request) control.Response {
 			}
 			next = &cluster.State{Mode: cluster.ModeNewMember, JoinAddress: addr.Unmap().String(), JoinCode: code, Until: time.Now().Add(2 * time.Minute).Unix()}
 		}
+		// A cluster is built on a CA that no other gateway ever had the key
+		// of: whoever was a member before, with an earlier release too, or
+		// holds a bundle of this gateway, is none of the new one (D361). A
+		// new CA that is still due from a leave is made in either case.
+		if req.Sub == "establish" || st.NewCA {
+			if err := c.newCA(); err != nil {
+				return fail("a new %s could not be made: %v", identity.CAName, err)
+			}
+		}
 		if err := cluster.SaveState(c.d.lx.StateDir, next); err != nil {
 			return fail("%v", err)
 		}
 		c.mu.Lock()
-		c.password, c.fails, c.token, c.proofs = in.Password, 0, "", 0
+		c.password, c.fails, c.failsBy, c.token, c.proofs = in.Password, 0, nil, "", 0
 		if c.timer != nil {
 			c.timer.Stop()
 		}
@@ -488,35 +540,76 @@ func (c *clusterCtl) fromAdmin(req control.Request) control.Response {
 		return answer(st)
 
 	case "leave":
-		if err := cluster.SaveState(c.d.lx.StateDir, &cluster.State{Mode: cluster.ModeDisabled}); err != nil {
+		// The other member holds the key of the CA they had in common: this
+		// gateway uses it no longer (D361). That the new one is due is kept
+		// with the state: vgwd may stop before it is made.
+		left := &cluster.State{Mode: cluster.ModeDisabled, NewCA: st.NewCA || st.Mode == cluster.ModeClustered}
+		if err := cluster.SaveState(c.d.lx.StateDir, left); err != nil {
 			return fail("%v", err)
 		}
 		_ = c.d.store.SetAdopt(false)
 		_ = c.d.pkiSync.SetAdopt(false)
-		_ = c.d.accounts.tr.SetAdopt(false)
+		_ = c.d.accounts.setAdopt(false, true)
 		c.mu.Lock()
 		c.seen.at, c.due = time.Time{}, false
+		c.seen.accountsKeys, c.seen.usedCodes = false, false
 		c.mu.Unlock()
 		c.sync(true)
+		if left.NewCA {
+			if err := c.finishLeave(left); err != nil {
+				return fail("this gateway left the cluster, but a new %s could not be made: %v; it is tried again at the next start of the gateway service, and by \"vgw cluster leave\"", identity.CAName, err)
+			}
+		}
 		return answer(&cluster.State{Mode: cluster.ModeDisabled})
 	}
 	return fail("unknown cluster request %q", req.Sub)
 }
 
-// expire ends a join that is still open when its time is up.
-func (c *clusterCtl) expire(mode string) {
-	st, err := cluster.LoadState(c.d.lx.StateDir)
-	if err != nil || st.Mode != mode {
-		return
-	}
-	c.close("the time for the join ran out")
+// newCA gives this gateway a ClusterCA and a gateway certificate of its
+// own; called with d.mu held, so not while a renewal writes the same files.
+func (c *clusterCtl) newCA() error {
+	return identity.NewClusterCA(c.d.lx.StateDir, time.Now())
 }
 
-// close ends an open join without a cluster.
-func (c *clusterCtl) close(why string) {
-	_ = cluster.SaveState(c.d.lx.StateDir, &cluster.State{Mode: cluster.ModeDisabled, LastError: why})
+// expire ends a join that is still open when its time is up.
+func (c *clusterCtl) expire(mode string) { c.close(mode, "the time for the join ran out") }
+
+// close ends a join that is open, in this mode, without a cluster.
+func (c *clusterCtl) close(mode, why string) {
+	if err := c.change(mode, "", &cluster.State{Mode: cluster.ModeDisabled, LastError: why}); err != nil {
+		return
+	}
 	log.Printf("cluster: %s", why)
 	c.later()
+}
+
+// change replaces the cluster state for the cluster channel or a timer,
+// which read it a while ago, unless an admin ended or began something
+// meanwhile (D365): the mode, and the other member, must still be those.
+func (c *clusterCtl) change(mode, peer string, next *cluster.State) error {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	if err := c.still(mode, peer); err != nil {
+		return err
+	}
+	return cluster.SaveState(c.d.lx.StateDir, next)
+}
+
+// still reports, with d.mu held, whether the cluster mode and the other
+// member are these.
+func (c *clusterCtl) still(mode, peer string) error {
+	now, err := cluster.LoadState(c.d.lx.StateDir)
+	if err != nil {
+		return err
+	}
+	have := ""
+	if now.Peer != nil {
+		have = now.Peer.UUID
+	}
+	if now.Mode != mode || have != peer {
+		return errors.New("the cluster mode was changed meanwhile")
+	}
+	return nil
 }
 
 // What the cluster channel's process may ask (S1, D296): askAlways at
@@ -538,26 +631,29 @@ var askAlways = map[string]askFunc{
 }
 
 var askClustered = map[string]askFunc{
-	cluster.AskDue:            (*clusterCtl).askDue,
-	cluster.AskConfigOut:      (*clusterCtl).askConfigOut,
-	cluster.AskConfigIn:       (*clusterCtl).askConfigIn,
-	cluster.AskPKIOut:         (*clusterCtl).askPKIOut,
-	cluster.AskPKIIn:          (*clusterCtl).askPKIIn,
-	cluster.AskStatusOut:      (*clusterCtl).askStatusOut,
-	cluster.AskAssetsWanted:   (*clusterCtl).askAssetsWanted,
-	cluster.AskAssetOut:       (*clusterCtl).askAssetOut,
-	cluster.AskAssetIn:        (*clusterCtl).askAssetIn,
-	cluster.AskDiagWanted:     (*clusterCtl).askDiagWanted,
-	cluster.AskDiagAnswer:     (*clusterCtl).askDiagAnswer,
-	cluster.AskDiagStart:      (*clusterCtl).askDiagStart,
-	cluster.AskDiagPoll:       (*clusterCtl).askDiagPoll,
-	cluster.AskStatusWanted:   (*clusterCtl).askStatusWanted,
-	cluster.AskPeerStatus:     (*clusterCtl).askPeerStatus,
-	cluster.AskAccountsOut:    (*clusterCtl).askAccountsOut,
-	cluster.AskAccountsIn:     (*clusterCtl).askAccountsIn,
-	cluster.AskAccountsSynced: (*clusterCtl).askAccountsSynced,
-	cluster.AskPKISynced:      (*clusterCtl).askPKISynced,
-	cluster.AskConfigSynced:   (*clusterCtl).askConfigSynced,
+	cluster.AskDue:             (*clusterCtl).askDue,
+	cluster.AskConfigOut:       (*clusterCtl).askConfigOut,
+	cluster.AskConfigIn:        (*clusterCtl).askConfigIn,
+	cluster.AskPKIOut:          (*clusterCtl).askPKIOut,
+	cluster.AskPKIIn:           (*clusterCtl).askPKIIn,
+	cluster.AskStatusOut:       (*clusterCtl).askStatusOut,
+	cluster.AskAssetsWanted:    (*clusterCtl).askAssetsWanted,
+	cluster.AskAssetOut:        (*clusterCtl).askAssetOut,
+	cluster.AskAssetIn:         (*clusterCtl).askAssetIn,
+	cluster.AskDiagWanted:      (*clusterCtl).askDiagWanted,
+	cluster.AskDiagAnswer:      (*clusterCtl).askDiagAnswer,
+	cluster.AskDiagStart:       (*clusterCtl).askDiagStart,
+	cluster.AskDiagPoll:        (*clusterCtl).askDiagPoll,
+	cluster.AskStatusWanted:    (*clusterCtl).askStatusWanted,
+	cluster.AskPeerStatus:      (*clusterCtl).askPeerStatus,
+	cluster.AskAccountsOut:     (*clusterCtl).askAccountsOut,
+	cluster.AskAccountsIn:      (*clusterCtl).askAccountsIn,
+	cluster.AskAccountsSynced:  (*clusterCtl).askAccountsSynced,
+	cluster.AskPKISynced:       (*clusterCtl).askPKISynced,
+	cluster.AskConfigSynced:    (*clusterCtl).askConfigSynced,
+	cluster.AskUsedCodesWanted: (*clusterCtl).askUsedCodesWanted,
+	cluster.AskUsedCodesSent:   (*clusterCtl).askUsedCodesSent,
+	cluster.AskUsedCodesIn:     (*clusterCtl).askUsedCodesIn,
 }
 
 // fromProcess answers the cluster channel's process, on its own socket:
@@ -587,7 +683,7 @@ func (c *clusterCtl) askInfo(req control.Request, st *cluster.State) control.Res
 	if err != nil {
 		return fail("%v", err)
 	}
-	info := cluster.Info{Release: version, FIPS: c.d.lx.FIPS(), Me: me, HasCAKey: hasKey, Config: c.config(), PKI: c.pkiState(), Accounts: c.d.accounts.state()}
+	info := cluster.Info{Release: version, FIPS: c.d.lx.FIPS(), Me: me, HasCAKey: hasKey, Config: c.config(), PKI: c.pkiState(), Accounts: c.d.accounts.state(false), AccountsKeys: c.d.accounts.state(true), UsedCodes: true}
 	if ls, err := localstate.Load(c.d.lx.StateDir); err == nil && st.Mode == cluster.ModeClustered {
 		info.Labels = map[string]cluster.LabelRec{}
 		for l, r := range ls.SharedLabels() {
@@ -630,13 +726,33 @@ func (c *clusterCtl) askProof(req control.Request, st *cluster.State) control.Re
 	if (st.Mode == cluster.ModeEstablish) != (q.Role == cluster.RoleNewMember) {
 		return fail("not the other gateway's role")
 	}
+	// One address uses up its own tries, not the new member's (D363). A
+	// hello without a proof is no try: a former member that was not told
+	// to leave sends one every few seconds.
+	if len(q.Proof) == 0 {
+		return fail("no proof came")
+	}
+	if st.Mode == cluster.ModeEstablish && c.failsBy[q.From] >= cluster.EnrolAttempts {
+		return fail("too many wrong one-time passwords from this address")
+	}
+	network := ratelimit.Network(q.From)
+	if st.Mode == cluster.ModeEstablish && network != "" && c.failsBy[network] >= cluster.EnrolNetwork {
+		return fail("too many wrong one-time passwords from the IPv6 network of this address; join by the other gateway's IPv4 address, or run establish there again")
+	}
 	if !cluster.SameProof(want, q.Proof) {
 		if st.Mode == cluster.ModeEstablish {
-			c.fails++
-			log.Printf("cluster: a join was tried with a wrong one-time password (%d of %d)", c.fails, cluster.EnrolAttempts)
-			if c.fails >= cluster.EnrolAttempts {
+			if c.failsBy == nil {
+				c.failsBy = map[string]int{}
+			}
+			c.fails, c.failsBy[q.From] = c.fails+1, c.failsBy[q.From]+1
+			if network != "" {
+				c.failsBy[network]++
+			}
+			log.Printf("cluster: a join was tried from %s with a wrong one-time password (%d of %d from there, %d of %d in all)",
+				q.From, c.failsBy[q.From], cluster.EnrolAttempts, c.fails, cluster.EnrolTotal)
+			if c.fails >= cluster.EnrolTotal {
 				c.password = ""
-				go c.close(fmt.Sprintf("%d joins were tried with a wrong one-time password; this gateway no longer accepts a new member", cluster.EnrolAttempts))
+				go c.close(cluster.ModeEstablish, fmt.Sprintf("%d joins were tried with a wrong one-time password; this gateway no longer accepts a new member", cluster.EnrolTotal))
 			}
 		}
 		return fail("the proof does not match")
@@ -686,7 +802,7 @@ func (c *clusterCtl) askEnrol(req control.Request, st *cluster.State) control.Re
 	if uuid != q.Peer.UUID {
 		return fail("the certificate request is for another gateway than the one that said hello")
 	}
-	if err := cluster.SaveState(c.d.lx.StateDir, &cluster.State{Mode: cluster.ModeClustered, Peer: &q.Peer, Established: true,
+	if err := c.change(cluster.ModeEstablish, "", &cluster.State{Mode: cluster.ModeClustered, Peer: &q.Peer, Established: true,
 		CAKeyUntil: time.Now().Add(cluster.CAKeyWindow).Unix()}); err != nil {
 		return fail("%v", err)
 	}
@@ -695,11 +811,12 @@ func (c *clusterCtl) askEnrol(req control.Request, st *cluster.State) control.Re
 	c.d.mu.Lock()
 	_ = c.d.store.SetAdopt(false)
 	_ = c.d.pkiSync.SetAdopt(false)
-	_ = c.d.accounts.tr.SetAdopt(false)
+	_ = c.d.accounts.setAdopt(false, true)
 	c.d.mu.Unlock()
 	c.mu.Lock()
 	c.password = ""
 	c.seen.at = time.Time{} // nothing is known of the new member yet
+	c.seen.accountsKeys, c.seen.usedCodes = false, false
 	if c.timer != nil {
 		c.timer.Stop()
 	}
@@ -718,10 +835,7 @@ func (c *clusterCtl) askInstall(req control.Request, st *cluster.State) control.
 	if st.Mode != cluster.ModeNewMember {
 		return fail("this gateway is not joining a cluster")
 	}
-	if err := identity.Install(c.d.lx.StateDir, q.Cert, q.CA, time.Now()); err != nil {
-		return fail("%v", err)
-	}
-	if err := cluster.SaveState(c.d.lx.StateDir, &cluster.State{Mode: cluster.ModeClustered, Peer: &q.Peer}); err != nil {
+	if err := c.install(q); err != nil {
 		return fail("%v", err)
 	}
 	log.Printf("cluster: joined the cluster of gateway %s (%s)", q.Peer.Name, q.Peer.UUID)
@@ -734,7 +848,7 @@ func (c *clusterCtl) askInstall(req control.Request, st *cluster.State) control.
 		err = c.d.pkiSync.SetAdopt(true)
 	}
 	if err == nil {
-		err = c.d.accounts.tr.SetAdopt(true)
+		err = c.d.accounts.setAdopt(true, true)
 	}
 	c.d.mu.Unlock()
 	if err != nil {
@@ -743,12 +857,27 @@ func (c *clusterCtl) askInstall(req control.Request, st *cluster.State) control.
 	c.mu.Lock()
 	c.password = ""
 	c.seen.at = time.Time{} // nothing is known of the new member yet
+	c.seen.accountsKeys, c.seen.usedCodes = false, false
 	if c.timer != nil {
 		c.timer.Stop()
 	}
 	c.mu.Unlock()
 	return control.Response{OK: true}
 
+}
+
+// install makes this gateway a member with the certificate it was issued:
+// not while a renewal writes the same files, nor after an admin left.
+func (c *clusterCtl) install(q cluster.InstallQuestion) error {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	if err := c.still(cluster.ModeNewMember, ""); err != nil {
+		return err
+	}
+	if err := identity.Install(c.d.lx.StateDir, q.Cert, q.CA, time.Now()); err != nil {
+		return err
+	}
+	return cluster.SaveState(c.d.lx.StateDir, &cluster.State{Mode: cluster.ModeClustered, Peer: &q.Peer})
 }
 
 func (c *clusterCtl) askJoined(req control.Request, st *cluster.State) control.Response {
@@ -758,7 +887,7 @@ func (c *clusterCtl) askJoined(req control.Request, st *cluster.State) control.R
 	// Nothing is on its way to the other gateway any more, so the
 	// process is replaced, or stopped, at once.
 	if why != "" && st.Mode == cluster.ModeNewMember {
-		_ = cluster.SaveState(c.d.lx.StateDir, &cluster.State{Mode: cluster.ModeDisabled, LastError: "the join did not succeed: " + why})
+		_ = c.change(cluster.ModeNewMember, "", &cluster.State{Mode: cluster.ModeDisabled, LastError: "the join did not succeed: " + why})
 		log.Printf("cluster: the join did not succeed: %s", why)
 	}
 	go c.sync(true)
@@ -809,6 +938,11 @@ func (c *clusterCtl) askSeen(req control.Request, st *cluster.State) control.Res
 	changed := c.seen.ok != r.OK || c.seen.at.IsZero()
 	was := c.seen.sync
 	c.seen.ok, c.seen.at, c.seen.release, c.seen.detail, c.seen.sync = r.OK, time.Now(), r.Peer.Release, r.Detail, r.Sync
+	if r.OK {
+		c.lastOK = c.seen.at
+		c.seen.accountsKeys = r.Peer.AccountsKeys != nil
+		c.seen.usedCodes = r.Peer.UsedCodes
+	}
 	if r.OK && r.Peer.Labels != nil {
 		c.seen.labels = map[string]bool{}
 		for l, rec := range r.Peer.Labels {
@@ -849,7 +983,7 @@ func (c *clusterCtl) askSeen(req control.Request, st *cluster.State) control.Res
 	// opening to the whole management network closes by itself (D68).
 	if r.OK && st.Mode == cluster.ModeClustered && st.Peer != nil && r.Peer.Me.UUID == st.Peer.UUID && st.Rehome {
 		st.Rehome = false
-		if err := cluster.SaveState(c.d.lx.StateDir, st); err == nil {
+		if err := c.change(cluster.ModeClustered, st.Peer.UUID, st); err == nil {
 			log.Printf("cluster: the other member is reached again; the cluster port is open to its addresses only")
 			c.later()
 		}
@@ -859,7 +993,7 @@ func (c *clusterCtl) askSeen(req control.Request, st *cluster.State) control.Res
 	if r.OK && st.Mode == cluster.ModeClustered && st.Peer != nil && r.Peer.Me.UUID == st.Peer.UUID &&
 		len(r.Peer.Me.Addresses) > 0 && strings.Join(r.Peer.Me.Addresses, ",") != strings.Join(st.Peer.Addresses, ",") {
 		st.Peer.Addresses, st.Peer.Name = r.Peer.Me.Addresses, r.Peer.Me.Name
-		if err := cluster.SaveState(c.d.lx.StateDir, st); err == nil {
+		if err := c.change(cluster.ModeClustered, st.Peer.UUID, st); err == nil {
 			log.Printf("cluster: the other member's management addresses are now %s", strings.Join(st.Peer.Addresses, ", "))
 			c.later()
 		}
@@ -1096,9 +1230,9 @@ func (c *clusterCtl) askPeerStatus(req control.Request, st *cluster.State) contr
 
 func (c *clusterCtl) askAccountsOut(req control.Request, st *cluster.State) control.Response {
 	read := func(v any) error { return json.Unmarshal([]byte(req.Text), v) }
-	var atLeast int
-	_ = read(&atLeast)
-	b, err := c.d.accounts.out(atLeast)
+	var q cluster.AccountsOutQuestion
+	_ = read(&q)
+	b, err := c.d.accounts.out(q.AtLeast, q.WithKeys)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -1127,11 +1261,11 @@ func (c *clusterCtl) askAccountsIn(req control.Request, st *cluster.State) contr
 
 func (c *clusterCtl) askAccountsSynced(req control.Request, st *cluster.State) control.Response {
 	read := func(v any) error { return json.Unmarshal([]byte(req.Text), v) }
-	var hash string
-	if err := read(&hash); err != nil {
+	var q cluster.AccountsSyncedQuestion
+	if err := read(&q); err != nil {
 		return fail("%v", err)
 	}
-	if err := c.d.accounts.tr.SetSynced(hash); err != nil {
+	if err := c.d.accounts.synced(q.Hash, q.WithKeys); err != nil {
 		return fail("%v", err)
 	}
 	return control.Response{OK: true}
@@ -1416,16 +1550,24 @@ func (c *clusterCtl) takePKI(b cluster.PKIBundle) (string, error) {
 	if !(m.Adopt || b.Force || m.Hash == m.Synced) {
 		return "", errors.New("this member's certificates have changed since the two held the same; choose on the Cluster page which stay")
 	}
+	was := d.revoked()
 	if err := d.pkiSync.Take(b.Files, b.Revision); err != nil {
 		return "", err
 	}
 	name := "this member"
 	if running, err := d.store.Running(); err == nil {
 		name = running.GatewayName()
+		// A certificate of the web interface may have come with it (D346).
+		d.refreshWeb(running)
 		if usesCertificates(running) {
 			st, err := localstate.Load(d.lx.StateDir)
 			if err == nil {
 				_, err = d.apply(running, st)
+			}
+			// What was revoked on the other member has no tunnel here
+			// either (D361).
+			for _, l := range d.closeRevoked(was) {
+				log.Printf("cluster: after the PKI arrived: %s", l)
 			}
 			if err != nil {
 				// The PKI is in place; what runs is as it was before.
@@ -1469,7 +1611,13 @@ func (c *clusterCtl) take(b cluster.Bundle) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	next, err := config.ParseFor(b.Text, old.Gateway(), old.GatewayName())
+	// A member that is no longer itself gets no further than one that sends
+	// nonsense (D363).
+	err = config.Syntax(b.Text)
+	var next *config.Config
+	if err == nil {
+		next, err = config.ParseFor(b.Text, old.Gateway(), old.GatewayName())
+	}
 	if err != nil {
 		return "", fmt.Errorf("it cannot be read here: %w", err)
 	}
@@ -1549,6 +1697,37 @@ func (c *clusterCtl) committed(onTrial bool) []string {
 		return []string{"The other member of the cluster has not taken this configuration yet; see the Cluster page."}
 	}
 	return []string{"The other member of the cluster has not said yet what it did with this configuration; see the Cluster page."}
+}
+
+// refusedThere says what the other member would refuse of a configuration
+// that is accepted here: two secrets that must differ and are the same, when
+// it is of a release before 1.12 or has not said since the start of vgwd
+// (D365). The commit is refused then, or the two members would differ. It
+// tells whoever typed one of the two that it is the other, at the price of
+// committing every wrong guess; the other member's own refusal, which the
+// commit reported, told the same.
+func (c *clusterCtl) refusedThere(cfg *config.Config) []string {
+	if c == nil {
+		return nil
+	}
+	st, err := cluster.LoadState(c.d.lx.StateDir)
+	if err != nil || st.Mode != cluster.ModeClustered || st.Peer == nil {
+		return nil
+	}
+	c.mu.Lock()
+	takes, release := !c.seen.at.IsZero() && c.seen.usedCodes, c.seen.release
+	c.mu.Unlock()
+	if takes {
+		return nil
+	}
+	if release == "" {
+		release = "that is not known now"
+	}
+	ps := cfg.SameTypedSecrets()
+	for i := range ps {
+		ps[i] += " (" + st.Peer.Name + ", of release " + release + ", would refuse it, and the two members would differ)"
+	}
+	return ps
 }
 
 // nudge has the other member visited now.

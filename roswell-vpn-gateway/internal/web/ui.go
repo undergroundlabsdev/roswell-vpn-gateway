@@ -15,6 +15,8 @@ import (
 // whether changes wait to be committed, and how far the first set-up is.
 type overview struct {
 	Pending bool
+	// CandidateRevision is the candidate's, for the forms (D363).
+	CandidateRevision int `json:"candidate_revision"`
 	// Mismatch: the configuration belongs to another gateway (SPEC §8.8).
 	Mismatch                               bool `json:"mismatch"`
 	Labels, Outside, Inside, Tunnels, VPNs int
@@ -32,7 +34,7 @@ type overview struct {
 	// values this session edits.
 	Members []member `json:"members"`
 	Editing string   `json:"editing"`
-	// Watch: what the watch did in the last day, and what it left to an
+	// Watch: what the watchdog did in the last day, and what it left to an
 	// admin (D315).
 	Watch *watchReport `json:"watch"`
 	// Expiry: what expires within 30 days or has expired (D317).
@@ -73,7 +75,7 @@ func (e expiry) Text() string {
 	}
 }
 
-// watchReport is the watch's report as the API gives it.
+// watchReport is the watchdog's report as the API gives it.
 type watchReport struct {
 	Running bool `json:"running"`
 	Events  []struct {
@@ -412,6 +414,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 func (s *Server) showChanges(w http.ResponseWriter, tok string, p page) {
 	p.Over = s.loadOverview(tok)
 	p.Pending = p.Over.Pending
+	p.Seen = p.Over.CandidateRevision
 	if p.Pending {
 		p.Diff = diff(s.configText(tok, "running"), s.configText(tok, "candidate"))
 	}

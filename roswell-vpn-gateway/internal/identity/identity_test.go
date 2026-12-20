@@ -17,8 +17,8 @@ import (
 
 var (
 	now  = time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
-	host = Host{Name: "gw1", Addrs: []netip.Addr{netip.MustParseAddr("10.30.103.11"),
-		netip.MustParseAddr("fd00:7ac0:face:3103::11"), netip.MustParseAddr("fe80::1")}}
+	host = Host{Name: "gw1", Addrs: []netip.Addr{netip.MustParseAddr("172.30.103.11"),
+		netip.MustParseAddr("fd00:db8:cafe:3103::11"), netip.MustParseAddr("fe80::1")}}
 )
 
 func TestFirstRunCreatesEverything(t *testing.T) {
@@ -79,10 +79,10 @@ func TestFirstRunCreatesEverything(t *testing.T) {
 	if err := id.Web.VerifyHostname("gw1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := id.Web.VerifyHostname("10.30.103.11"); err != nil {
+	if err := id.Web.VerifyHostname("172.30.103.11"); err != nil {
 		t.Fatal(err)
 	}
-	if err := id.Web.VerifyHostname("fd00:7ac0:face:3103::11"); err != nil {
+	if err := id.Web.VerifyHostname("fd00:db8:cafe:3103::11"); err != nil {
 		t.Fatal(err)
 	}
 	if len(id.Web.IPAddresses) != 2 {

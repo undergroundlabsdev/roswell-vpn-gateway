@@ -15,12 +15,17 @@ import (
 )
 
 // cliUser is who uses "vgw", for the history of the configuration (D318):
-// the admin sudo names, or root.
+// the admin sudo names, or root; and the package's script when dpkg runs
+// it (the trigger of D340), which dpkg says in its environment.
 func cliUser() string {
+	who := "root"
 	if u := os.Getenv("SUDO_USER"); u != "" {
-		return u + " (vgw)"
+		who = u
 	}
-	return "root (vgw)"
+	if pkg, script := os.Getenv("DPKG_MAINTSCRIPT_PACKAGE"), os.Getenv("DPKG_MAINTSCRIPT_NAME"); pkg != "" && script != "" {
+		who += ", through " + pkg + " " + script
+	}
+	return who + " (vgw)"
 }
 
 // historyText is "vgw show revisions": the running configuration, then the

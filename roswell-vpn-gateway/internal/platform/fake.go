@@ -5,20 +5,26 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Fake is an in-memory backend for tests and for the contract suite. It
 // records every change in Log, in order.
 type Fake struct {
-	mu         sync.Mutex
-	PortList   []Port
-	Routes     []DefaultRoute
-	Have       map[Instance]bool
+	mu       sync.Mutex
+	PortList []Port
+	Routes   []DefaultRoute
+	Have     map[Instance]bool
+	// Kept: devices that releases 1.9.2 to 1.10.0 kept, empty and switched
+	// off, after their instance left the configuration (D343).
+	Kept       map[Instance]bool
 	Isolated   bool
 	Hardened   bool
 	BootProg   string
@@ -67,14 +73,30 @@ type Fake struct {
 	IKEAlgs    map[string]bool
 	// IKEStatusText is what every daemon answers when asked for its tunnels.
 	IKEStatusText string
-	IKECreds      []string
-	Routing       string
-	Tun           map[uint32]string
-	RouteSet      map[Instance][]Route
-	IKEConf       map[Instance]string
-	Encrypted     map[string]bool
-	Log           []string
-	FailOn        string // a Log entry that fails instead of happening
+	// SAs are each IKE daemon's IKE SAs, by outside instance label (D331).
+	// Unanswered: the peers of these VPN Connections do not answer a
+	// delete. Restarts: the peers of these start a new IKE SA as soon as
+	// one is closed, as long as the daemon has the connection loaded.
+	// LoadCloses: the daemon itself closes the IKE SAs of these VPN
+	// Connections when a load leaves them out (D339).
+	SAs map[string][]IKESA
+	// Initiated is called, without the lock, for each InitiateIKE.
+	Initiated  func(label, name string)
+	Unanswered map[string]bool
+	Restarts   map[string]bool
+	LoadCloses map[string]bool
+	loadedIKE  map[string]string
+	lastSA     uint32
+	IKECreds   []string
+	// IKECredData: the credentials WriteIKE was last given, by name.
+	IKECredData map[string][]byte
+	Routing     string
+	Tun         map[uint32]string
+	RouteSet    map[Instance][]Route
+	IKEConf     map[Instance]string
+	Encrypted   map[string]bool
+	Log         []string
+	FailOn      string // a Log entry that fails instead of happening
 	// Mgmt is what ApplyManagement was last given; MgmtNow what
 	// ManagementNow answers.
 	Mgmt, MgmtNow MgmtSettings
@@ -117,6 +139,11 @@ func (f *Fake) Instances(context.Context) ([]Instance, error) {
 	for in := range f.Have {
 		out = append(out, in)
 	}
+	for in := range f.Kept {
+		if !f.Have[in] {
+			out = append(out, in)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Kind != out[j].Kind {
 			return out[i].Kind < out[j].Kind
@@ -134,6 +161,15 @@ func (f *Fake) EnsureInstance(_ context.Context, in Instance) error {
 		return err
 	}
 	if f.Have[in] {
+		return nil
+	}
+	if f.Kept[in] {
+		// The device an earlier release kept, with its table (D343).
+		if err := f.do("instance " + in.Label() + " again"); err != nil {
+			return err
+		}
+		delete(f.Kept, in)
+		f.Have[in] = true
 		return nil
 	}
 	if err := f.do("instance " + in.Label()); err != nil {
@@ -187,6 +223,7 @@ type FakeHost struct {
 	ID, Version, Architecture string
 	Memory, Disk              uint64
 	Root                      bool
+	SSH                       string // why it cannot be set
 }
 
 func (h FakeHost) OSRelease() (string, string, error) { return h.ID, h.Version, nil }
@@ -194,6 +231,12 @@ func (h FakeHost) Arch() string                       { return h.Architecture }
 func (h FakeHost) MemoryBytes() (uint64, error)       { return h.Memory, nil }
 func (h FakeHost) FreeDiskBytes() (uint64, error)     { return h.Disk, nil }
 func (h FakeHost) IsRoot() bool                       { return h.Root }
+func (h FakeHost) SSHReady(context.Context) error {
+	if h.SSH != "" {
+		return errors.New(h.SSH)
+	}
+	return nil
+}
 
 // HardenMemory implements System.
 func (f *Fake) HardenMemory(context.Context) error {
@@ -274,7 +317,11 @@ func (f *Fake) TakeOverSwap(_ context.Context, a SwapArea) (SwapRecord, error) {
 	if err := f.do("take over swap " + a.Source); err != nil {
 		return SwapRecord{}, err
 	}
-	return SwapRecord{Device: a.Device, Source: a.Source, UUID: "fake-uuid"}, nil
+	if f.Encrypted == nil {
+		f.Encrypted = map[string]bool{}
+	}
+	f.Encrypted[a.Device] = true
+	return SwapRecord{Device: a.Device, Source: a.Source, UUID: "fake-uuid", Name: "roswell-swap"}, nil
 }
 
 // DisableSwap implements Swap.
@@ -284,21 +331,18 @@ func (f *Fake) DisableSwap(_ context.Context, a SwapArea) error {
 	return f.do("disable swap " + a.Source)
 }
 
-// EncryptSwap implements Swap.
-func (f *Fake) EncryptSwap(_ context.Context, r SwapRecord) error {
+// EnsureSwap implements Swap.
+func (f *Fake) EnsureSwap(_ context.Context, r SwapRecord) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.Encrypted[r.Device] {
-		return nil
-	}
-	if err := f.do("encrypt swap " + r.Device); err != nil {
-		return err
-	}
-	if f.Encrypted == nil {
-		f.Encrypted = map[string]bool{}
-	}
-	f.Encrypted[r.Device] = true
-	return nil
+	return false, nil
+}
+
+// SwapOn implements Swap.
+func (f *Fake) SwapOn(r SwapRecord) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Encrypted[r.Device]
 }
 
 // RestoreSwap implements Swap.
@@ -415,6 +459,10 @@ func (f *Fake) WriteIKE(_ context.Context, out Instance, ports []string, swanctl
 	}
 	sort.Strings(names)
 	f.IKECreds = names
+	f.IKECredData = map[string][]byte{}
+	for n, b := range creds {
+		f.IKECredData[n] = append([]byte(nil), b...)
+	}
 	old, had := f.IKEConf[out]
 	f.IKEConf[out] = fmt.Sprint(ports) + "\n" + swanctl
 	restart := had && !strings.HasPrefix(old, fmt.Sprint(ports)+"\n")
@@ -444,6 +492,8 @@ func (f *Fake) StopIKE(_ context.Context, label string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.IKERun, label)
+	// A daemon that stops takes its SAs with it.
+	delete(f.SAs, label)
 	return f.do("stop ike " + label)
 }
 
@@ -463,7 +513,102 @@ func (f *Fake) IKEServices(context.Context) ([]string, error) {
 func (f *Fake) LoadIKE(_ context.Context, out Instance) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return "loaded", f.do("load ike " + out.Label())
+	if f.loadedIKE == nil {
+		f.loadedIKE = map[string]string{}
+	}
+	label := out.Label()
+	f.loadedIKE[label] = f.IKEConf[out]
+	// The daemon closes the IKE SAs of a connection it unloads when that
+	// connection starts by itself (strongSwan's start action "start").
+	var left []IKESA
+	for _, sa := range f.SAs[label] {
+		if f.LoadCloses[sa.Name] && !regexp.MustCompile(`(?m)^\s*`+regexp.QuoteMeta(sa.Name)+` \{`).MatchString(f.loadedIKE[label]) {
+			f.Log = append(f.Log, fmt.Sprintf("daemon closes IKE_SA #%d %s in %s at the load", sa.ID, sa.Name, label))
+			continue
+		}
+		left = append(left, sa)
+	}
+	if f.SAs != nil {
+		f.SAs[label] = left
+	}
+	return "loaded", f.do("load ike " + label)
+}
+
+// InitiateIKE implements IKE: it is recorded; Initiated, when set, says
+// what comes of it (an IKE SA added to SAs, or nothing).
+func (f *Fake) InitiateIKE(_ context.Context, out Instance, name string) error {
+	f.mu.Lock()
+	initiated := f.Initiated
+	err := f.do("initiate " + name + " in " + out.Label())
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if initiated != nil {
+		initiated(out.Label(), name)
+	}
+	return nil
+}
+
+// IKESAs implements IKE.
+func (f *Fake) IKESAs(_ context.Context, out Instance) ([]IKESA, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]IKESA(nil), f.SAs[out.Label()]...), nil
+}
+
+// CloseIKESA implements IKE: the peer of a VPN Connection in Unanswered
+// keeps it waiting the whole time; any other answers at once.
+func (f *Fake) CloseIKESA(ctx context.Context, out Instance, id uint32, wait time.Duration) (bool, error) {
+	f.mu.Lock()
+	label := out.Label()
+	var sa IKESA
+	found := false
+	for _, s := range f.SAs[label] {
+		if s.ID == id {
+			sa, found = s, true
+		}
+	}
+	unanswered := found && f.Unanswered[sa.Name]
+	f.mu.Unlock()
+	if !found {
+		return false, nil
+	}
+	if unanswered && wait > 0 {
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry := fmt.Sprintf("close IKE_SA #%d %s in %s", id, sa.Name, label)
+	forced := wait <= 0 || unanswered
+	switch {
+	case wait <= 0:
+		entry += " at once"
+	case unanswered:
+		entry += fmt.Sprintf(": no answer in %v, forced", wait)
+	}
+	if err := f.do(entry); err != nil {
+		return false, err
+	}
+	var left []IKESA
+	for _, s := range f.SAs[label] {
+		if s.ID != id {
+			left = append(left, s)
+		}
+	}
+	// A peer that starts again when told, while the daemon still has the
+	// connection, gets a new IKE SA.
+	if f.Restarts[sa.Name] && regexp.MustCompile(`(?m)^\s*`+regexp.QuoteMeta(sa.Name)+` \{`).MatchString(f.loadedIKE[label]) {
+		f.lastSA++
+		n := sa
+		n.ID = 1000 + f.lastSA
+		left = append(left, n)
+	}
+	f.SAs[label] = left
+	return forced, nil
 }
 
 // IKEAlgorithms implements IKE.
@@ -639,7 +784,7 @@ func (f *Fake) RemoveMadeDevice(_ context.Context, name string) error {
 func (f *Fake) RemoveInstance(_ context.Context, in Instance) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !f.Have[in] {
+	if !f.Have[in] && !f.Kept[in] {
 		return nil
 	}
 	for _, p := range f.PortList {
@@ -651,6 +796,8 @@ func (f *Fake) RemoveInstance(_ context.Context, in Instance) error {
 		return err
 	}
 	delete(f.Have, in)
+	delete(f.Kept, in)
+	delete(f.RouteSet, in)
 	return nil
 }
 

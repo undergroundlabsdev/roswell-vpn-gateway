@@ -139,3 +139,119 @@ func TestRequestsAndCertificatesThatAreRefused(t *testing.T) {
 func pemOf(der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
+
+// F29 (D361): with a new ClusterCA nothing that a former member holds, the
+// CA's key included, makes a certificate this gateway's clusters accept.
+// The gateway stays who it is, and Ensure finds everything in order.
+func TestANewClusterCA(t *testing.T) {
+	now := time.Now()
+	dir := t.TempDir()
+	was, err := Ensure(dir, Host{Name: "gw1"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(f string) []byte {
+		b, _ := os.ReadFile(filepath.Join(dir, Dir, f))
+		return b
+	}
+	oldKey, oldCA := read(fileCAKey), read(fileCACert)
+	if err := NewClusterCA(dir, now); err != nil {
+		t.Fatal(err)
+	}
+	is, err := Ensure(dir, Host{Name: "gw1"}, now)
+	if err != nil || len(is.Created) != 0 {
+		t.Fatalf("%v, made %v", err, is)
+	}
+	if is.UUID != was.UUID || !is.Web.Equal(was.Web) {
+		t.Error("the UUID or the web certificate changed")
+	}
+	if bytes.Equal(oldKey, read(fileCAKey)) || is.CA.Equal(was.CA) || was.Gateway.CheckSignatureFrom(is.CA) == nil || is.Gateway.CheckSignatureFrom(is.CA) != nil {
+		t.Error("the CA of before is still trusted")
+	}
+	// Cut short after the new files were made, and some put in place: the
+	// next start finishes it.
+	next := filepath.Join(dir, dirNext)
+	if err := os.Mkdir(next, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{fileCAKey, fileCACert, fileGWKey, fileGWCert} {
+		if err := writeFile(next, f, read(f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeFile(filepath.Join(dir, Dir), fileCACert, oldCA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Ensure(dir, Host{Name: "gw1"}, now); err == nil {
+		t.Fatal("the test's half-done change is not one")
+	}
+	if err := Recover(dir); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Ensure(dir, Host{Name: "gw1"}, now); err != nil || !again.CA.Equal(is.CA) {
+		t.Errorf("after a start: %v", err)
+	}
+	if _, err := os.Stat(next); err == nil {
+		t.Error("the new files are still beside the identity")
+	}
+	if err := Recover(dir); err != nil {
+		t.Errorf("with nothing to do: %v", err)
+	}
+}
+
+// A ClusterCA that could not be put in place is forgotten when the gateway
+// takes another's certificate, or becomes the gateway of a bundle (D365):
+// the next start would have put it over that.
+func TestALeftOverClusterCAIsForgotten(t *testing.T) {
+	now := time.Now()
+	a, b := t.TempDir(), t.TempDir()
+	for _, d := range []string{a, b} {
+		if _, err := Ensure(d, Host{Name: "gw"}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() {
+		next := filepath.Join(b, dirNext)
+		if err := os.MkdirAll(next, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{fileCAKey, fileCACert, fileGWKey, fileGWCert} {
+			data, _ := os.ReadFile(filepath.Join(b, Dir, f))
+			if err := writeFile(next, f, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	left()
+	csr, err := NewRequest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, ca, _, err := IssueFor(a, csr, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(b, cert, ca, now); err != nil {
+		t.Fatal(err)
+	}
+	same := func(what string) {
+		if err := Recover(b); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+		la, _ := Load(a)
+		if lb, err := Load(b); err != nil || !lb.CA.Equal(la.CA) || lb.Gateway.CheckSignatureFrom(la.CA) != nil {
+			t.Errorf("%s: the next start put the old CA back: %v", what, err)
+		}
+	}
+	same("after a join")
+	if err := NewClusterCA(b, now); err != nil {
+		t.Fatal(err)
+	}
+	left()
+	caCert, caKey, _ := ExportCA(a)
+	la, _ := Load(a)
+	if err := TakeOver(b, la.UUID, caCert, caKey, now); err != nil {
+		t.Fatal(err)
+	}
+	same("after a bundle")
+}

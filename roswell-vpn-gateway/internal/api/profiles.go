@@ -5,8 +5,9 @@ package api
 
 import (
 	"net/http"
-	"roswell-vpn-gateway/internal/control"
+	"slices"
 
+	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/model"
 )
 
@@ -40,7 +41,9 @@ type IPsecProfile struct {
 	Name         string   `json:"name"`
 	Encryption   []string `json:"encryption"`
 	Integrity    []string `json:"integrity"`
-	PFSDH        string   `json:"pfs_dh"` // empty: no PFS
+	PFSDH        string   `json:"pfs_dh"`        // empty: no PFS
+	AdditionalKE []string `json:"additional_ke"` // post-quantum key exchange of a rekey (D333)
+	PQRequired   bool     `json:"pq_required"`
 	Lifetime     string   `json:"lifetime"`
 	AntiReplay   bool     `json:"anti_replay"`
 	ReplayWindow int      `json:"replay_window"`
@@ -75,8 +78,8 @@ func ikeOut(p model.IKEProfile, used []string) IKEProfile {
 }
 
 func ipsecOut(p model.IPsecProfile, used []string) IPsecProfile {
-	return IPsecProfile{Name: p.Name, Encryption: list(p.Encryption), Integrity: list(p.Integrity), PFSDH: p.PFSDH, Lifetime: p.Lifetime.String(),
-		AntiReplay: p.AntiReplay.Enabled, ReplayWindow: p.AntiReplay.Window, CopyDF: p.CopyDF, CopyTOS: p.CopyTOS, Comment: p.Comment,
+	return IPsecProfile{Name: p.Name, Encryption: list(p.Encryption), Integrity: list(p.Integrity), PFSDH: p.PFSDH, AdditionalKE: list(p.AdditionalKE),
+		PQRequired: p.PQRequired, Lifetime: p.Lifetime.String(), AntiReplay: p.AntiReplay.Enabled, ReplayWindow: p.AntiReplay.Window, CopyDF: p.CopyDF, CopyTOS: p.CopyTOS, Comment: p.Comment,
 		Builtin: p.Builtin, UsedBy: list(used)}
 }
 
@@ -142,6 +145,18 @@ func times(w http.ResponseWriter, pairs ...any) bool {
 	return true
 }
 
+// builtinName refuses a profile of one's own under a built-in profile's
+// name (SPEC §5). The commit refuses it too, but a name that a built-in
+// took later is renamed when the candidate is read (D339): the commit would
+// not see it, and the profile would be saved under another name.
+func builtinName(w http.ResponseWriter, kind, name string, builtins []string) bool {
+	if !slices.Contains(builtins, name) {
+		return false
+	}
+	reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{kind + " " + name + ": this is the name of a built-in profile; give the copy a name of its own"}})
+	return true
+}
+
 // ikeProfilePut adds an IKE Crypto Profile or replaces one of the admin's
 // own. What the form does not carry (an explicit PRF, tags) is kept.
 func (s *Server) ikeProfilePut(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -154,6 +169,13 @@ func (s *Server) ikeProfilePut(w http.ResponseWriter, r *http.Request, sess *ses
 	}
 	if in.Name != r.PathValue("name") {
 		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		return
+	}
+	var builtins []string
+	for _, p := range model.BuiltinIKEProfiles() {
+		builtins = append(builtins, p.Name)
+	}
+	if builtinName(w, "IKE Crypto Profile", in.Name, builtins) {
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -178,7 +200,7 @@ func (s *Server) ikeProfilePut(w http.ResponseWriter, r *http.Request, sess *ses
 	} else {
 		c.IKEProfiles = append(c.IKEProfiles, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // ipsecProfilePut adds an IPSec Crypto Profile or replaces one of the
@@ -195,6 +217,13 @@ func (s *Server) ipsecProfilePut(w http.ResponseWriter, r *http.Request, sess *s
 		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
 		return
 	}
+	var builtins []string
+	for _, p := range model.BuiltinIPsecProfiles() {
+		builtins = append(builtins, p.Name)
+	}
+	if builtinName(w, "IPSec Crypto Profile", in.Name, builtins) {
+		return
+	}
 	c, _, ok := s.load(w, sess, "candidate")
 	if !ok {
 		return
@@ -207,6 +236,7 @@ func (s *Server) ipsecProfilePut(w http.ResponseWriter, r *http.Request, sess *s
 		}
 	}
 	n.Encryption, n.Integrity, n.PFSDH, n.Comment = in.Encryption, in.Integrity, in.PFSDH, in.Comment
+	n.AdditionalKE, n.PQRequired = in.AdditionalKE, in.PQRequired
 	n.AntiReplay = model.AntiReplay{Enabled: in.AntiReplay, Window: in.ReplayWindow}
 	n.CopyDF, n.CopyTOS = in.CopyDF, in.CopyTOS
 	if !times(w, "Lifetime", in.Lifetime, &n.Lifetime) {
@@ -217,7 +247,7 @@ func (s *Server) ipsecProfilePut(w http.ResponseWriter, r *http.Request, sess *s
 	} else {
 		c.IPsecProfiles = append(c.IPsecProfiles, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // profileDelete removes one of the admin's own profiles. A profile still
@@ -254,6 +284,6 @@ func (s *Server) profileDelete(kind string) func(http.ResponseWriter, *http.Requ
 			fail(w, http.StatusNotFound, "not_found", "no profile of that name; a built-in profile cannot be deleted")
 			return
 		}
-		s.store(w, c)
+		s.store(w, r, sess, c)
 	}
 }

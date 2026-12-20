@@ -20,10 +20,12 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 
+	"roswell-vpn-gateway/internal/ratelimit"
 	"roswell-vpn-gateway/internal/totp"
 )
 
@@ -39,7 +41,8 @@ const (
 // Roles lists them, most privileged first.
 var Roles = []string{RoleSuperuser, RoleAdmin, RoleOperator, RoleReadOnly, RoleAuditor}
 
-// Password and lockout rules.
+// Password rules, and how many failed logins to an account from one source
+// address have further ones from there refused, and how long.
 const (
 	MinPassword   = 12
 	Iterations    = 210000 // PBKDF2-HMAC-SHA-512
@@ -53,7 +56,6 @@ const (
 // and a wrong code alike: the answer never says which.
 var (
 	ErrLogin    = errors.New("login failed")
-	ErrLocked   = errors.New("the account is locked after too many failed logins; try again later")
 	ErrExists   = errors.New("an account with that name exists already")
 	ErrNotFound = errors.New("no account with that name")
 	ErrLast     = errors.New("this is the last superuser account; it cannot be removed")
@@ -71,15 +73,18 @@ func ExternalName(name string) bool { return reExternal.MatchString(name) }
 
 // Account is what callers may know about an account. It holds no secret.
 type Account struct {
-	Name     string
-	Role     string
-	MFA      bool // a second factor is enrolled and confirmed
-	Created  time.Time
+	Name    string
+	Role    string
+	MFA     bool // a second factor is enrolled and confirmed
+	Created time.Time
+	// Failures over all addresses the account has not logged in from, and
+	// until when logins from such addresses wait; zero when they do not.
 	Failures int
-	Locked   time.Time // zero when not locked
-	// MustChange: the password is one that was given out, not chosen: the
-	// next login is for choosing another, and for nothing else (D253).
-	MustChange bool
+	Held     time.Time
+	// NoPassword: nobody has chosen a password yet. Releases before 1.12
+	// gave the first account one that is the same on every gateway (D253);
+	// it opens nothing any more, until one is set (D362).
+	NoPassword bool
 	// Source is "" for an account of the gateway's own, or what knows the
 	// admin: SourceLDAP (D279). Such an account has no password here; it
 	// holds the role the directory gave at the last login, and the
@@ -104,12 +109,9 @@ func KnownSource(s string) bool {
 	return s == "" || s == SourceLDAP || s == SourceRADIUS || s == SourceTACACS
 }
 
-// The account every gateway starts with (D253). Its password is known to
-// everybody, so the first login must replace it.
-const (
-	InitialName     = "admin"
-	InitialPassword = "Roswell-1947"
-)
+// InitialName is the name of the account that setup makes, with the
+// password the admin chose there (D305, D362).
+const InitialName = "admin"
 
 // Store is the account database.
 type Store struct {
@@ -119,6 +121,10 @@ type Store struct {
 	// Iterations of PBKDF2 for new passwords. Tests lower it; an existing
 	// password is always checked with the count it was stored with.
 	Iterations int
+
+	// What single source addresses did (attempts.go).
+	tryMu sync.Mutex
+	pairs *ratelimit.BySource
 }
 
 const schema = `
@@ -155,8 +161,9 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	// Whether the password must be changed at the next login (D253), and
-	// what the store remembers of itself.
+	// Whether nobody has chosen the password yet (NoPassword). The column
+	// has the name of what it was for (D253): the members of a cluster
+	// exchange it, and one may run an earlier release.
 	if _, err := db.Exec(`ALTER TABLE accounts ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 		db.Close()
 		return nil, err
@@ -170,69 +177,49 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+	// A password that was given out with the product is not kept either
+	// (D362). Not random bytes: both members of a cluster do this by
+	// themselves, and must come to the same.
+	if _, err := db.Exec(`UPDATE accounts SET salt=?, hash=? WHERE must_change=1 AND source=''`, make([]byte, saltBytes), make([]byte, keyBytes)); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db, Now: time.Now, Iterations: Iterations}, nil
+	// Failed logins over all addresses (D361): when the last one was, and
+	// how many waits they made, beside the count and the end of the wait,
+	// which were a lock for everybody before; and where each account logged
+	// in from.
+	for _, q := range []string{`ALTER TABLE accounts ADD COLUMN failed_at INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE accounts ADD COLUMN holds INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE IF NOT EXISTS sources (name TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (name, source))`} {
+		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, err
+		}
+	}
+	// The SSH keys (D362). An earlier release that had the store meanwhile
+	// may have deleted or demoted accounts that have some.
+	for _, q := range []string{keySchema, namesSchema} {
+		if _, err := db.Exec(q); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err := purgeKeys(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, Now: time.Now, Iterations: Iterations, pairs: ratelimit.NewBySource(MaxFailures, LockoutPeriod)}, nil
 }
 
-// Seed gives a store that never had an account its first one: a superuser
-// with the initial password, to be changed at the first login (D253). It
-// does so once in a store's life: a store that has accounts, or had its
-// first one before, is left alone, so the known password never comes back.
-func (s *Store) Seed() (bool, error) {
-	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM meta WHERE key='seeded'`).Scan(&n); err != nil || n > 0 {
-		return false, err
-	}
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM accounts`).Scan(&n); err != nil {
-		return false, err
-	}
-	made := false
-	if n == 0 {
-		if err := s.Create(InitialName, RoleSuperuser, InitialPassword); err != nil {
-			return false, err
-		}
-		if _, err := s.db.Exec(`UPDATE accounts SET must_change=1 WHERE name=?`, InitialName); err != nil {
-			return false, err
-		}
-		made = true
-	}
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO meta (key, value) VALUES ('seeded', '1')`)
-	return made, err
-}
-
-// First gives a gateway being set up by the setup wizard its first
-// account (D305): the superuser admin, with the password the admin chose
-// there, which need not be changed at the first login. The initial
-// password of D253 is then never in force. A store that has the account
-// already, because a setup was undone and is run again, gets the new
-// password. Seed afterwards makes nothing.
+// First gives a gateway being set up its first account (D305, D362): the
+// superuser admin, with the password the admin chose. A store that has the
+// account already, because a setup was undone and is run again, gets the
+// new password.
 func (s *Store) First(password string) error {
-	if password == InitialPassword {
-		return errors.New("choose a password of your own, not the initial one")
-	}
 	err := s.Create(InitialName, RoleSuperuser, password)
 	if errors.Is(err, ErrExists) {
 		err = s.SetPassword(InitialName, password)
 	}
-	if err != nil {
-		return err
-	}
-	_, err = s.db.Exec(`INSERT OR IGNORE INTO meta (key, value) VALUES ('seeded', '1')`)
 	return err
-}
-
-// SamePassword reports whether the password is the account's present one,
-// without counting a failure when it is not.
-func (s *Store) SamePassword(name, password string) bool {
-	r, err := s.get(name)
-	if err != nil {
-		return false
-	}
-	h, err := s.derive(password, r.salt, r.iter)
-	return err == nil && subtle.ConstantTimeCompare(h, r.hash) == 1
 }
 
 // Close closes the store.
@@ -313,11 +300,8 @@ func (s *Store) External(name, role, source string) (Account, error) {
 		// No password can ever match: the stored form is of random bytes
 		// nothing was derived from, and CheckPasswordOf refuses the
 		// account before it looks.
-		salt, hash := make([]byte, saltBytes), make([]byte, keyBytes)
-		if _, err := rand.Read(salt); err != nil {
-			return Account{}, err
-		}
-		if _, err := rand.Read(hash); err != nil {
+		salt, hash, err := noPassword()
+		if err != nil {
 			return Account{}, err
 		}
 		if _, err := s.db.Exec(`INSERT INTO accounts (name, role, salt, hash, iterations, created, source) VALUES (?,?,?,?,?,?,?)`,
@@ -336,26 +320,37 @@ func (s *Store) External(name, role, source string) (Account, error) {
 		if _, err := s.db.Exec(`UPDATE accounts SET role=?, source=? WHERE name=?`, role, source, name); err != nil {
 			return Account{}, err
 		}
+		if err := purgeKeys(s.db); err != nil {
+			return Account{}, err
+		}
 	}
 	return s.Get(name)
 }
 
-// LoginDone clears the failure count of an account whose login has just
-// succeeded without a code of the gateway's: an admin of a directory or
-// a server who is asked no second factor here.
-func (s *Store) LoginDone(name string) {
-	_, _ = s.db.Exec(`UPDATE accounts SET failures=0, locked_until=0 WHERE name=?`, name)
-}
+// LoginDone is a login that has just succeeded, from a source address,
+// without a code of the gateway's: an admin of a directory or a server who
+// is asked no second factor here.
+func (s *Store) LoginDone(name, source string) { s.loggedIn(name, source) }
 
 // ExternalFailed counts a login the directory refused against the account
 // there is for that admin, as a wrong password is counted.
-func (s *Store) ExternalFailed(name string) {
+func (s *Store) ExternalFailed(name, source string) {
 	if r, err := s.get(name); err == nil && r.Source != "" {
-		s.fail(r)
+		_, _ = s.try(name, source)
 	}
 }
 
-// SetPassword replaces an account's password and unlocks it.
+// ExternalTry counts a login of an admin outside the gateway as a failure
+// before the password is asked about out there (D363): that takes a moment,
+// and logins sent at the same time would all find the account open. undo is
+// for one that was right, or that nobody could answer. An error is
+// Refused's: the login is not to be checked.
+func (s *Store) ExternalTry(name, source string) (undo func(), err error) {
+	return s.try(name, source)
+}
+
+// SetPassword replaces an account's password, and ends every refusal of
+// logins to it.
 func (s *Store) SetPassword(name, password string) error {
 	if a, err := s.Get(name); err == nil && a.Source != "" {
 		return ErrExternal
@@ -371,7 +366,7 @@ func (s *Store) SetPassword(name, password string) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`UPDATE accounts SET salt=?, hash=?, iterations=?, failures=0, locked_until=0, must_change=0 WHERE name=?`,
+	res, err := s.db.Exec(`UPDATE accounts SET salt=?, hash=?, iterations=?, must_change=0 WHERE name=?`,
 		salt, hash, s.Iterations, name)
 	if err != nil {
 		return err
@@ -379,6 +374,7 @@ func (s *Store) SetPassword(name, password string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	s.clear(name)
 	return nil
 }
 
@@ -387,25 +383,41 @@ type row struct {
 	salt, hash, secret []byte
 	iter               int
 	step               int64
+	hold               ratelimit.Hold
 }
 
 func (s *Store) get(name string) (*row, error) {
 	var r row
-	var created, locked int64
+	var created, held, failed int64
 	var ok, must int
-	err := s.db.QueryRow(`SELECT name, role, salt, hash, iterations, totp_secret, totp_ok, totp_step, failures, locked_until, created, must_change, source
-		FROM accounts WHERE name=?`, name).Scan(&r.Name, &r.Role, &r.salt, &r.hash, &r.iter, &r.secret, &ok, &r.step, &r.Failures, &locked, &created, &must, &r.Source)
+	err := s.db.QueryRow(`SELECT name, role, salt, hash, iterations, totp_secret, totp_ok, totp_step, failures, locked_until, failed_at, holds, created, must_change, source
+		FROM accounts WHERE name=?`, name).Scan(&r.Name, &r.Role, &r.salt, &r.hash, &r.iter, &r.secret, &ok, &r.step, &r.hold.Failures, &held, &failed, &r.hold.Level, &created, &must, &r.Source)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	r.MFA, r.Created, r.MustChange = ok == 1, time.Unix(created, 0), must == 1
-	if locked > s.Now().Unix() {
-		r.Locked = time.Unix(locked, 0)
+	r.MFA, r.Created, r.NoPassword = ok == 1, time.Unix(created, 0), must == 1
+	if failed > 0 {
+		r.hold.Last = time.Unix(failed, 0)
+	}
+	if held > 0 {
+		r.hold.Until = time.Unix(held, 0)
+	}
+	now := s.Now()
+	if r.Failures = r.hold.At(now).Failures; r.hold.Held(now) {
+		r.Held = r.hold.Until
 	}
 	return &r, nil
+}
+
+// HasSuperuser reports whether there is a superuser of the gateway's own. A
+// gateway that was set up always has one: the last cannot be deleted.
+func (s *Store) HasSuperuser() (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE role=? AND source=''`, RoleSuperuser).Scan(&n)
+	return n > 0, err
 }
 
 // Get returns an account.
@@ -444,66 +456,42 @@ func (s *Store) List() ([]Account, error) {
 	return out, nil
 }
 
-func (s *Store) fail(r *row) {
-	if r != nil {
-		s.count(r.Name)
-	}
+// Spend takes the time of checking a password, for a login that is refused
+// without one (D361).
+func (s *Store) Spend(password string) {
+	_, _ = s.derive(password, make([]byte, saltBytes), s.Iterations)
 }
 
-// count adds a failure to an account in one statement, and locks the
-// account at MaxFailures. It reports false when the account is locked
-// already (or there is none), and then counts nothing.
-//
-// An attempt is counted before it is checked, and taken back if it
-// succeeds (uncount): logins sent at the same moment cannot all be
-// checked against a count that none of them has raised yet.
-func (s *Store) count(name string) bool {
-	now := s.Now().Unix()
-	res, err := s.db.Exec(`UPDATE accounts SET failures=failures+1,
-		locked_until=CASE WHEN failures+1>=? THEN ? ELSE 0 END
-		WHERE name=? AND locked_until<=?`, MaxFailures, s.Now().Add(LockoutPeriod).Unix(), name, now)
-	if err != nil {
-		return false
-	}
-	n, _ := res.RowsAffected()
-	return n == 1
-}
-
-// uncount takes back the failure count added for an attempt that
-// succeeded, and the lock it may have set: the account was not locked
-// when the attempt was counted.
-func (s *Store) uncount(name string) {
-	_, _ = s.db.Exec(`UPDATE accounts SET failures=MAX(failures-1, 0), locked_until=0 WHERE name=?`, name)
-}
-
-// CheckPasswordOf checks the first factor. A wrong name costs the same
-// time as a wrong password, and gets the same answer.
-func (s *Store) CheckPasswordOf(name, password string) (Account, error) {
+// CheckPasswordOf checks the first factor of a login from a source address
+// (ratelimit.Source; "" for the gateway itself). A wrong name costs the same
+// time as a wrong password, and so does a login that is refused unchecked.
+func (s *Store) CheckPasswordOf(name, password, source string) (Account, error) {
 	r, err := s.get(name)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Account{}, err
 	}
-	if r == nil || !r.Locked.IsZero() || !s.count(r.Name) {
-		// Spend the time a real check takes: a locked account and a
-		// wrong name look like a wrong password from outside.
-		_, _ = s.derive(password, make([]byte, saltBytes), s.Iterations)
-		if r != nil {
-			return Account{}, ErrLocked
-		}
+	if r == nil {
+		s.Spend(password)
 		return Account{}, ErrLogin
+	}
+	undo, err := s.try(r.Name, source)
+	if err != nil {
+		s.Spend(password)
+		return Account{}, err
 	}
 	got, derr := s.derive(password, r.salt, r.iter)
-	// An admin of a directory has no password here (D279).
-	if derr != nil || r.Source != "" || subtle.ConstantTimeCompare(got, r.hash) != 1 {
+	// An admin of a directory has no password here (D279), nor has an
+	// account whose password was given out with the product (D362).
+	if derr != nil || r.Source != "" || r.NoPassword || subtle.ConstantTimeCompare(got, r.hash) != 1 {
 		return Account{}, ErrLogin
 	}
-	s.uncount(r.Name)
+	undo()
 	return r.Account, nil
 }
 
 // CheckCode checks the second factor of an account whose password was just
-// checked, and completes the login: the failure count is cleared.
-func (s *Store) CheckCode(name, code string) error {
+// checked, and completes the login.
+func (s *Store) CheckCode(name, code, source string) error {
 	r, err := s.get(name)
 	if err != nil {
 		return ErrLogin
@@ -511,33 +499,75 @@ func (s *Store) CheckCode(name, code string) error {
 	if !r.MFA || len(r.secret) == 0 {
 		return errors.New("no second factor is enrolled")
 	}
-	if !r.Locked.IsZero() || !s.count(name) {
-		return ErrLocked
+	undo, err := s.try(name, source)
+	if err != nil {
+		return err
 	}
-	step, ok := totp.Verify(r.secret, code, s.Now(), r.step)
+	now := s.Now()
+	last, ahead := r.step, totp.Step(now)+totp.Skew
+	if last > ahead {
+		last = 0 // used while the clock was ahead: no code of now (D364)
+	}
+	step, ok := totp.Verify(r.secret, code, now, last)
 	if !ok {
 		return ErrLogin
 	}
 	// The step is stored only if it is later than the one stored: of two
 	// logins with the same code at the same moment, one succeeds.
-	res, err := s.db.Exec(`UPDATE accounts SET totp_step=?, failures=0, locked_until=0 WHERE name=? AND totp_step<?`, step, name, step)
+	res, err := s.db.Exec(`UPDATE accounts SET totp_step=? WHERE name=? AND (totp_step<? OR totp_step>?)`, step, name, step, ahead)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrLogin
 	}
+	undo()
+	s.loggedIn(name, source)
 	return nil
 }
 
+// UsedSince lists the accounts whose codes were used up to a time step that
+// is not before since (D363).
+func (s *Store) UsedSince(since int64) (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT name, totp_step FROM accounts WHERE totp_ok=1 AND totp_step>=?`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var name string
+		var step int64
+		if err := rows.Scan(&name, &step); err != nil {
+			return nil, err
+		}
+		out[name] = step
+	}
+	return out, rows.Err()
+}
+
+// Used says that the codes of an account up to a time step were used on the
+// other member of the cluster (D363). It only ever goes forward, and not
+// past the codes that are good now: one further ahead nobody has used yet
+// as this gateway's clock has it, and is told again before a code is checked.
+func (s *Store) Used(name string, step int64) error {
+	ahead := totp.Step(s.Now()) + totp.Skew
+	if step > ahead {
+		return nil
+	}
+	_, err := s.db.Exec(`UPDATE accounts SET totp_step=? WHERE name=? AND totp_ok=1 AND (totp_step<? OR totp_step>?)`, step, name, step, ahead)
+	return err
+}
+
 // StartEnrolment gives the account a new second-factor secret, not yet in
-// force, and returns it for the admin's authenticator app.
+// force, and returns it for the admin's authenticator app. One that is in
+// force is left alone.
 func (s *Store) StartEnrolment(name string) ([]byte, error) {
 	secret, err := totp.NewSecret()
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.db.Exec(`UPDATE accounts SET totp_secret=?, totp_ok=0, totp_step=0 WHERE name=?`, secret, name)
+	res, err := s.db.Exec(`UPDATE accounts SET totp_secret=?, totp_step=0 WHERE name=? AND totp_ok=0`, secret, name)
 	if err != nil {
 		return nil, err
 	}
@@ -547,27 +577,53 @@ func (s *Store) StartEnrolment(name string) ([]byte, error) {
 	return secret, nil
 }
 
+// Errors of ConfirmEnrolment.
+var (
+	ErrEnrolCode = errors.New("that code is not right; check the time on both devices and try again")
+	// ErrEnrolOver: the secret was replaced or put in force by another login
+	// since it was shown to this one.
+	ErrEnrolOver = errors.New("the second factor was set up by another login meanwhile; log in again")
+)
+
 // ConfirmEnrolment puts the second factor in force once the admin has
-// shown, with a code, that the authenticator app has the secret.
-func (s *Store) ConfirmEnrolment(name, code string) error {
+// shown, with a code, that the authenticator app has the secret: the one
+// this login was given (D363). A login that was given another one before,
+// and kept, cannot guess the code of the one in force. A wrong code counts
+// as one does in CheckCode.
+func (s *Store) ConfirmEnrolment(name, code, source string, secret []byte) error {
 	r, err := s.get(name)
 	if err != nil {
 		return err
 	}
-	if len(r.secret) == 0 {
-		return errors.New("no enrolment was started")
+	if r.MFA || len(secret) == 0 || subtle.ConstantTimeCompare(r.secret, secret) != 1 {
+		return ErrEnrolOver
 	}
-	step, ok := totp.Verify(r.secret, code, s.Now(), 0)
+	undo, err := s.try(name, source)
+	if err != nil {
+		return err
+	}
+	step, ok := totp.Verify(secret, code, s.Now(), 0)
 	if !ok {
-		return errors.New("that code is not right; check the time on both devices and try again")
+		return ErrEnrolCode
 	}
-	_, err = s.db.Exec(`UPDATE accounts SET totp_ok=1, totp_step=?, failures=0, locked_until=0 WHERE name=?`, step, name)
-	return err
+	res, err := s.db.Exec(`UPDATE accounts SET totp_ok=1, totp_step=? WHERE name=? AND totp_ok=0 AND totp_secret IS ?`, step, name, secret)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrEnrolOver
+	}
+	undo()
+	s.loggedIn(name, source)
+	return nil
 }
 
-// ResetMFA removes the second factor; the next login enrols a new one.
+// ResetMFA removes the second factor; the next login enrols a new one. An
+// account of an admin outside the gateway is bound anew then too (D361):
+// the directory may have been replaced by another.
 func (s *Store) ResetMFA(name string) error {
-	res, err := s.db.Exec(`UPDATE accounts SET totp_secret=NULL, totp_ok=0, totp_step=0 WHERE name=?`, name)
+	res, err := s.db.Exec(`UPDATE accounts SET totp_secret=NULL, totp_ok=0, totp_step=0,
+		iterations=CASE WHEN source<>'' THEN ? ELSE iterations END WHERE name=?`, s.Iterations, name)
 	if err != nil {
 		return err
 	}
@@ -593,7 +649,15 @@ func (s *Store) Delete(name string) error {
 			return ErrLast
 		}
 	}
-	_, err = s.db.Exec(`DELETE FROM accounts WHERE name=?`, name)
+	if _, err = s.db.Exec(`DELETE FROM accounts WHERE name=?`, name); err != nil {
+		return err
+	}
+	if err := purgeKeys(s.db); err != nil {
+		return err
+	}
+	// Somebody else may get the name.
+	s.pairs.ForgetWith(name + "\x00")
+	_, err = s.db.Exec(`DELETE FROM sources WHERE name=?`, name)
 	return err
 }
 
@@ -648,6 +712,8 @@ func (s *Store) SetRole(name, role string) error {
 			return ErrLast
 		}
 	}
-	_, err = s.db.Exec(`UPDATE accounts SET role=? WHERE name=?`, role, name)
-	return err
+	if _, err = s.db.Exec(`UPDATE accounts SET role=? WHERE name=?`, role, name); err != nil {
+		return err
+	}
+	return purgeKeys(s.db)
 }

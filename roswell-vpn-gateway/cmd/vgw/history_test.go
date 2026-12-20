@@ -20,6 +20,13 @@ func TestCLIUser(t *testing.T) {
 	if got := cliUser(); got != "root (vgw)" {
 		t.Errorf("%q", got)
 	}
+	// Run by the package's trigger (D340), under apt run with sudo.
+	t.Setenv("SUDO_USER", "admin")
+	t.Setenv("DPKG_MAINTSCRIPT_PACKAGE", "roswell-vpn-gateway")
+	t.Setenv("DPKG_MAINTSCRIPT_NAME", "postinst")
+	if got := cliUser(); got != "admin, through roswell-vpn-gateway postinst (vgw)" {
+		t.Errorf("%q", got)
+	}
 }
 
 // "vgw show revisions": the running configuration, then the kept ones.

@@ -1,0 +1,12 @@
+# most commonly used libcharon plugin
+# eap-mschapv2 is required on the client side to connect to VPN
+# concentrators configured for Windows 7+ and modern OSX/iOS using IKEv2.
+# In such scenario, the VPN concentrator identifies itself with a public
+# key and asks the client to authenticate with MSCHAPv2.
+usr/lib/ipsec/plugins/libstrongswan-eap-mschapv2.so
+# config templates
+usr/share/strongswan/templates/config/plugins/eap-mschapv2.conf
+# configuration files
+etc/strongswan.d/charon/eap-mschapv2.conf
+etc/strongswan.d/charon-cmd/eap-mschapv2.conf
+etc/strongswan.d/charon-nm/eap-mschapv2.conf

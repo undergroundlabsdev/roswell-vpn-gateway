@@ -49,8 +49,16 @@ const (
 
 // Limits of the join (D68).
 const (
-	EnrolTime     = 15 * time.Minute
+	EnrolTime = 15 * time.Minute
+	// EnrolAttempts is how many wrong one-time passwords one address may
+	// try, EnrolNetwork how many those of an IPv6 /64 together, which one
+	// host may have all (D364), and EnrolTotal how many all of them: the join
+	// then ends.
+	// The port is open to the whole management network, and whoever is there
+	// must not be able to end it with a few messages (D363).
 	EnrolAttempts = 5
+	EnrolNetwork  = 25
+	EnrolTotal    = 100
 	// CAKeyWindow is how long after an enrolment the new member can be
 	// given the CA's key (D293).
 	CAKeyWindow = time.Hour
@@ -97,6 +105,10 @@ type State struct {
 	// management network, after "vgw rehome", until the other member is
 	// reached again (SPEC §8.6, D238).
 	Rehome bool `json:"rehome,omitempty"`
+	// NewCA is true from leaving a cluster until the gateway has the
+	// ClusterCA of its own that this takes (D361, D365). An earlier
+	// release passes it by.
+	NewCA bool `json:"new_ca,omitempty"`
 }
 
 const stateFile = "cluster.json"
@@ -148,6 +160,14 @@ type Info struct {
 	// Accounts is the state of its admin accounts; absent while the
 	// process that holds them has not said what they are.
 	Accounts *ConfigState `json:"accounts,omitempty"`
+	// AccountsKeys is the state of the accounts with their SSH keys (D362).
+	// A member of a release before 1.12 says none and passes this by: the
+	// accounts then go by Accounts, without the keys.
+	AccountsKeys *ConfigState `json:"accounts_keys,omitempty"`
+	// UsedCodes: it takes the message that a code of a second factor was
+	// used on the other member (D363). One of a release before 1.12 does
+	// not say so, and is sent none.
+	UsedCodes bool `json:"used_codes,omitempty"`
 	// Labels are its Outside and Inside labels: the device each is on and
 	// when it was given or cleared. The other member gives the same labels
 	// to its interfaces of the same name (D197).
@@ -245,6 +265,94 @@ type AccountsBundle struct {
 	Revision int    `json:"revision"`
 	Force    bool   `json:"force,omitempty"`
 	Data     []byte `json:"data"`
+	// WithKeys: Keys are the SSH keys of those accounts, and Revision
+	// counts both (D362). Merge: the keys of both members are put together
+	// (AccountsAction), and the accounts alone are judged; Force is about the
+	// whole, ForceAccounts about those. Synced is what the sender recorded
+	// when the two last held the same, SyncedAccounts that of the accounts
+	// alone.
+	WithKeys       bool   `json:"with_keys,omitempty"`
+	Keys           []byte `json:"keys,omitempty"`
+	Merge          bool   `json:"merge,omitempty"`
+	ForceAccounts  bool   `json:"force_accounts,omitempty"`
+	Synced         string `json:"synced,omitempty"`
+	SyncedAccounts string `json:"synced_accounts,omitempty"`
+}
+
+// Hash is what the two members compare the accounts by.
+func (b AccountsBundle) Hash() string {
+	if !b.WithKeys {
+		return HashOf(b.Data)
+	}
+	return AccountsKeysHash(b.Data, b.Keys)
+}
+
+// AccountsKeysHash is the hash of the accounts with their SSH keys.
+func AccountsKeysHash(accounts, keys []byte) string {
+	return HashOf([]byte(HashOf(accounts) + " " + HashOf(keys)))
+}
+
+// heard gives each of two states what the other recorded: a member whose
+// visit was cut short may not have heard that both held the same, and the
+// other's word is as good (D364). Without it the next change of the other
+// would look like one on both.
+func heard(me, peer ConfigState) (ConfigState, ConfigState) {
+	mine := peer.Synced != "" && peer.Synced == me.Hash
+	theirs := me.Synced != "" && me.Synced == peer.Hash
+	// Both: one went back to what it was before. Its number is the higher one.
+	if mine && (!theirs || me.Revision < peer.Revision) {
+		me.Synced = me.Hash
+	}
+	if theirs && (!mine || peer.Revision < me.Revision) {
+		peer.Synced = peer.Hash
+	}
+	return me, peer
+}
+
+// plainAction is SyncAction for the accounts alone. Where neither member
+// counts as changed and they differ all the same, one went back to what it
+// was, and the other does not know: the higher number is the later one.
+func plainAction(me, peer ConfigState) string {
+	me, peer = heard(me, peer)
+	if me.Hash != peer.Hash && me.Synced == me.Hash && peer.Synced == peer.Hash {
+		switch {
+		case me.Revision > peer.Revision:
+			return ActPush
+		case me.Revision < peer.Revision:
+			return ActWait
+		}
+	}
+	return SyncAction(me, peer)
+}
+
+// AccountsAction says what this member does about the accounts, and by
+// which state: with the SSH keys when both members know them, else
+// without.
+//
+// Nobody is asked to choose between keys (D364). When one member alone has
+// changed since the two last held the same, what it has takes the place of
+// the other's. Otherwise, as when the second member was just upgraded, they
+// go by their accounts, and the keys of both are put together, which each
+// member does in the same way: a key that was removed is known as removed.
+func AccountsAction(me, peer Info) (action string, mine, theirs *ConfigState, merge bool) {
+	if me.AccountsKeys == nil || peer.AccountsKeys == nil {
+		if me.Accounts == nil || peer.Accounts == nil {
+			return "", nil, nil, false
+		}
+		return plainAction(*me.Accounts, *peer.Accounts), me.Accounts, peer.Accounts, false
+	}
+	mine, theirs = me.AccountsKeys, peer.AccountsKeys
+	m, t := heard(*mine, *theirs)
+	action = SyncAction(m, t)
+	chosen := m.Adopt || t.Adopt || m.Force || t.Force
+	one := m.Synced != "" && t.Synced != "" && action != ActConflict
+	if action == ActNone || chosen || one || me.Accounts == nil || peer.Accounts == nil {
+		return action, mine, theirs, false
+	}
+	if action = plainAction(*me.Accounts, *peer.Accounts); action == ActNone {
+		action = ActPush
+	}
+	return action, mine, theirs, action == ActPush
 }
 
 // Sync is what a visit did about the configuration, the PKI and the accounts.
@@ -274,8 +382,9 @@ type Root interface {
 	Proof(exporter []byte, serverCert, role string) ([]byte, error)
 	// Verify checks the other gateway's proof. On the establishing
 	// gateway a wrong proof is counted, and a right one returns the token
-	// without which Enrol does nothing.
-	Verify(exporter []byte, serverCert, role string, proof []byte) (token string, err error)
+	// without which Enrol does nothing. from is the address the proof came
+	// from, where it is counted.
+	Verify(exporter []byte, serverCert, role string, proof []byte, from string) (token string, err error)
 	// Request makes the new member's certificate request.
 	Request() (csr []byte, err error)
 	// Enrol issues the new member's certificate on the establishing
@@ -303,10 +412,10 @@ type Root interface {
 	PKIOut(atLeast int) (PKIBundle, error)
 	PKIIn(b PKIBundle) (result string, err error)
 	PKISynced(hash string) error
-	// And for the admin accounts.
-	AccountsOut(atLeast int) (AccountsBundle, error)
+	// And for the admin accounts, with their SSH keys or without.
+	AccountsOut(atLeast int, withKeys bool) (AccountsBundle, error)
 	AccountsIn(b AccountsBundle) (result string, err error)
-	AccountsSynced(hash string) error
+	AccountsSynced(hash string, withKeys bool) error
 	// StatusOut returns this member's status, for an admin who looks at
 	// it from the other member. The channel does not read it.
 	StatusOut() ([]byte, error)
@@ -321,6 +430,9 @@ type Root interface {
 	// other member (D264) and returns its answer. The channel reads
 	// neither; vgwd checks the request as it checks one of its own.
 	DiagOut(request []byte) ([]byte, error)
+	// UsedCodesIn takes what codes of second factors were used on the other
+	// member (D363): they are good for nothing here either.
+	UsedCodesIn(used []UsedCode) error
 }
 
 // Asset is a picture of the login page on its way to the other member.
@@ -400,23 +512,26 @@ type message struct {
 	Asset *Asset `json:"asset,omitempty"`
 	// diag: a troubleshooting tool to run, and its answer
 	Diag []byte `json:"diag,omitempty"`
+	// used-codes
+	UsedCodes []UsedCode `json:"used_codes,omitempty"`
 	// refused
 	Reason string `json:"reason,omitempty"`
 }
 
 const (
-	kindHello    = "hello"
-	kindEnrol    = "enrol"
-	kindEnrolled = "enrolled"
-	kindCAKey    = "ca-key"
-	kindConfig   = "config"
-	kindPKI      = "pki"
-	kindAccounts = "accounts"
-	kindStatus   = "status"
-	kindAsset    = "asset"
-	kindDiag     = "diag"
-	kindDone     = "done"
-	kindRefused  = "refused"
+	kindHello     = "hello"
+	kindEnrol     = "enrol"
+	kindEnrolled  = "enrolled"
+	kindCAKey     = "ca-key"
+	kindConfig    = "config"
+	kindPKI       = "pki"
+	kindAccounts  = "accounts"
+	kindStatus    = "status"
+	kindAsset     = "asset"
+	kindDiag      = "diag"
+	kindUsedCodes = "used-codes"
+	kindDone      = "done"
+	kindRefused   = "refused"
 
 	// A configuration of a large gateway is the one big message.
 	maxMessage = 8 << 20
@@ -541,7 +656,7 @@ func ServeEnrol(c *tls.Conn, own *x509.Certificate, root Root) error {
 		return l.refuse("%v", err)
 	}
 	fp := fingerprint(own)
-	token, err := root.Verify(exp, fp, RoleNewMember, hello.Proof)
+	token, err := root.Verify(exp, fp, RoleNewMember, hello.Proof, Host(c.RemoteAddr()))
 	if err != nil {
 		return l.refuse("the one-time password does not match, or this gateway no longer accepts a new member")
 	}
@@ -624,7 +739,7 @@ func joinOver(raw net.Conn, code string, root Root) error {
 	if err != nil {
 		return err
 	}
-	if _, err := root.Verify(exp, fp, RoleEstablished, hello.Proof); err != nil {
+	if _, err := root.Verify(exp, fp, RoleEstablished, hello.Proof, ""); err != nil {
 		return errors.New("the other gateway does not know the one-time password: this may not be the gateway you meant")
 	}
 	if hello.Info == nil {
@@ -810,6 +925,19 @@ func Serve(c *tls.Conn, root Root) error {
 			if err := l.send(message{Kind: kindDiag, Diag: b}); err != nil {
 				return err
 			}
+		case kindUsedCodes:
+			if len(in.UsedCodes) > MaxUsedCodes {
+				return l.refuse("too many used codes at once")
+			}
+			if err := root.UsedCodesIn(in.UsedCodes); err != nil {
+				if err := l.send(message{Kind: kindRefused, Reason: "the used codes were not taken: " + err.Error()}); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := l.send(message{Kind: kindDone}); err != nil {
+				return err
+			}
 		case kindDone:
 			return nil
 		default:
@@ -926,26 +1054,27 @@ func callOver(target string, cfg *tls.Config, me Info, giveCAKey bool, root Root
 		}
 	}
 	// The admin accounts, when both members know theirs.
-	if me.Accounts != nil && peer.Accounts != nil {
-		sync.AccountsRevision = peer.Accounts.Revision
-		sync.AccountsAction = SyncAction(*me.Accounts, *peer.Accounts)
-		switch sync.AccountsAction {
+	if action, mine, theirs, merge := AccountsAction(me, peer); mine != nil {
+		withKeys := mine == me.AccountsKeys
+		sync.AccountsRevision, sync.AccountsAction = theirs.Revision, action
+		switch action {
 		case ActNone:
-			if me.Accounts.Synced != me.Accounts.Hash || me.Accounts.Adopt || me.Accounts.Force {
-				if err := root.AccountsSynced(me.Accounts.Hash); err != nil {
+			if mine.Synced != mine.Hash || mine.Adopt || mine.Force {
+				if err := root.AccountsSynced(mine.Hash, withKeys); err != nil {
 					return peer, sync, err
 				}
 			}
 		case ActPush:
 			atLeast := 0
-			if peer.Accounts.Revision >= me.Accounts.Revision {
-				atLeast = peer.Accounts.Revision + 1
+			if theirs.Revision >= mine.Revision {
+				atLeast = theirs.Revision + 1
 			}
-			b, err := root.AccountsOut(atLeast)
+			b, err := root.AccountsOut(atLeast, withKeys)
 			if err != nil {
 				sync.AccountsResult = "not sent: " + err.Error()
 				break
 			}
+			b.Merge = merge
 			if err := l.send(message{Kind: kindAccounts, Accounts: &b}); err != nil {
 				return peer, sync, err
 			}
@@ -958,7 +1087,7 @@ func callOver(target string, cfg *tls.Config, me Info, giveCAKey bool, root Root
 				break
 			}
 			sync.AccountsResult, sync.AccountsRevision = done.Reason, b.Revision
-			if err := root.AccountsSynced(HashOf(b.Data)); err != nil {
+			if err := root.AccountsSynced(b.Hash(), withKeys); err != nil {
 				return peer, sync, err
 			}
 		}

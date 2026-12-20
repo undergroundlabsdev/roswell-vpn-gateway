@@ -6,16 +6,23 @@ package web
 import (
 	"net/http"
 	"strings"
+	"time"
 )
 
 type pkiItem struct {
-	Kind     string   `json:"kind"`
-	Name     string   `json:"name"`
-	Subject  string   `json:"subject"`
-	NotAfter string   `json:"not_after"`
-	Names    []string `json:"names"`
-	Issued   int      `json:"issued"`
-	CRLUntil string   `json:"crl_until"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Subject  string `json:"subject"`
+	NotAfter string `json:"not_after"`
+	KeyType  string `json:"key_type"` // "ECDSA P-384", "ML-DSA-87" (D345)
+	// Web: the web interfaces it serves; WebWarning: a CA on ECDSA P-256
+	// above it (D346).
+	Web        []string `json:"web"`
+	WebWarning string   `json:"web_warning"`
+	Names      []string `json:"names"`
+	Issued     int      `json:"issued"`
+	CRLUntil   string   `json:"crl_until"`
+	Own        bool     `json:"own"` // the trusted copy of a CA of the gateway's
 	// Certs: what a CA of this gateway issued (D323).
 	Certs []issuedItem `json:"certs"`
 }
@@ -47,12 +54,34 @@ func (s *Server) pkiShow(tok, name, ca string, p *page) string {
 }
 
 type accountRow struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	MFA    bool   `json:"mfa"`
-	Locked bool   `json:"locked"`
-	Source string `json:"source"` // "" the gateway's own, "ldap" a directory's
+	Name string `json:"name"`
+	Role string `json:"role"`
+	MFA  bool   `json:"mfa"`
+	// From where logins to it are refused now (D361).
+	Refused []struct {
+		Address string    `json:"address"`
+		Until   time.Time `json:"until"`
+	} `json:"refused"`
+	HeldUntil *time.Time `json:"held_until"`
+	Source    string     `json:"source"` // "" the gateway's own, "ldap" a directory's
+	// NoPassword: nobody has set one yet, so nobody can log in (D362).
+	NoPassword bool `json:"no_password"`
+	// SSH: it may log in over SSH, with one of these keys (D362).
+	SSH     bool `json:"ssh"`
+	SSHKeys []struct {
+		Name        string    `json:"name"`
+		Kind        string    `json:"kind"`
+		Fingerprint string    `json:"fingerprint"`
+		Added       time.Time `json:"added"`
+	} `json:"ssh_keys"`
 }
+
+// again is a change of an account that waits for the password of who asked
+// for it (D363); What says it in words.
+type again struct{ Action, Name, Role, What string }
+
+// newKey is the form that adds an SSH key, as it was sent.
+type newKey struct{ Account, Key, Name string }
 
 func (s *Server) fillPKI(tok string, p *page) {
 	var ans struct {
@@ -122,9 +151,14 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request) {
 	}
 	body := map[string]any{"action": action, "kind": kind, "name": name, "ca": f("ca"), "cn": f("cn"),
 		"sans": lines(r.PostFormValue("sans")), "pem": r.PostFormValue("pem"), "key_pem": r.PostFormValue("key_pem")}
+	// The key's type, where a CA or a certificate is made (D345).
+	if kt := f("key_type"); kt != "" && (action == "ca-create" || action == "issue") {
+		body["key_type"] = kt
+	}
 	var ans struct {
 		apiError
-		PEM string `json:"pem"`
+		PEM    string   `json:"pem"`
+		Report []string `json:"report"`
 	}
 	status, err := s.API.Do("POST", "/api/v1/pki", tok, body, &ans)
 	switch {
@@ -149,6 +183,8 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request) {
 			p.Notice = "Imported."
 		}
 	}
+	// The tunnels a revocation closed.
+	p.Closed = ans.Report
 	s.fillPKI(tok, &p)
 	s.render(w, http.StatusOK, "pki.html", p)
 }
@@ -163,6 +199,7 @@ func (s *Server) fillAccounts(tok string, p *page) {
 		apiError
 		Accounts []accountRow `json:"accounts"`
 		Roles    []string     `json:"roles"`
+		Problem  string       `json:"ssh_problem"`
 	}
 	status, err := s.API.Do("GET", "/api/v1/accounts", tok, nil, &ans)
 	switch {
@@ -171,7 +208,7 @@ func (s *Server) fillAccounts(tok string, p *page) {
 	case status != http.StatusOK:
 		p.Error = ans.Message
 	default:
-		p.Accounts, p.Roles = ans.Accounts, ans.Roles
+		p.Accounts, p.Roles, p.SSHProblem = ans.Accounts, ans.Roles, ans.Problem
 	}
 }
 
@@ -192,16 +229,56 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	var ans apiError
 	status, err := s.API.Do("POST", "/api/v1/accounts", tok, map[string]string{
-		"action": f("action"), "name": f("name"), "role": f("role"), "password": r.PostFormValue("password")}, &ans)
+		"action": f("action"), "name": f("name"), "role": f("role"), "password": r.PostFormValue("password"), "own_password": r.PostFormValue("own_password")}, &ans)
+	switch {
+	case err != nil:
+		p.Error = "The gateway did not answer."
+	case status != http.StatusOK && ans.Error == "password" && (f("action") == "role" || f("action") == "reset-mfa"):
+		// Asked in a step of its own for what is a button in the list.
+		p.Again = again{Action: f("action"), Name: f("name"), Role: f("role"), What: "Reset the two-step login of " + f("name")}
+		if f("action") == "role" {
+			p.Again.What = "Give " + f("name") + " the role " + f("role")
+		}
+		if r.PostForm.Has("own_password") {
+			p.Error = ans.Message
+		}
+	case status != http.StatusOK:
+		p.Error = ans.Message
+	case f("action") == "role" && f("name") == p.User:
+		// The session had the role of before, and is over.
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	default:
+		p.Notice = map[string]string{"create": "Account added. Its first login sets the second factor up.", "password": "Password set.",
+			"role": "Role changed. The account's sessions were ended.", "reset-mfa": "Second factor reset. The next login sets a new one up.",
+			"delete": "Account deleted.", "allow": "Allowed. The first login sets the second factor up and gives the role."}[f("action")]
+	}
+	s.fillAccounts(tok, &p)
+	s.render(w, http.StatusOK, "accounts.html", p)
+}
+
+// keysPost adds an SSH key to an account or takes one away (D362).
+func (s *Server) keysPost(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+	if !ok {
+		return
+	}
+	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
+	var ans apiError
+	status, err := s.API.Do("POST", "/api/v1/accounts/keys", tok, map[string]string{"action": f("action"), "name": f("name"), "key": f("key"),
+		"key_name": f("key_name"), "fingerprint": f("fingerprint"), "password": r.PostFormValue("password")}, &ans)
 	switch {
 	case err != nil:
 		p.Error = "The gateway did not answer."
 	case status != http.StatusOK:
 		p.Error = ans.Message
+	case f("action") == "delete":
+		p.Notice = "Key removed. The account's open SSH sessions are ended."
 	default:
-		p.Notice = map[string]string{"create": "Account added. Its first login sets the second factor up.", "password": "Password set.",
-			"role": "Role changed. The account's sessions were ended.", "reset-mfa": "Second factor reset. The next login sets a new one up.",
-			"delete": "Account deleted."}[f("action")]
+		p.Notice = "Key added: " + f("name") + " can log in over SSH with it."
+	}
+	if p.Error != "" && f("action") != "delete" {
+		p.NewKey = newKey{Account: f("name"), Key: f("key"), Name: f("key_name")}
 	}
 	s.fillAccounts(tok, &p)
 	s.render(w, http.StatusOK, "accounts.html", p)

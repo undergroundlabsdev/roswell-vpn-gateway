@@ -6,6 +6,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -15,15 +16,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"roswell-vpn-gateway/internal/pki"
 )
 
 // fakeAPI answers like the API server for one account.
 type fakeAPI struct {
-	watch        map[string]any    // the watch's report on the overview (D315)
+	watch        map[string]any    // the watchdog's report on the overview (D315)
 	expiry       []map[string]any  // what expires, on the overview (D317)
 	loaded       string            // the revision loaded into the candidate (D318)
 	syslog       map[string]any    // remote syslog as saved (D319)
 	backups      map[string]any    // the scheduled backups as saved (D320)
+	askPassword  bool              // a revision or a text needs the account's password (D361)
 	overBackup   map[string]any    // the last backup, on the overview (D320)
 	warnings     []string          // what the overview warns of before a commit
 	waiting      map[string]string // labels of the other member that wait for an interface
@@ -37,12 +41,18 @@ type fakeAPI struct {
 	legacyNAT    []map[string]any
 	put          map[string]any
 	gone         string
-	pkiAsked     []string // every POST to /api/v1/pki, in order
-	label, text  string
-	pending      bool
-	mfa          bool
-	stage        map[string]string // token -> "code" | "enrol" | "in"
-	calls        []string
+	sshProblem   string
+	// The revision of the candidate, 0 for none: what a change asked with
+	// (seen), and the one until which nobody else changed it.
+	rev, seen, others int
+	away              bool     // the API server does not answer
+	pkiAsked          []string // every POST to /api/v1/pki, in order
+	label, text       string
+	pending           bool
+	mfa               bool
+	stage             map[string]string // token -> "code" | "enrol" | "in"
+	calls             []string
+	known             string // the address somebody logged in from lately (D364)
 	// A commit on trial.
 	trial                    bool
 	confirmLeft              int
@@ -54,10 +64,17 @@ type fakeAPI struct {
 
 func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 	f.calls = append(f.calls, method+" "+path)
+	if f.away {
+		return 0, errors.New("no answer")
+	}
 	set := func(status int, v any) (int, error) {
 		b, _ := json.Marshal(v)
 		_ = json.Unmarshal(b, out)
 		return status, nil
+	}
+	token, f.seen = SplitToken(token)
+	if method == "PUT" && f.seen > 0 && f.seen < f.others {
+		return set(409, map[string]any{"error": "changed", "message": "somebody else changed the configuration meanwhile (bob), so nothing was saved", "revision": f.rev})
 	}
 	m, _ := body.(map[string]string)
 	if strings.HasPrefix(path, "/api/v1/vpn/") {
@@ -82,8 +99,10 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 					{"serial": "2", "name": "gw1", "subject": "CN=gw1", "not_after": "2028-01-01"},
 					{"serial": "1F", "name": "asa-hq", "subject": "CN=asa.example.net", "not_after": "2028-11-29", "signed": true}}},
 				{"kind": "cert", "name": "gw1", "subject": "CN=gw1", "not_after": "2028-01-01", "names": []string{"192.0.2.1"}},
+				{"kind": "cert", "name": "web-p256", "subject": "CN=web", "not_after": "2028-01-01", "names": []string{"172.30.10.111"}, "key_type": "ECDSA P-256",
+					"web": []string{"roswell-gw1 (classical)"}, "web_warning": "the CA CN=Lab P-256 above it has an ECDSA P-256 key"},
 				{"kind": "peer", "name": "branch", "subject": "CN=branch", "not_after": "2028-01-01", "names": []string{"branch.example.com"}},
-				{"kind": "trusted", "name": "partner-ca", "subject": "CN=Partner CA", "not_after": "2030-01-01", "crl_until": "2027-02-02"}}})
+				{"kind": "trusted", "name": "partner-ca", "subject": "CN=Partner CA", "not_after": "2030-01-01", "crl_until": "2027-02-02", "key_type": "ML-DSA-87"}}})
 		}
 		b, _ := json.Marshal(body)
 		f.gone = string(b)
@@ -103,7 +122,8 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 				{"name": "p1-builtin", "version": 0, "encryption": []string{"aes256gcm16"}, "integrity": []string{"sha384"}, "dh": []string{"ecp256"}, "additional_ke": []string{"mlkem768"},
 					"lifetime": "8h", "builtin": true, "comment": "a <template>", "used_by": []string{}}},
 			"ipsec": []map[string]any{
-				{"name": "p2-own", "encryption": []string{"aes256gcm16"}, "integrity": []string{}, "pfs_dh": "ecp256", "lifetime": "1h", "anti_replay": true, "replay_window": 128, "copy_df": true, "used_by": []string{}},
+				{"name": "p2-own", "encryption": []string{"aes256gcm16"}, "integrity": []string{}, "pfs_dh": "ecp256", "additional_ke": []string{"mlkem768"}, "pq_required": true,
+					"lifetime": "1h", "anti_replay": true, "replay_window": 128, "copy_df": true, "used_by": []string{}},
 				{"name": "p2-builtin", "encryption": []string{"aes256"}, "integrity": []string{"sha256"}, "pfs_dh": "", "lifetime": "1h", "anti_replay": true, "replay_window": 128, "builtin": true, "used_by": []string{"site-b"}}},
 			"algorithms": map[string]any{
 				"encryption": []map[string]any{alg("aes256gcm16", "aes-256-gcm", true), alg("aes256", "aes-256-cbc", false), alg("aes128", "aes-128-cbc", false)},
@@ -115,11 +135,28 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			return set(403, map[string]string{"error": "forbidden", "message": "the role admin may not do this"})
 		}
 		if method == "GET" {
-			return set(200, map[string]any{"accounts": []map[string]any{{"name": "alice", "role": "superuser", "mfa": true}, {"name": "bob", "role": "operator", "locked": true}},
-				"roles": []string{"superuser", "admin", "operator", "read-only", "auditor"}, "you": "alice"})
+			return set(200, map[string]any{"accounts": []map[string]any{{"name": "alice", "role": "superuser", "mfa": true, "ssh": true,
+				"ssh_keys": []map[string]any{{"name": "laptop <1>", "kind": "Ed25519", "fingerprint": "SHA256:a96xwy/1mxC", "added": "2026-12-20T10:00:00Z"}}},
+				{"name": "bob", "role": "operator", "locked": true,
+					"refused": []map[string]any{{"address": "198.51.100.7", "until": "2026-12-20T10:15:00Z"}, {"address": "", "until": "2026-12-20T10:16:00Z"}}, "held_until": "2026-12-20T10:30:00Z"},
+				{"name": "gf", "role": "superuser", "ssh": true, "ssh_keys": []any{}, "no_password": true}, {"name": "dora@lab.test", "role": "superuser", "source": "ldap", "ssh": false, "ssh_keys": []any{}}},
+				"roles": []string{"superuser", "admin", "operator", "read-only", "auditor"}, "you": "alice", "ssh_problem": f.sshProblem})
 		}
 		b, _ := json.Marshal(body)
 		f.gone = string(b)
+		if m["action"] != "delete" && m["own_password"] != "right" {
+			return set(403, map[string]string{"error": "password", "message": "type the password of your account again"})
+		}
+		return set(200, map[string]bool{"ok": true})
+	case "/api/v1/accounts/keys":
+		b, _ := json.Marshal(body)
+		f.gone = string(b)
+		switch {
+		case m["action"] == "add" && m["password"] != "right":
+			return set(403, map[string]string{"error": "password", "message": "the password of your account is not right"})
+		case m["action"] == "add" && !strings.HasPrefix(fmt.Sprint(m["key"]), "ssh-"):
+			return set(400, map[string]string{"error": "refused", "message": "this is not a public key"})
+		}
 		return set(200, map[string]bool{"ok": true})
 	case "/api/v1/password":
 		if m["old"] != "right" {
@@ -206,6 +243,17 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			return set(200, map[string]any{"ok": false, "message": "the server answered: Permission denied (publickey)."})
 		}
 		return set(200, map[string]any{"ok": true})
+	case path == "/api/v1/web-certificates" && method == "GET":
+		return set(200, map[string]any{"gateway": "roswell-gw1", "classical": "web-p256", "mldsa": "", "running": map[string]string{},
+			"certificates": []map[string]any{
+				{"name": "web-p256", "subject": "CN=gw1", "key_type": "ECDSA P-256", "not_after": "2028-01-01", "names": []string{"172.30.10.111"},
+					"warning": "the CA CN=Lab P-256 above it has an ECDSA P-256 key: Chrome and Edge plan to stop trusting CA keys on ECDSA P-256 from 2027-03-15"},
+				{"name": "web-pq", "subject": "CN=gw1", "key_type": "ML-DSA-87", "not_after": "2028-01-01", "names": []string{"172.30.10.111"}, "mldsa": true}}})
+	case path == "/api/v1/web-certificates":
+		b, _ := json.Marshal(body)
+		f.gone = method + " " + path + " " + string(b)
+		f.pending = true
+		return set(200, map[string]any{"saved": true, "problems": []string{}})
 	case path == "/api/v1/syslog" && method == "GET":
 		out := map[string]any{"enabled": false, "servers": []any{}, "running": false, "trusted_cas": []string{"lab-ca", "cp-ca"}}
 		for k, v := range f.syslog {
@@ -224,6 +272,9 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		return set(200, map[string]any{"text": "schema_version: 1\nvirtual_routers:\n- name: VR-02\n"})
 	case path == "/api/v1/config/load-revision":
 		m, _ := body.(map[string]string)
+		if f.askPassword && m["password"] != "my password" {
+			return set(403, map[string]any{"error": "password", "message": "type the password of your account again"})
+		}
 		f.loaded, f.pending, f.text = m["id"], true, "schema_version: 1\nvirtual_routers:\n- name: VR-02\n"
 		return set(200, map[string]any{"ok": true})
 	}
@@ -289,7 +340,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		return set(404, map[string]any{"error": "not_found", "message": "no such tool"})
 	}
 	if path == "/api/v1/snmp" && method == "GET" {
-		return set(200, map[string]any{"enabled": true, "contact": "noc@example.com", "location": "Rack 4", "managers": []string{"10.30.10.5"},
+		return set(200, map[string]any{"enabled": true, "contact": "noc@example.com", "location": "Rack 4", "managers": []string{"172.30.10.5"},
 			"users": []map[string]any{{"name": "nms", "comment": "the NMS", "auth": "sha512", "privacy": "aes256", "auth_password": "********", "privacy_password": "********"}}})
 	}
 	if strings.HasPrefix(path, "/api/v1/snmp") {
@@ -327,6 +378,9 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			if strings.Contains(path, "IN-0009") {
 				return set(200, map[string]any{"saved": true, "problems": []string{"interface IN-0009: Virtual Router \"\" does not exist"}})
 			}
+			if pre == "/api/v1/addresses/" && method == "DELETE" && f.problems != nil {
+				return set(200, map[string]any{"saved": true, "problems": f.problems})
+			}
 			return set(200, map[string]any{"saved": true, "problems": []string{}})
 		}
 	}
@@ -336,7 +390,11 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 	}
 	switch path {
 	case "/api/v1/login":
-		if m["name"] != "alice" || m["password"] != "right" {
+		l := body.(map[string]any)
+		if l["crowded"] == true && l["from"] != f.known {
+			return set(429, map[string]string{"error": "too_many", "message": "too many logins from that network"})
+		}
+		if l["name"] != "alice" || l["password"] != "right" {
 			return set(401, map[string]string{"error": "login_failed", "message": "the name, password or code is not right"})
 		}
 		if f.mfa {
@@ -375,11 +433,11 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			f.gone = "PUT tacacs " + string(sent)
 			return set(200, map[string]any{"saved": true, "problems": []string{}})
 		}
-		return set(200, map[string]any{"tacacs": map[string]any{"enabled": true, "servers": []string{"10.30.10.113"}, "secret": "********", "service": "shell",
+		return set(200, map[string]any{"tacacs": map[string]any{"enabled": true, "servers": []string{"172.30.10.113"}, "secret": "********", "service": "shell",
 			"role_attribute": "priv-lvl", "second_factor": true, "accounting": true, "roles": []map[string]string{{"value": "15", "role": "superuser"}, {"value": "7", "role": "operator"}}},
 			"roles": []string{"superuser", "operator"}})
 	case "/api/v1/authentication/tacacs/test":
-		return set(200, map[string]any{"ok": true, "server": "10.30.10.113:49", "authorized": true, "attributes": []string{"priv-lvl=15", "roswell-group=vpn-admins"}, "role": "superuser"})
+		return set(200, map[string]any{"ok": true, "server": "172.30.10.113:49", "authorized": true, "attributes": []string{"priv-lvl=15", "roswell-group=vpn-admins"}, "role": "superuser"})
 	case "/api/v1/system/interfaces":
 		sent, _ := json.Marshal(body)
 		f.gone = "PUT /api/v1/system/interfaces " + string(sent)
@@ -393,13 +451,13 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		return set(200, map[string]any{"configured": map[string]any{"hostname": "", "addresses": []string{}, "gateways": []string{}, "static_routes": []any{}, "dns_servers": []string{}, "dns_search": []string{},
 			"ports": []map[string]any{{"label": "Mgmt-02", "addresses": []string{"10.31.5.12/24"}}}},
 			"interfaces": []map[string]any{
-				{"device": "enX0", "mac": "02:00:00:00:00:01", "link": true, "label": "Mgmt", "instance": "default", "addresses": []string{"10.30.10.111/24"}, "primary": true, "management": true},
+				{"device": "enX0", "mac": "02:00:00:00:00:01", "link": true, "label": "Mgmt", "instance": "default", "addresses": []string{"172.30.10.111/24"}, "primary": true, "management": true},
 				{"device": "enX1", "mac": "02:00:00:00:00:02", "link": true, "label": "OUT-0001", "instance": "VR-OUT-0001", "addresses": []string{"192.0.2.1/24"}},
 				{"device": "enX8", "mac": "02:00:00:00:00:09", "link": true, "label": "Mgmt-02", "instance": "default", "addresses": []string{"10.31.5.12/24"}, "management": true},
 				{"device": "enX9", "mac": "02:00:00:00:00:0a", "label": "", "instance": "VR-HOLD", "addresses": []string{}, "free": true}},
 			"set": false, "gateway": "gw1", "other": false, "clustered": f.cluster["mode"] == "clustered",
-			"now": map[string]any{"hostname": "gw1", "device": "enX0", "addresses": []string{"10.30.10.111/24"}, "gateways": []string{"10.30.10.1"},
-				"routes": []map[string]any{{"destination": "10.99.0.0/16", "gateway": "10.30.10.9"}}, "dns": []string{"10.20.10.31"}, "search": []string{"lab.example"}}})
+			"now": map[string]any{"hostname": "gw1", "device": "enX0", "addresses": []string{"172.30.10.111/24"}, "gateways": []string{"172.30.10.1"},
+				"routes": []map[string]any{{"destination": "10.99.0.0/16", "gateway": "172.30.10.9"}}, "dns": []string{"172.31.10.31"}, "search": []string{"lab.example"}}})
 	case "/api/v1/status":
 		return set(200, map[string]any{"pending": true,
 			"tunnels": []map[string]any{{"name": "site-b", "state": "up", "peer": "192.0.2.3", "outside": "OUT-0001", "tunnel_interface": "TUN-0001",
@@ -483,7 +541,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			{"instance": "VR-01", "destination": "10.203.10.0/24", "origin": "ospf", "next_hops": hop("169.254.1.2", "TUN-0001", false), "distance": 110, "metric": 20},
 			{"instance": "OUT-0001", "destination": "0.0.0.0/0", "origin": "static", "next_hops": hop("192.0.2.254", "OUT-0001", false), "distance": 1, "used": true}}})
 	case "/api/v1/overview":
-		return set(200, map[string]any{"Pending": f.pending || f.forcePending, "Hostname": "gw-test", "Labels": 0, "mismatch": f.mismatch,
+		return set(200, map[string]any{"Pending": f.pending || f.forcePending, "Hostname": "gw-test", "Labels": 0, "candidate_revision": f.rev, "mismatch": f.mismatch,
 			"warnings": f.warnings, "confirm_seconds": f.confirmLeft, "confirm_until": "14:30:00", "members": f.members, "editing": f.editing, "watch": f.watch, "expiry": f.expiry, "backup": f.overBackup})
 	case "/api/v1/session/gateway":
 		f.editing = m["uuid"]
@@ -514,7 +572,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		return set(200, map[string]bool{"ok": true})
 	case "/api/v1/config/candidate":
 		if method == "GET" {
-			return set(200, map[string]any{"text": f.text, "pending": f.pending})
+			return set(200, map[string]any{"text": f.text, "pending": f.pending, "revision": f.rev})
 		}
 		if strings.Contains(m["text"], "oops") {
 			return set(200, map[string]any{"saved": false, "problems": []string{"the configuration cannot be read"}})
@@ -597,6 +655,7 @@ type browser struct {
 	t      *testing.T
 	h      http.Handler
 	cookie string
+	from   string // the address it comes from, if not the usual one
 }
 
 func newBrowser(t *testing.T, mfa bool) (*browser, *fakeAPI, *Server) {
@@ -615,6 +674,9 @@ func (b *browser) do(method, path string, form url.Values, origin string) *httpt
 	}
 	r := httptest.NewRequest(method, "https://gw.example"+path, body)
 	r.RemoteAddr = "192.0.2.50:40000"
+	if b.from != "" {
+		r.RemoteAddr = b.from
+	}
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -684,6 +746,95 @@ func TestLoginWithCodeAndStatus(t *testing.T) {
 	// Log out needs the form token of this session.
 	if w := b.do("POST", "/logout", url.Values{"csrf": {"forged"}}, own); w.Code != http.StatusSeeOther {
 		t.Fatalf("%d", w.Code)
+	}
+}
+
+// F35 (D363): a link from another site comes without the cookie (it is
+// SameSite=Strict); the answer must not delete the one the browser has. One
+// that the API server refuses is deleted, one it was not asked about is not.
+func TestALinkFromAnotherSiteLogsNobodyOut(t *testing.T) {
+	b, api, _ := newBrowser(t, true)
+	b.in()
+	kept := b.cookie
+	b.cookie = ""
+	for _, path := range []string{"/status", "/login", "/login/code", "/config"} {
+		if w := b.do("GET", path, nil, ""); len(w.Result().Cookies()) != 0 {
+			t.Errorf("%s without the cookie: %v", path, w.Result().Cookies())
+		}
+	}
+	b.cookie = kept
+	if w := b.do("GET", "/login", nil, ""); len(w.Result().Cookies()) != 0 {
+		t.Errorf("the login page deletes the cookie")
+	}
+	api.away = true
+	if w := b.do("GET", "/status", nil, ""); w.Code != http.StatusSeeOther || len(w.Result().Cookies()) != 0 {
+		t.Errorf("the API server away: %d %v", w.Code, w.Result().Cookies())
+	}
+	api.away = false
+	if w := b.do("GET", "/status", nil, ""); w.Code != 200 {
+		t.Errorf("after that: %d", w.Code)
+	}
+	b.cookie = "not-a-session"
+	if b.do("GET", "/status", nil, ""); b.cookie != "" {
+		t.Error("a cookie the API server refused was kept")
+	}
+}
+
+// F50 (D363): the forms carry the revision of the candidate their page was
+// made from, and a change is asked for with it. When somebody else changed
+// the candidate the page says so, and saving again then works.
+func TestFormsCarryTheRevisionOfTheCandidate(t *testing.T) {
+	b, api, _ := newBrowser(t, true)
+	csrf := b.in()
+	if page := b.do("GET", "/config", nil, "").Body.String(); strings.Contains(page, `name="seen"`) {
+		t.Error("a revision without one")
+	}
+	api.rev, api.text = 5, "schema_version: 1\n"
+	for _, path := range []string{"/config", "/objects/tags", "/vpn/edit", "/changes"} {
+		page := b.do("GET", path, nil, "").Body.String()
+		if n, m := strings.Count(page, `name="csrf"`), strings.Count(page, `<input type="hidden" name="seen" value="5">`); n == 0 || n != m {
+			t.Errorf("%s: %d forms, %d with the revision", path, n, m)
+		}
+	}
+	tag := url.Values{"csrf": {csrf}, "seen": {"5"}, "action": {"save"}, "name": {"new"}, "color": {"red"}}
+	if w := b.do("POST", "/objects/tags", tag, own); w.Code != http.StatusSeeOther || api.seen != 5 {
+		t.Fatalf("%d, asked with %d: %s", w.Code, api.seen, w.Body.String())
+	}
+	// Somebody else's change.
+	api.rev, api.others = 8, 8
+	for _, c := range []struct {
+		path string
+		form url.Values
+	}{{"/objects/tags", tag}, {"/config", url.Values{"csrf": {csrf}, "seen": {"5"}, "action": {"save"}, "text": {"schema_version: 1\n# mine\n"}}}} {
+		api.others, api.rev = api.others+1, api.rev+1
+		w := b.do("POST", c.path, c.form, own)
+		if body := w.Body.String(); !strings.Contains(body, "somebody else changed the configuration meanwhile (bob)") {
+			t.Fatalf("%s: %d %s", c.path, w.Code, body)
+		} else if c.path == "/config" && !strings.Contains(body, "# mine") {
+			t.Error("what was typed is gone")
+		}
+		if w = b.do("POST", c.path, c.form, own); strings.Contains(w.Body.String(), "somebody else") || api.seen != api.rev {
+			t.Errorf("%s saved again: asked with %d, not %d: %s", c.path, api.seen, api.rev, w.Body.String())
+		}
+	}
+	// The page of the text has the revision of the text on it.
+	api.rev = 20
+	if page := b.do("GET", "/config", nil, "").Body.String(); !strings.Contains(page, `name="seen" value="20"`) {
+		t.Error("the page of the text has another revision")
+	}
+}
+
+// A change that is in no line of the text is said (F51, F58, D363).
+func TestTheChangesPageSaysWhatItDoesNotShow(t *testing.T) {
+	b, api, _ := newBrowser(t, true)
+	b.in()
+	api.text, api.pending = "", true
+	if page := b.do("GET", "/changes", nil, "").Body.String(); !strings.Contains(page, "No line of the text differs") {
+		t.Error("an empty difference is not explained")
+	}
+	api.text = "schema_version: 1\nlogin_notice: x\n"
+	if page := b.do("GET", "/changes", nil, "").Body.String(); strings.Contains(page, "No line of the text differs") {
+		t.Error("a difference that is shown is said not to be")
 	}
 }
 
@@ -779,6 +930,52 @@ func TestLoginRateLimit(t *testing.T) {
 	now = now.Add(61 * time.Second)
 	if w := b.do("POST", "/login", url.Values{"name": {"alice"}, "password": {"right"}}, own); w.Code != http.StatusSeeOther {
 		t.Fatalf("still limited after a minute: %d", w.Code)
+	}
+}
+
+// F44 (D363): a neighbour in the same IPv6 /64 does not use up the attempts
+// of the admins there; its whole network has ten times as many, and who gave
+// the right password gives the code whatever the neighbours do.
+func TestLoginRateLimitInAnIPv6Network(t *testing.T) {
+	b, api, s := newBrowser(t, true)
+	now := time.Unix(1700000000, 0)
+	s.Now = func() time.Time { return now }
+	try := func(from, password string) int {
+		b.from = "[" + from + "]:40000"
+		return b.do("POST", "/login", url.Values{"name": {"alice"}, "password": {password}}, own).Code
+	}
+	for i := 0; i <= loginsPerMinute; i++ {
+		try("2001:db8::bad", "wrong")
+	}
+	if code := try("2001:db8::bad", "right"); code != http.StatusTooManyRequests {
+		t.Errorf("the address that tries: %d", code)
+	}
+	if code := try("2001:db8::7", "right"); code != http.StatusSeeOther {
+		t.Fatalf("its neighbour: %d", code)
+	}
+	cookie := b.cookie
+	for i := 0; i < 10*loginsPerMinute; i++ {
+		try(fmt.Sprintf("2001:db8::1:%x", i), "wrong")
+	}
+	if code := try("2001:db8::2:1", "right"); code != http.StatusTooManyRequests {
+		t.Errorf("a new address of a network that tried %d times: %d", 10*loginsPerMinute, code)
+	}
+	// Who logged in from there before is not held up by the neighbours
+	// (D364): the API server knows the address. Its own limit stays.
+	api.known = "2001:db8::7"
+	for i := 0; i < loginsPerMinute-1; i++ {
+		if code := try(api.known, "right"); code != http.StatusSeeOther {
+			t.Fatalf("an address somebody logs in from, time %d: %d", i+2, code)
+		}
+	}
+	n := len(api.calls)
+	if code := try(api.known, "right"); code != http.StatusTooManyRequests || len(api.calls) != n {
+		t.Errorf("it tries %d times a minute: %d", loginsPerMinute+1, code)
+	}
+	now = now.Add(61 * time.Second)
+	b.from, b.cookie = "[2001:db8::7]:40000", cookie
+	if w := b.do("POST", "/login/code", url.Values{"code": {"123456"}}, own); w.Code != http.StatusSeeOther {
+		t.Errorf("the code of who gave the right password: %d", w.Code)
 	}
 }
 
@@ -1271,8 +1468,41 @@ func TestCertificatesPage(t *testing.T) {
 		t.Errorf("/pki: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	b.do("POST", "/objects/certificates", url.Values{"csrf": {csrf}, "action": {"issue"}, "name": {"gw2"}, "ca": {"site-ca"}, "sans": {"192.0.2.2\r\ngw2.example.com"}}, own)
-	if !strings.Contains(api.gone, `"action":"issue"`) || !strings.Contains(api.gone, `"sans":["192.0.2.2","gw2.example.com"]`) {
+	if !strings.Contains(api.gone, `"action":"issue"`) || !strings.Contains(api.gone, `"sans":["192.0.2.2","gw2.example.com"]`) || strings.Contains(api.gone, "key_type") {
 		t.Fatalf("%s", api.gone)
+	}
+	// The key's type (D345): the forms offer what the gateway makes, and
+	// the choice goes to the API with the action that makes a key only.
+	for _, path := range []string{"/objects/cas", "/objects/certificates"} {
+		page := b.do("GET", path, nil, "").Body.String()
+		for _, k := range pki.Offered {
+			if !strings.Contains(page, `<option value="`+string(k)+`"`) {
+				t.Errorf("%s does not offer %s", path, k)
+			}
+		}
+		// ML-DSA-44 is not made (D346).
+		if strings.Contains(page, "mldsa44") || strings.Contains(page, "ML-DSA-44:") {
+			t.Errorf("%s offers ML-DSA-44", path)
+		}
+	}
+	b.do("POST", "/objects/cas", url.Values{"csrf": {csrf}, "action": {"ca-create"}, "name": {"pq-ca"}, "key_type": {"mldsa87"}}, own)
+	if !strings.Contains(api.gone, `"action":"ca-create"`) || !strings.Contains(api.gone, `"key_type":"mldsa87"`) {
+		t.Fatalf("%s", api.gone)
+	}
+	b.do("POST", "/objects/certificates", url.Values{"csrf": {csrf}, "action": {"issue"}, "name": {"gw3"}, "ca": {"pq-ca"}, "key_type": {"mldsa87"}}, own)
+	if !strings.Contains(api.gone, `"key_type":"mldsa87"`) {
+		t.Fatalf("%s", api.gone)
+	}
+	b.do("POST", "/objects/certificates", url.Values{"csrf": {csrf}, "action": {"issue"}, "name": {"gw3"}, "ca": {"pq-ca"}, "key_type": {"mldsa65"}}, own)
+	if !strings.Contains(api.gone, `"key_type":"mldsa65"`) {
+		t.Fatalf("%s", api.gone)
+	}
+	b.do("POST", "/objects/certificates", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"gw3"}, "key_type": {"mldsa87"}}, own)
+	if strings.Contains(api.gone, "key_type") {
+		t.Fatalf("%s", api.gone)
+	}
+	if page := b.do("GET", "/objects/trusted-cas", nil, "").Body.String(); !strings.Contains(page, "ML-DSA-87 <span class=\"muted\">(post-quantum)</span>") {
+		t.Errorf("the key is not shown:\n%s", page)
 	}
 	// The import form's kind decides the action.
 	b.do("POST", "/objects/trusted-cas", url.Values{"csrf": {csrf}, "action": {"import"}, "kind": {"import-trust"}, "name": {"peer-ca"}, "pem": {"-----BEGIN CERTIFICATE-----"}}, own)
@@ -1340,7 +1570,8 @@ func TestAccountsPage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
 	page := b.do("GET", "/accounts", nil, "").Body.String()
-	if !strings.Contains(page, "<h2>Accounts</h2>") || !strings.Contains(page, "bob") || !strings.Contains(page, "locked") {
+	if !strings.Contains(page, "<h2>Accounts</h2>") || !strings.Contains(page, "bob") || !strings.Contains(page, "logins from 198.51.100.7 refused until") ||
+		!strings.Contains(page, "logins from the gateway itself (sudo) refused until") || !strings.Contains(page, "logins from new addresses wait until") || strings.Contains(page, ">locked<") {
 		t.Fatalf("%s", page)
 	}
 	// One cannot delete oneself: no such button in one's own row.
@@ -1348,9 +1579,26 @@ func TestAccountsPage(t *testing.T) {
 	if strings.Contains(own1, `value="delete"`) {
 		t.Fatal("a delete button for the account in use")
 	}
-	b.do("POST", "/accounts", url.Values{"csrf": {csrf}, "action": {"create"}, "name": {"carol"}, "role": {"admin"}, "password": {"a long enough passphrase"}}, own)
+	b.do("POST", "/accounts", url.Values{"csrf": {csrf}, "action": {"create"}, "name": {"carol"}, "role": {"admin"}, "password": {"a long enough passphrase"}, "own_password": {"right"}}, own)
 	if !strings.Contains(api.gone, `"action":"create"`) || !strings.Contains(api.gone, `"name":"carol"`) {
 		t.Fatalf("%s", api.gone)
+	}
+	// What is a button in the list asks for one's own password in a step of
+	// its own (D363).
+	for action, what := range map[string]string{"role": "Give bob the role admin", "reset-mfa": "Reset the two-step login of bob"} {
+		form := url.Values{"csrf": {csrf}, "action": {action}, "name": {"bob"}, "role": {"admin"}}
+		body := b.do("POST", "/accounts", form, own).Body.String()
+		if !strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, `name="own_password"`) || strings.Contains(body, "type the password of your account again") {
+			t.Fatalf("%s: the password is not asked for: %s", action, body)
+		}
+		form.Set("own_password", "wrong")
+		if body := b.do("POST", "/accounts", form, own).Body.String(); !strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, "type the password of your account again") {
+			t.Fatalf("%s with a wrong password: %s", action, body)
+		}
+		form.Set("own_password", "right")
+		if body := b.do("POST", "/accounts", form, own).Body.String(); strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, `role="status"`) {
+			t.Fatalf("%s with the password: %s", action, body)
+		}
 	}
 	// One's own password.
 	if body := b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"something else here"}}, own).Body.String(); !strings.Contains(body, "differ") {
@@ -1368,6 +1616,56 @@ func TestAccountsPage(t *testing.T) {
 	page = b.do("GET", "/accounts", nil, "").Body.String()
 	if strings.Contains(page, "<h2>Accounts</h2>") || !strings.Contains(page, "Your password") {
 		t.Fatalf("%s", page)
+	}
+}
+
+// The SSH keys on the Accounts page (D362): every superuser with the keys,
+// who has none is said, and adding one takes the password again.
+func TestSSHKeysOnTheAccountsPage(t *testing.T) {
+	b, api, _ := newBrowser(t, true)
+	csrf := b.in()
+	page := b.do("GET", "/accounts", nil, "").Body.String()
+	for _, want := range []string{"<h2>SSH keys</h2>", "laptop &lt;1&gt;", "SHA256:a96xwy/1mxC", "no key, so no login over SSH", "a Linux account cannot have this name", "no password yet", `<option value="alice"`, `<option value="gf"`, "ssh-keygen -t ed25519"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if strings.Contains(page, `<option value="bob"`) || strings.Contains(page, `<option value="dora@lab.test"`) {
+		t.Error("a key is offered to an account that cannot use one")
+	}
+	// That sshd takes none of them is said (D366).
+	if strings.Contains(page, "Nobody can log in over SSH") {
+		t.Error("a problem is said where there is none")
+	}
+	api.sshProblem = "others may write to / <x>: chmod go-w /"
+	if page := b.do("GET", "/accounts", nil, "").Body.String(); !strings.Contains(page, "Nobody can log in over SSH with these keys now: others may write to / &lt;x&gt;: chmod go-w /") {
+		t.Errorf("%s", page)
+	}
+	api.sshProblem = ""
+	const key = "ssh-ed25519 AAAAC3 me@here"
+	add := func(password, text string) string {
+		return b.do("POST", "/accounts/keys", url.Values{"csrf": {csrf}, "action": {"add"}, "name": {"gf"}, "key": {text}, "key_name": {"my desk"}, "password": {password}}, own).Body.String()
+	}
+	// What was typed stays, the password does not.
+	body := add("wrong", key)
+	if !strings.Contains(body, "the password of your account is not right") || !strings.Contains(body, ">"+key+"</textarea>") || !strings.Contains(body, `value="my desk"`) || strings.Contains(body, "wrong") || !strings.Contains(body, `<option value="gf" selected>`) {
+		t.Errorf("%s", body)
+	}
+	if body := add("right", "hello"); !strings.Contains(body, "this is not a public key") {
+		t.Errorf("%s", body)
+	}
+	if body := add("right", key); !strings.Contains(body, "Key added") || strings.Contains(body, key) || !strings.Contains(api.gone, `"key_name":"my desk"`) {
+		t.Errorf("%s\n%s", api.gone, body)
+	}
+	if body := b.do("POST", "/accounts/keys", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"alice"}, "fingerprint": {"SHA256:a96xwy/1mxC"}}, own).Body.String(); !strings.Contains(body, "Key removed") || !strings.Contains(api.gone, `"fingerprint":"SHA256:a96xwy/1mxC"`) {
+		t.Errorf("%s\n%s", api.gone, body)
+	}
+	if w := b.do("POST", "/accounts/keys", url.Values{"action": {"delete"}, "name": {"alice"}}, own); w.Code != http.StatusForbidden {
+		t.Errorf("without the form's token: %d", w.Code)
+	}
+	api.role = "admin"
+	if page := b.do("GET", "/accounts", nil, "").Body.String(); strings.Contains(page, "SSH keys") {
+		t.Error("shown to an admin")
 	}
 }
 
@@ -1541,7 +1839,7 @@ func TestPacketFilterPage(t *testing.T) {
 		}
 	}
 	// Saving goes to the candidate, split on lines, commas and spaces.
-	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"10.30.0.0/16\r\n192.0.2.0/24, 2001:db8::/32"}}, own).Body.String()
+	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"172.30.0.0/16\r\n192.0.2.0/24, 2001:db8::/32"}}, own).Body.String()
 	if len(api.nets) != 3 || api.nets[2] != "2001:db8::/32" || !strings.Contains(body, "Saved.") || !strings.Contains(body, "Not active yet") {
 		t.Fatalf("%v\n%s", api.nets, body)
 	}
@@ -2159,10 +2457,12 @@ func TestCryptoProfilePages(t *testing.T) {
 			t.Errorf("the IKE list lacks %q", want)
 		}
 	}
-	// In an IPSec profile only the group for new keys is the IKE daemon's;
-	// what encrypts the traffic is the kernel's and is not marked.
-	if esp := b.do("GET", "/objects/ipsec-crypto", nil, "").Body.String(); strings.Count(esp, "Not supported by the installed strongSwan: group19") != 1 {
-		t.Error("the IPSec list does not mark the one profile whose PFS group is missing")
+	// In an IPSec profile only the key exchanges for new keys (the PFS
+	// group and its post-quantum method, D333) are the IKE daemon's; what
+	// encrypts the traffic is the kernel's and is not marked.
+	if esp := b.do("GET", "/objects/ipsec-crypto", nil, "").Body.String(); strings.Count(esp, "Not supported by the installed strongSwan: group19, ml-kem-768</div>") != 1 ||
+		strings.Count(esp, "Not supported by the installed strongSwan") != 1 || !strings.Contains(esp, `<div class="muted small">post-quantum ml-kem-768 (required)</div>`) {
+		t.Errorf("the IPSec list does not mark the one profile whose key exchanges are missing:\n%s", esp)
 	}
 	if form := b.do("GET", "/objects/ike-crypto/edit?clone=p1-builtin", nil, "").Body.String(); strings.Count(form, `<span class="lacks">Not supported by the installed strongSwan.</span>`) != 2 {
 		t.Error("the IKE form does not mark the two algorithms that are missing")
@@ -2201,6 +2501,21 @@ func TestCryptoProfilePages(t *testing.T) {
 		!strings.Contains(body, `name="encryption" value="aes128">`) || !strings.Contains(body, "note &lt;aes128&gt;") || !strings.Contains(body, `value="delete"`) {
 		t.Errorf("edit form:\n%s", body)
 	}
+	// IKEv1's DPD timeout is never shown (D333), not even for a profile
+	// that still has one.
+	for _, path := range []string{"/objects/ike-crypto/edit?name=p1-own", "/objects/ike-crypto/edit?clone=p1-builtin", "/objects/ike-crypto/edit"} {
+		if form := b.do("GET", path, nil, "").Body.String(); strings.Contains(form, "dpd_timeout") || strings.Contains(form, "Give up after") || strings.Contains(form, "IKEv1 only") {
+			t.Errorf("%s shows IKEv1's DPD timeout", path)
+		}
+	}
+	// An IPSec profile's post-quantum key exchange (D333), as the IKE
+	// profile's: the same fieldset, opened when one is chosen.
+	body = b.do("GET", "/objects/ipsec-crypto/edit?name=p2-own", nil, "").Body.String()
+	if adv := strings.Index(body, "<details open><summary>Advanced</summary>"); adv < 0 || !strings.Contains(body[adv:], "Post-quantum key exchange</legend>") ||
+		!strings.Contains(body, `name="additional_ke" value="mlkem768" checked`) || !strings.Contains(body, `name="pq_required" value="1" checked> Refuse a peer that does not offer it`) ||
+		!strings.Contains(body, `<span class="lacks">Not supported by the installed strongSwan.</span>`) {
+		t.Errorf("IPSec edit form:\n%s", body)
+	}
 	// A copy of a built-in profile is a new one without a name; a built-in
 	// one cannot be opened for editing.
 	body = b.do("GET", "/objects/ike-crypto/edit?clone=p1-builtin", nil, "").Body.String()
@@ -2230,8 +2545,13 @@ func TestCryptoProfilePages(t *testing.T) {
 	}
 	w = post("/objects/ipsec-crypto/edit", url.Values{"action": {"save"}, "name": {"p2-own"}, "encryption": {"aes256gcm16"}, "pfs_dh": {"ecp384"}, "lifetime": {"30m"}, "anti_replay": {"1"}, "replay_window": {"256"}, "copy_tos": {"1"}})
 	if w.Code != http.StatusSeeOther || !strings.HasPrefix(api.gone, "PUT /api/v1/ipsec-profiles/p2-own ") ||
-		!strings.Contains(api.gone, `"encryption":["aes256gcm16"],"integrity":[],"pfs_dh":"ecp384","lifetime":"30m","anti_replay":true,"replay_window":256,"copy_df":false,"copy_tos":true`) {
+		!strings.Contains(api.gone, `"encryption":["aes256gcm16"],"integrity":[],"pfs_dh":"ecp384","additional_ke":[],"pq_required":false,"lifetime":"30m","anti_replay":true,"replay_window":256,"copy_df":false,"copy_tos":true`) {
 		t.Errorf("save IPSec: %d %s", w.Code, api.gone)
+	}
+	w = post("/objects/ipsec-crypto/edit", url.Values{"action": {"save"}, "name": {"p2-own"}, "encryption": {"aes256gcm16"}, "pfs_dh": {"ecp384"}, "additional_ke": {"mlkem1024"}, "pq_required": {"1"},
+		"lifetime": {"30m"}, "anti_replay": {"1"}, "replay_window": {"256"}})
+	if w.Code != http.StatusSeeOther || !strings.Contains(api.gone, `"pfs_dh":"ecp384","additional_ke":["mlkem1024"],"pq_required":true,"lifetime":"30m"`) {
+		t.Errorf("save IPSec with ML-KEM: %d %s", w.Code, api.gone)
 	}
 	w = post("/objects/ipsec-crypto/edit", url.Values{"action": {"delete"}, "name": {"p2-own"}})
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/objects/ipsec-crypto?done=deleted" || !strings.HasPrefix(api.gone, "DELETE /api/v1/ipsec-profiles/p2-own") {
@@ -2281,6 +2601,15 @@ func TestAddressAndTagPages(t *testing.T) {
 	if w := post("/objects/addresses", url.Values{"action": {"delete"}, "name": {"branch-lan"}}); w.Code != http.StatusSeeOther || !strings.HasPrefix(api.gone, "DELETE /api/v1/addresses/branch-lan") {
 		t.Errorf("delete: %d %s", w.Code, api.gone)
 	}
+
+	// What went with it, such as a pre-shared key, is said on the page that
+	// follows, whose form is for a new one (D365).
+	api.problems = []string{"VPN Connection site-b: its peer is at another address now, so its pre-shared key is taken out"}
+	if w := post("/objects/addresses", url.Values{"action": {"delete"}, "name": {"site-b-gw"}, "value": {"192.0.2.3"}}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pre-shared key is taken out") ||
+		!strings.Contains(w.Body.String(), "Removed from the candidate.") || !strings.Contains(w.Body.String(), "<summary>Add an address</summary>") || strings.Contains(w.Body.String(), `name="value" type="text" value="192.0.2.3"`) {
+		t.Errorf("delete, with a key taken out: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	api.problems = nil
 
 	body = b.do("GET", "/objects/tags", nil, "").Body.String()
 	for _, want := range []string{"<h1>Tags</h1>", `<a class="tag tag-red" href="/objects/tags?edit=prod#form">prod</a>`, "production", `<span class="chip plain">VPN Connection site-b</span>`, "nothing yet",
@@ -2679,7 +3008,7 @@ func TestASPathAndCommunityListPages(t *testing.T) {
 func TestClusterPage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
-	me := map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000001", "name": "gw1", "addresses": []string{"10.30.103.11", "fd00::11"}}
+	me := map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000001", "name": "gw1", "addresses": []string{"172.30.103.11", "fd00::11"}}
 	// By itself: the two steps of forming a cluster, and why the last join failed.
 	api.cluster = map[string]any{"mode": "disabled", "me": me, "last_error": "the one-time password does <not> match"}
 	body := b.do("GET", "/cluster", nil, "").Body.String()
@@ -2698,8 +3027,8 @@ func TestClusterPage(t *testing.T) {
 		api.gone != `POST /api/v1/cluster {"action":"establish","address":"","fingerprint":"","keep":"","password":" correct horse battery "}` {
 		t.Errorf("establish: %d %s", w.Code, api.gone)
 	}
-	if w := post(url.Values{"action": {"join"}, "password": {"correct horse battery"}, "address": {" 10.30.103.12 "}, "fingerprint": {" ab12-cd34-ef56-7890-abcd "}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster" ||
-		!strings.Contains(api.gone, `"address":"10.30.103.12"`) || !strings.Contains(api.gone, `"fingerprint":"ab12-cd34-ef56-7890-abcd"`) {
+	if w := post(url.Values{"action": {"join"}, "password": {"correct horse battery"}, "address": {" 172.30.103.12 "}, "fingerprint": {" ab12-cd34-ef56-7890-abcd "}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster" ||
+		!strings.Contains(api.gone, `"address":"172.30.103.12"`) || !strings.Contains(api.gone, `"fingerprint":"ab12-cd34-ef56-7890-abcd"`) {
 		t.Errorf("join: %d %s", w.Code, api.gone)
 	}
 	// What the gateway refuses is shown, with the address still in the form and no password.
@@ -2713,20 +3042,20 @@ func TestClusterPage(t *testing.T) {
 	}
 	// Awaiting the new member.
 	api.cluster = map[string]any{"mode": "establish", "me": me, "until": time.Now().Add(10 * time.Minute).Unix()}
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "Awaiting the new member until") || !strings.Contains(body, "<code>10.30.103.11</code> or <code>fd00::11</code>") ||
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "Awaiting the new member until") || !strings.Contains(body, "<code>172.30.103.11</code> or <code>fd00::11</code>") ||
 		!strings.Contains(body, `value="leave">Cancel</button>`) || strings.Contains(body, "Form a cluster") {
 		t.Error("the page of a gateway that awaits a member")
 	}
 	// Joining: the page reloads by itself.
-	api.cluster = map[string]any{"mode": "new-member", "me": me, "join_address": "10.30.103.12"}
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "Joining 10.30.103.12") || !strings.Contains(body, `http-equiv="refresh"`) {
+	api.cluster = map[string]any{"mode": "new-member", "me": me, "join_address": "172.30.103.12"}
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "Joining 172.30.103.12") || !strings.Contains(body, `http-equiv="refresh"`) {
 		t.Error("the page of a gateway that is joining")
 	}
 	if strings.Contains(body, "cf61d42d") || strings.Contains(body, "UUID") {
 		t.Error("the page shows a gateway UUID")
 	}
 	// Clustered: the other member, and whether it answers.
-	peer := map[string]any{"uuid": "6a3f3c69-0000-4000-8000-000000000002", "name": "gw2", "addresses": []string{"10.30.103.12"}}
+	peer := map[string]any{"uuid": "6a3f3c69-0000-4000-8000-000000000002", "name": "gw2", "addresses": []string{"172.30.103.12"}}
 	api.cluster = map[string]any{"mode": "clustered", "me": me, "peer": peer, "peer_ok": true, "peer_seen": time.Now().Add(-5 * time.Second).Unix(), "peer_release": "0.28.0"}
 	body = b.do("GET", "/cluster", nil, "").Body.String()
 	for _, want := range []string{"the other member", `<span class="state up" role="img" title="heard `, "<td><strong>gw2</strong>", "<h2>Cluster status</h2>", "<strong>Heartbeat</strong>", "<strong>Software version</strong>", "0.28.0 on the other member", "Leave the cluster"} {
@@ -2798,7 +3127,7 @@ func TestClusterPage(t *testing.T) {
 		t.Error("the choice is offered to an admin who may not make it")
 	}
 	api.role = "superuser"
-	api.cluster["peer_ok"], api.cluster["peer_detail"] = false, "dial tcp 10.30.103.12:12001: connection refused"
+	api.cluster["peer_ok"], api.cluster["peer_detail"] = false, "dial tcp 172.30.103.12:12001: connection refused"
 	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, `<span class="state down">does not answer</span>`) || !strings.Contains(body, "connection refused") {
 		t.Error("a member that does not answer is not shown as such")
 	}
@@ -2882,7 +3211,7 @@ func TestManagementPages(t *testing.T) {
 	// The IP Address tab lists the management interfaces with what they
 	// have; the name leads to the interface's own page (D178).
 	body = b.do("GET", "/management/address", nil, "").Body.String()
-	for _, want := range []string{`<a href="/management/address/edit?if=Mgmt"><strong><code>enX0</code></strong></a>`, "<code>10.30.10.111/24</code>", "as the system has it",
+	for _, want := range []string{`<a href="/management/address/edit?if=Mgmt"><strong><code>enX0</code></strong></a>`, "<code>172.30.10.111/24</code>", "as the system has it",
 		`<a href="/management/address/edit?if=Mgmt-02"><strong><code>enX8</code></strong></a>`, "<code>10.31.5.12/24</code>", `<span class="chip">HTTPS</span>`, `<span class="chip">SSH</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the address tab lacks %q", want)
@@ -2917,7 +3246,7 @@ func TestManagementPages(t *testing.T) {
 	}
 	// The routes tab: a table, three blank lines, a line emptied is a route removed.
 	body = b.do("GET", "/management/routes", nil, "").Body.String()
-	for _, want := range []string{`name="gw4" type="text" inputmode="decimal" value="10.30.10.1"`, "Default gateway", `name="rt_net_0" type="text" value="10.99.0.0"`, `<option value="16" selected>255.255.0.0  (/16)</option>`, `name="rt_gw_0" type="text" value="10.30.10.9"`, `name="rt_net_3"`} {
+	for _, want := range []string{`name="gw4" type="text" inputmode="decimal" value="172.30.10.1"`, "Default gateway", `name="rt_net_0" type="text" value="10.99.0.0"`, `<option value="16" selected>255.255.0.0  (/16)</option>`, `name="rt_gw_0" type="text" value="172.30.10.9"`, `name="rt_net_3"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the routes tab lacks %q", want)
 		}
@@ -2925,24 +3254,24 @@ func TestManagementPages(t *testing.T) {
 	if strings.Contains(body, `name="rt_net_4"`) {
 		t.Error("more blank route lines than offered")
 	}
-	w = b.do("POST", "/management/routes", url.Values{"csrf": {csrf}, "gw4": {"10.30.10.1"}, "gw6": {""},
-		"rt_net_0": {"10.99.0.0"}, "rt_mask_0": {"16"}, "rt_gw_0": {"10.30.10.9"}, "rt_note_0": {"the monitoring network"},
+	w = b.do("POST", "/management/routes", url.Values{"csrf": {csrf}, "gw4": {"172.30.10.1"}, "gw6": {""},
+		"rt_net_0": {"10.99.0.0"}, "rt_mask_0": {"16"}, "rt_gw_0": {"172.30.10.9"}, "rt_note_0": {"the monitoring network"},
 		"rt_net_1": {""}, "rt_mask_1": {"24"}, "rt_gw_1": {""}, "rt_note_1": {""},
 		"rt_net_2": {"fd00:98::/48"}, "rt_mask_2": {"24"}, "rt_gw_2": {"fd00::9"}, "rt_note_2": {""}}, own)
-	if want := `PUT /api/v1/system {"gateways":["10.30.10.1"],"part":"routes","static_routes":[{"destination":"10.99.0.0/16","gateway":"10.30.10.9","comment":"the monitoring network"},{"destination":"fd00:98::/48","gateway":"fd00::9","comment":""}]}`; w.Code != http.StatusOK || strings.TrimSpace(api.gone) != want {
+	if want := `PUT /api/v1/system {"gateways":["172.30.10.1"],"part":"routes","static_routes":[{"destination":"10.99.0.0/16","gateway":"172.30.10.9","comment":"the monitoring network"},{"destination":"fd00:98::/48","gateway":"fd00::9","comment":""}]}`; w.Code != http.StatusOK || strings.TrimSpace(api.gone) != want {
 		t.Errorf("%d sent:\n%s", w.Code, api.gone)
 	}
 	// Host name and DNS: the fourth tab; the servers are a list, the first
 	// is the primary one (D179).
 	body = b.do("GET", "/management/names", nil, "").Body.String()
 	for _, want := range []string{`name="hostname" type="text" value="gw1"`, `<nav class="tabs"`, `<a href="/management/names" aria-current="page">Host Name and DNS</a>`, `data-name="dns_servers"`,
-		`<input type="text" name="dns_servers" value="10.20.10.31"`, `<input type="text" name="dns_servers" value=""`, `<input type="text" name="dns_search" value="lab.example"`} {
+		`<input type="text" name="dns_servers" value="172.31.10.31"`, `<input type="text" name="dns_servers" value=""`, `<input type="text" name="dns_search" value="lab.example"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the names page lacks %q", want)
 		}
 	}
-	w = b.do("POST", "/management/names", url.Values{"csrf": {csrf}, "hostname": {"gw-one"}, "dns_servers": {"10.20.10.41", "", "10.20.10.31"}, "dns_search": {"lab.example", "b.example", ""}}, own)
-	if want := `PUT /api/v1/system {"dns_search":["lab.example","b.example"],"dns_servers":["10.20.10.41","10.20.10.31"],"hostname":"gw-one","part":"names"}`; w.Code != http.StatusOK || strings.TrimSpace(api.gone) != want {
+	w = b.do("POST", "/management/names", url.Values{"csrf": {csrf}, "hostname": {"gw-one"}, "dns_servers": {"172.31.10.41", "", "172.31.10.31"}, "dns_search": {"lab.example", "b.example", ""}}, own)
+	if want := `PUT /api/v1/system {"dns_search":["lab.example","b.example"],"dns_servers":["172.31.10.41","172.31.10.31"],"hostname":"gw-one","part":"names"}`; w.Code != http.StatusOK || strings.TrimSpace(api.gone) != want {
 		t.Errorf("%d sent:\n%s", w.Code, api.gone)
 	}
 	// Problems of the candidate are shown, as on every form.
@@ -3110,8 +3439,8 @@ func TestTunnelInterfacesPage(t *testing.T) {
 
 // The Overview has a filter box that narrows every list to the lines that
 // hold what was typed, in any field (D204).
-// The Overview says what the watch did in the last day and what it left
-// to an admin, and warns when the watch does not run (D315).
+// The Overview says what the watchdog did in the last day and what it left
+// to an admin, and warns when the watchdog does not run (D315).
 func TestOverviewWatch(t *testing.T) {
 	b, f, _ := newBrowser(t, true)
 	b.in()
@@ -3119,17 +3448,17 @@ func TestOverviewWatch(t *testing.T) {
 		"events":   []map[string]any{{"at": "2026-11-29T23:51:59Z", "what": "roswell-ike-VR-OUT-0004.service", "did": "restarted", "why": "it did not answer for 45 seconds"}},
 		"problems": []map[string]any{{"what": "frr.service", "text": "restarted 3 times in the last hour; left to an admin", "since": "2026-11-29T23:00:00Z"}}}
 	body := b.do("GET", "/status", nil, "").Body.String()
-	for _, want := range []string{"<h2>Watch</h2>", "<code>roswell-ike-VR-OUT-0004.service</code>", "it did not answer for 45 seconds", "<strong>frr.service</strong> restarted 3 times"} {
+	for _, want := range []string{"<h2>Watchdog</h2>", "<code>roswell-ike-VR-OUT-0004.service</code>", "it did not answer for 45 seconds", "<strong>frr.service</strong> restarted 3 times"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the Overview lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "The watch is not running") {
+	if strings.Contains(body, "The watchdog is not running") {
 		t.Error("a running watch is said not to run")
 	}
 	f.watch = map[string]any{"running": false}
 	body = b.do("GET", "/status", nil, "").Body.String()
-	if !strings.Contains(body, "The watch is not running") || strings.Contains(body, "<h2>Watch</h2>") {
+	if !strings.Contains(body, "The watchdog is not running") || strings.Contains(body, "<h2>Watchdog</h2>") {
 		t.Error("a watch that does not run is not warned of")
 	}
 }
@@ -3241,6 +3570,22 @@ func TestSyslogPage(t *testing.T) {
 	}
 }
 
+// A revision that sends the backups elsewhere asks for the account's
+// password on the page it was loaded from (D361).
+func TestLoadingARevisionAsksThePassword(t *testing.T) {
+	b, f, _ := newBrowser(t, true)
+	csrf := b.in()
+	f.askPassword = true
+	const path = "/changes/history/20261130T110000.000000000Z/load"
+	body := b.do("POST", path, url.Values{"csrf": {csrf}}, own).Body.String()
+	if f.loaded != "" || !strings.Contains(body, `action="`+path+`"`) || !strings.Contains(body, `name="password"`) {
+		t.Errorf("no form for the password (loaded %q)", f.loaded)
+	}
+	if b.do("POST", path, url.Values{"csrf": {csrf}, "password": {"my password"}}, own); f.loaded == "" {
+		t.Error("not loaded with the password")
+	}
+}
+
 // System › Backups (D320): the settings, the gateway's public keys, the
 // server's keys read and one pinned, a test and a backup now; for a
 // superuser alone.
@@ -3255,9 +3600,12 @@ func TestBackupsPage(t *testing.T) {
 		}
 	}
 	form := url.Values{"csrf": {csrf}, "enabled": {"1"}, "server": {"backup.lab.test"}, "port": {""}, "user": {"roswell"}, "directory": {"/srv/b"},
-		"host_key": {""}, "schedule": {"weekly"}, "weekday": {"sunday"}, "time": {"02:30"}, "passphrase": {"a-passphrase-of-the-backups"}}
+		"host_key": {""}, "schedule": {"weekly"}, "weekday": {"sunday"}, "time": {"02:30"}, "passphrase": {"a-passphrase-of-the-backups"}, "password": {"my password"}}
 	form.Set("do", "scan")
 	body = b.do("POST", "/system/backups", form, own).Body.String()
+	if strings.Contains(body, "my password") {
+		t.Error("the account's password is sent back in the page")
+	}
 	if !strings.Contains(body, "SHA256:abcdef") || !strings.Contains(f.gone, `"server":"backup.lab.test"`) {
 		t.Errorf("scan: %s\n%s", f.gone, body)
 	}
@@ -3266,7 +3614,7 @@ func TestBackupsPage(t *testing.T) {
 	if w := b.do("POST", "/system/backups", form, own); w.Code != http.StatusSeeOther {
 		t.Fatalf("pin: %d %s", w.Code, w.Body.String())
 	}
-	if f.backups["host_key"] != "ssh-ed25519 AAAAhost" || f.backups["weekday"] != "sunday" || f.backups["passphrase"] != "a-passphrase-of-the-backups" {
+	if f.backups["password"] != "my password" || f.backups["host_key"] != "ssh-ed25519 AAAAhost" || f.backups["weekday"] != "sunday" || f.backups["passphrase"] != "a-passphrase-of-the-backups" {
 		t.Errorf("saved %v", f.backups)
 	}
 	form.Del("pin")
@@ -3562,8 +3910,8 @@ func TestConfigurationMismatchPage(t *testing.T) {
 func TestClusterRehomeOnThePage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
-	me := map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000001", "name": "gw1", "addresses": []string{"10.30.103.11"}}
-	api.cluster = map[string]any{"mode": "clustered", "me": me, "rehome": true, "peer": map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000002", "name": "gw2", "addresses": []string{"10.30.103.12"}}}
+	me := map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000001", "name": "gw1", "addresses": []string{"172.30.103.11"}}
+	api.cluster = map[string]any{"mode": "clustered", "me": me, "rehome": true, "peer": map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000002", "name": "gw2", "addresses": []string{"172.30.103.12"}}}
 	body := b.do("GET", "/cluster", nil, "").Body.String()
 	for _, want := range []string{"The management addresses changed", `name="action" value="rehome">Use This Address</button>`, `value="rehome-open">Accept from the Management Network</button>`,
 		"The cluster port is open to the whole management network, until the other member is reached again."} {
@@ -3575,12 +3923,12 @@ func TestClusterRehomeOnThePage(t *testing.T) {
 		v.Set("csrf", csrf)
 		return b.do("POST", "/cluster", v, own)
 	}
-	if w := post(url.Values{"action": {"rehome"}, "address": {" 10.30.103.99 "}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster?done=rehome" ||
-		api.gone != `POST /api/v1/cluster {"action":"rehome","address":"10.30.103.99","fingerprint":"","keep":"","password":""}` {
+	if w := post(url.Values{"action": {"rehome"}, "address": {" 172.30.103.99 "}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster?done=rehome" ||
+		api.gone != `POST /api/v1/cluster {"action":"rehome","address":"172.30.103.99","fingerprint":"","keep":"","password":""}` {
 		t.Errorf("an address: %d, sent %s", w.Code, api.gone)
 	}
 	// Without an address: the other action, whatever stands in the field.
-	if post(url.Values{"action": {"rehome-open"}, "address": {"10.30.103.99"}}); api.gone != `POST /api/v1/cluster {"action":"rehome","address":"","fingerprint":"","keep":"","password":""}` {
+	if post(url.Values{"action": {"rehome-open"}, "address": {"172.30.103.99"}}); api.gone != `POST /api/v1/cluster {"action":"rehome","address":"","fingerprint":"","keep":"","password":""}` {
 		t.Errorf("open: sent %s", api.gone)
 	}
 	api.gone = ""
@@ -3608,7 +3956,7 @@ func TestSNMPPages(t *testing.T) {
 	}
 	body := b.do("GET", "/management/snmp", nil, "").Body.String()
 	has("the page", body, `<a href="/management/snmp" aria-current="page">SNMP</a>`, "<h1>Management</h1>", "SNMP version 3 only", `<a href="/cluster">Cluster</a>`, `name="enabled" value="1" checked`, `name="contact" type="text" maxlength="120" value="noc@example.com"`,
-		`name="managers" value="10.30.10.5"`, `<a href="/management/snmp/user?name=nms"><strong>nms</strong></a>`, "<td>SHA-512</td><td>AES-256</td><td>the NMS</td>", ">Add User</a>")
+		`name="managers" value="172.30.10.5"`, `<a href="/management/snmp/user?name=nms"><strong>nms</strong></a>`, "<td>SHA-512</td><td>AES-256</td><td>the NMS</td>", ">Add User</a>")
 	if strings.Contains(body, "********") {
 		t.Error("the page shows a passphrase's placeholder")
 	}
@@ -3616,8 +3964,8 @@ func TestSNMPPages(t *testing.T) {
 		v.Set("csrf", csrf)
 		return b.do("POST", path, v, own)
 	}
-	if w := post("/management/snmp", url.Values{"enabled": {"1"}, "contact": {" noc "}, "location": {"Rack 5"}, "managers": {"10.30.10.5", " 10.30.10.0/24 ", ""}}); w.Code != http.StatusSeeOther ||
-		api.gone != `PUT /api/v1/snmp {"contact":"noc","enabled":true,"location":"Rack 5","managers":["10.30.10.5","10.30.10.0/24"]}` {
+	if w := post("/management/snmp", url.Values{"enabled": {"1"}, "contact": {" noc "}, "location": {"Rack 5"}, "managers": {"172.30.10.5", " 172.30.10.0/24 ", ""}}); w.Code != http.StatusSeeOther ||
+		api.gone != `PUT /api/v1/snmp {"contact":"noc","enabled":true,"location":"Rack 5","managers":["172.30.10.5","172.30.10.0/24"]}` {
 		t.Errorf("settings: %d, sent %s", w.Code, api.gone)
 	}
 	// A user is a page; nothing of its passphrases is in it.
@@ -3680,19 +4028,28 @@ func TestTACACSPage(t *testing.T) {
 	if strings.Contains(body, "saml") || strings.Contains(body, "SAML") {
 		t.Error("the page still names SAML")
 	}
-	form := url.Values{"csrf": {csrf}, "action": {"save"}, "enabled": {"1"}, "servers": {"10.30.10.113", ""}, "secret": {""}, "service": {"shell"},
+	form := url.Values{"csrf": {csrf}, "action": {"save"}, "enabled": {"1"}, "servers": {"172.30.10.113", ""}, "secret": {""}, "service": {"shell"},
 		"role_attribute": {"priv-lvl"}, "second_factor": {"1"}, "accounting": {"1"}, "value-superuser": {"15"}, "value-operator": {"7; 5"}}
 	if w := b.do("POST", "/authentication/tacacs", form, "https://gw.example"); w.Code != http.StatusSeeOther {
 		t.Fatalf("save: %d", w.Code)
 	}
-	for _, want := range []string{`"secret":"********"`, `"accounting":true`, `"servers":["10.30.10.113"]`, `{"value":"5","role":"operator"}`} {
+	for _, want := range []string{`"secret":"********"`, `"accounting":true`, `"servers":["172.30.10.113"]`, `{"value":"5","role":"operator"}`} {
 		if !strings.Contains(api.gone, want) {
 			t.Errorf("sent %s, without %s", api.gone, want)
 		}
 	}
+	// A random key, shown to be copied with the rest of the form as it was
+	// typed, and not saved (D361).
+	api.gone = ""
+	form.Set("action", "generate")
+	form.Set("servers", "172.30.10.99")
+	body = b.do("POST", "/authentication/tacacs", form, "https://gw.example").Body.String()
+	if m := regexp.MustCompile(`name="secret" type="text"[^>]* value="([A-Za-z0-9_-]{32})"`).FindStringSubmatch(body); m == nil || !strings.Contains(body, "172.30.10.99") || api.gone != "" {
+		t.Errorf("no random key, or the form lost, or saved (%q)", api.gone)
+	}
 	test := url.Values{"csrf": {csrf}, "action": {"test"}, "test_name": {"tina"}, "test_password": {"pw"}}
 	body = b.do("POST", "/authentication/tacacs", test, "https://gw.example").Body.String()
-	for _, want := range []string{"10.30.10.113:49", "roswell-group=vpn-admins", "superuser"} {
+	for _, want := range []string{"172.30.10.113:49", "roswell-group=vpn-admins", "superuser"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the test's answer lacks %q", want)
 		}
@@ -3735,5 +4092,36 @@ func TestSignARequestPage(t *testing.T) {
 	done := b.do("POST", "/objects/cas", url.Values{"csrf": {csrf}, "action": {"revoke"}, "ca": {"site-ca"}, "serial": {"1F"}}, own).Body.String()
 	if !strings.Contains(api.gone, `"action":"revoke"`) || !strings.Contains(api.gone, `"name":"1F"`) || !strings.Contains(done, "1F is revoked") {
 		t.Errorf("revoke: sent %s", api.gone)
+	}
+}
+
+// The web interface's certificates (D346): the Management tab offers the
+// classical and the ML-DSA certificates each in its own list, warns of a
+// CA on ECDSA P-256 above the one chosen, and saves both; the Certificates
+// page says which certificate serves the web interface, with the warning.
+func TestWebCertificateTab(t *testing.T) {
+	b, api, _ := newBrowser(t, true)
+	csrf := b.in()
+	page := b.do("GET", "/management/web", nil, "").Body.String()
+	for _, want := range []string{`<a href="/management/web" aria-current="page">Web Certificate</a>`,
+		`>The gateway's own (made at install)</option>`, `<option value="web-p256" selected>web-p256: ECDSA P-256, until 2028-01-01 (see the warning)</option>`,
+		`<option value="web-pq">web-pq: ML-DSA-87, until 2028-01-01</option>`, "Warning: Certificate web-p256: the CA CN=Lab P-256 above it has an ECDSA P-256 key",
+		"Browsers without ML-DSA get the certificate above."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("%q not on the page:\n%s", want, page)
+		}
+	}
+	// Each list offers its kind only.
+	cl, pq, _ := strings.Cut(page, `name="mldsa"`)
+	if strings.Contains(cl, `value="web-pq"`) || strings.Contains(pq, `value="web-p256"`) {
+		t.Errorf("a certificate in the other list:\n%s", page)
+	}
+	w := b.do("POST", "/management/web", url.Values{"csrf": {csrf}, "classical": {""}, "mldsa": {"web-pq"}}, own)
+	if w.Code != http.StatusSeeOther || !strings.Contains(api.gone, `PUT /api/v1/web-certificates {"classical":"","mldsa":"web-pq"}`) {
+		t.Errorf("%d %s", w.Code, api.gone)
+	}
+	page = b.do("GET", "/objects/certificates", nil, "").Body.String()
+	if !strings.Contains(page, "Serves the web interface of roswell-gw1 (classical)") || !strings.Contains(page, "Warning: the CA CN=Lab P-256 above it has an ECDSA P-256 key.") {
+		t.Errorf("certificates page:\n%s", page)
 	}
 }

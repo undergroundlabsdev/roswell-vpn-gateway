@@ -50,7 +50,7 @@ func TestParseSAs(t *testing.T) {
 	if b.remoteAddr != "192.0.2.3" || s["trying"].remoteAddr != "192.0.2.50" {
 		t.Fatalf("%q %q", b.remoteAddr, s["trying"].remoteAddr)
 	}
-	if v6 := parseSAs("p1-lab-v6: #3, ESTABLISHED, IKEv2, 761c93b5e1e07639_i* 0000000000000001_r\n  remote '%any' @ fd00:7ac0:face:3101::764c[4500]\n")["p1-lab-v6"]; v6 == nil || v6.remoteAddr != "fd00:7ac0:face:3101::764c" {
+	if v6 := parseSAs("p1-lab-v6: #3, ESTABLISHED, IKEv2, 761c93b5e1e07639_i* 0000000000000001_r\n  remote '%any' @ fd00:db8:cafe:3101::764c[4500]\n")["p1-lab-v6"]; v6 == nil || v6.remoteAddr != "fd00:db8:cafe:3101::764c" {
 		t.Fatalf("%+v", v6)
 	}
 	if c := s["trying"]; c.state != "CONNECTING" || c.installed != 0 {

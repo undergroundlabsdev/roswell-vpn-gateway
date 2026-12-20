@@ -77,9 +77,9 @@ func TestAdminNetworks(t *testing.T) {
 	if r := Render(i); !strings.Contains(r, "    tcp dport { 22, 443 } counter accept") {
 		t.Fatal("without an allow-list the admin ports are open to the management network")
 	}
-	i.AdminNetworks = []netip.Prefix{netip.MustParsePrefix("10.30.0.0/16"), netip.MustParsePrefix("fd00:7ac0::/32"), netip.MustParsePrefix("10.20.0.0/16")}
+	i.AdminNetworks = []netip.Prefix{netip.MustParsePrefix("172.30.0.0/16"), netip.MustParsePrefix("fd00:7ac0::/32"), netip.MustParsePrefix("10.20.0.0/16")}
 	r := Render(i)
-	has(t, r, "ip saddr { 10.20.0.0/16, 10.30.0.0/16 } tcp dport { 22, 443 } counter accept", "ip6 saddr { fd00:7ac0::/32 } tcp dport { 22, 443 } counter accept")
+	has(t, r, "ip saddr { 10.20.0.0/16, 172.30.0.0/16 } tcp dport { 22, 443 } counter accept", "ip6 saddr { fd00:7ac0::/32 } tcp dport { 22, 443 } counter accept")
 	if strings.Contains(r, "    tcp dport { 22, 443 } counter accept") {
 		t.Fatal("the admin ports stayed open to everyone beside the allow-list")
 	}
@@ -98,7 +98,7 @@ func TestParseListing(t *testing.T) {
 	chain management {
 		comment "Management interface"
 		ct state established,related counter packets 1234567 bytes 89012345 accept comment "Connections already open"
-		ip saddr { 10.30.0.0/16 } tcp dport { 22, 443 } counter packets 3 bytes 180 accept comment "Web interface and SSH"
+		ip saddr { 172.30.0.0/16 } tcp dport { 22, 443 } counter packets 3 bytes 180 accept comment "Web interface and SSH"
 	}
 }
 `
@@ -115,7 +115,7 @@ func TestParseListing(t *testing.T) {
 	}
 	m := got[1].Rules
 	if m[0].Packets != 1234567 || m[0].Text != "ct state established,related accept" ||
-		m[1].Text != "ip saddr { 10.30.0.0/16 } tcp dport { 22, 443 } accept" || m[1].What != "Web interface and SSH" {
+		m[1].Text != "ip saddr { 172.30.0.0/16 } tcp dport { 22, 443 } accept" || m[1].What != "Web interface and SSH" {
 		t.Errorf("management rules: %+v", m)
 	}
 	// What Render writes names every chain and describes every counted rule.
@@ -206,10 +206,10 @@ func TestTheClusterPortIsClosedUnlessThereIsACluster(t *testing.T) {
 		t.Fatalf("a gateway by itself has the cluster port open:\n%s", text)
 	}
 	// In a cluster: from the other member's addresses only.
-	in.ClusterFrom = []netip.Prefix{netip.MustParsePrefix("10.30.103.12/32"), netip.MustParsePrefix("fd00:7ac0::12/128")}
+	in.ClusterFrom = []netip.Prefix{netip.MustParsePrefix("172.30.103.12/32"), netip.MustParsePrefix("fd00:7ac0::12/128")}
 	text := Render(in)
 	for _, want := range []string{
-		`ip saddr { 10.30.103.12/32 } tcp dport 12001 counter accept comment "Cluster channel, from the other member of the cluster (IPv4)"`,
+		`ip saddr { 172.30.103.12/32 } tcp dport 12001 counter accept comment "Cluster channel, from the other member of the cluster (IPv4)"`,
 		`ip6 saddr { fd00:7ac0::12/128 } tcp dport 12001 counter accept comment "Cluster channel, from the other member of the cluster (IPv6)"`,
 	} {
 		if !strings.Contains(text, want) {
@@ -223,8 +223,8 @@ func TestTheClusterPortIsClosedUnlessThereIsACluster(t *testing.T) {
 		t.Error("the cluster rule is not in the management chain before the drop")
 	}
 	// While a new member is awaited: from the management network, and it says so.
-	in.ClusterFrom, in.ClusterJoin = []netip.Prefix{netip.MustParsePrefix("10.30.103.0/24")}, true
-	if text := Render(in); !strings.Contains(text, `ip saddr { 10.30.103.0/24 } tcp dport 12001 counter accept comment "Cluster channel, from the management network, while the other member is awaited (IPv4)"`) {
+	in.ClusterFrom, in.ClusterJoin = []netip.Prefix{netip.MustParsePrefix("172.30.103.0/24")}, true
+	if text := Render(in); !strings.Contains(text, `ip saddr { 172.30.103.0/24 } tcp dport 12001 counter accept comment "Cluster channel, from the management network, while the other member is awaited (IPv4)"`) {
 		t.Errorf("%s", text)
 	}
 }
@@ -275,16 +275,16 @@ func TestSNMPIsOpenToTheManagersOnly(t *testing.T) {
 	if text := Render(in); strings.Contains(text, "dport 161") {
 		t.Fatalf("SNMP is open without a manager:\n%s", text)
 	}
-	in.SNMPFrom = []netip.Prefix{netip.MustParsePrefix("10.30.10.5/32"), netip.MustParsePrefix("2001:db8::/64")}
+	in.SNMPFrom = []netip.Prefix{netip.MustParsePrefix("172.30.10.5/32"), netip.MustParsePrefix("2001:db8::/64")}
 	text := Render(in)
-	for _, want := range []string{`ip saddr { 10.30.10.5/32 } udp dport 161 counter accept comment "SNMP, from the managers (IPv4)"`, `ip6 saddr { 2001:db8::/64 } udp dport 161 counter accept comment "SNMP, from the managers (IPv6)"`} {
+	for _, want := range []string{`ip saddr { 172.30.10.5/32 } udp dport 161 counter accept comment "SNMP, from the managers (IPv4)"`, `ip6 saddr { 2001:db8::/64 } udp dport 161 counter accept comment "SNMP, from the managers (IPv6)"`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("lacks %s in:\n%s", want, text)
 		}
 	}
 	// An interface that is named without it is closed to it.
 	in.ManagementServices = map[string][]string{"enX8": {"https"}}
-	if text = Render(in); !strings.Contains(text, `ip saddr { 10.30.10.5/32 } udp dport 161`) || !strings.Contains(text, `iifname { "enX0" } ip saddr { 10.30.10.5/32 }`) && !strings.Contains(text, `iifname "enX0" ip saddr { 10.30.10.5/32 }`) {
+	if text = Render(in); !strings.Contains(text, `ip saddr { 172.30.10.5/32 } udp dport 161`) || !strings.Contains(text, `iifname { "enX0" } ip saddr { 172.30.10.5/32 }`) && !strings.Contains(text, `iifname "enX0" ip saddr { 172.30.10.5/32 }`) {
 		t.Errorf("SNMP is not kept to the interface that is open to it:\n%s", text)
 	}
 	in.ManagementServices = map[string][]string{"enX8": {"https"}, "enX0": {"https", "ssh", "ping"}}

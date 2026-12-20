@@ -71,7 +71,8 @@ func (e *Engine) BGPStatus(ctx context.Context, c *config.Config, vr, neighbor s
 			if out.RouterID == "" {
 				out.RouterID = rid
 			}
-			out.Routes = append(out.Routes, routes...)
+			routes, more := boundRoutes(routes)
+			out.Routes, out.RoutesMore = append(out.Routes, routes...), out.RoutesMore+more
 		}
 	}
 	if neighbor != "" {
@@ -92,6 +93,54 @@ func (e *Engine) BGPStatus(ctx context.Context, c *config.Config, vr, neighbor s
 		out.Peer = bgpPeerDetail(text, addr.String())
 	}
 	return out, nil
+}
+
+// maxASPath is how much of an AS path a table shows, in characters: a
+// neighbor may send one of thousands.
+const maxASPath = 300
+
+func shortPath(p string) string {
+	if len(p) > maxASPath {
+		return p[:maxASPath] + " ..."
+	}
+	return p
+}
+
+// boundRoutes keeps at most MaxRoutes paths of a table, and says how many
+// are left out. Each neighbor has its share, so that one that announces
+// very many does not push the others' out of sight (D363).
+func boundRoutes(all []control.BGPTableRoute) (out []control.BGPTableRoute, more int) {
+	for i := range all {
+		all[i].ASPath = shortPath(all[i].ASPath)
+	}
+	if len(all) <= MaxRoutes {
+		return all, 0
+	}
+	count := map[string]int{}
+	for _, r := range all {
+		count[r.From]++
+	}
+	// What those that have few leave goes to the others.
+	var froms []string
+	for f := range count {
+		froms = append(froms, f)
+	}
+	sort.Slice(froms, func(i, j int) bool {
+		a, b := froms[i], froms[j]
+		return count[a] < count[b] || count[a] == count[b] && a < b
+	})
+	share, left := map[string]int{}, MaxRoutes
+	for i, f := range froms {
+		share[f] = min(count[f], left/(len(froms)-i))
+		left -= share[f]
+	}
+	for _, r := range all {
+		if share[r.From] > 0 {
+			share[r.From]--
+			out = append(out, r)
+		}
+	}
+	return out, len(all) - len(out)
 }
 
 // bgpTable reads "show bgp vrf X <family> unicast json": every path of

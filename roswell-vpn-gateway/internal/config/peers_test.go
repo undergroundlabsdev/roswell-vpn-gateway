@@ -23,16 +23,16 @@ vpn_connections:
     peer_address: [203.0.113.10, vpn.example.net, 198.51.100.20]
     peer_id: {type: fqdn, value: vpn.example.net}
     auth: {local: {method: psk}, peer: {method: psk}, psk: first-secret-key}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
   - name: site-c
     outside_interface: OUT-0001
     local_address: 192.0.2.1
     peer_address: 203.0.113.30
     auth: {local: {method: psk}, peer: {method: psk}, psk: second-secret-key}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0002
 `
 
@@ -146,11 +146,26 @@ func TestAuthentication(t *testing.T) {
 	if missing := lost.RestoreSecrets(); len(missing) != 3 || !strings.Contains(strings.Join(missing, "\n"), "site-b: enter the pre-shared key the peer sends") {
 		t.Fatalf("%v", missing)
 	}
+	// Two that are the same are refused where both are typed, and nowhere
+	// else: a check of the whole configuration would say whether the one
+	// that is typed is the other, which is stored (F57, D363).
+	same, err := Parse([]byte(strings.Replace(two, "peer_psk: the-peers-own-key", "peer_psk: first-secret-key", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := same.SameTypedSecrets(); len(got) != 1 || !strings.Contains(got[0], "site-b: the two pre-shared keys are the same") {
+		t.Errorf("typed alike: %v", got)
+	}
+	if ps := said(same); strings.Contains(ps, "the same") {
+		t.Errorf("the check of the configuration tells: %s", ps)
+	}
+	if got := append(c.SameTypedSecrets(), c.Redact().SameTypedSecrets()...); len(got) != 0 {
+		t.Errorf("two keys, and two placeholders: %v", got)
+	}
 	for change, want := range map[string]string{
 		"peer_psk: the-peers-own-key}|peer_psk: short}":                                  "the pre-shared key the peer sends must have at least 8 characters",
-		"peer_psk: the-peers-own-key}|peer_psk: first-secret-key}":                       "the two pre-shared keys are the same",
 		"peer: {method: psk}, psk: first|peer: {method: certificate, ca: x}, psk: first": "both sides authenticate the same way",
-		"    ike_profile: p1-swanctl-tui-Default\n    ipsec_profile: p2-swanctl-tui-Default\n    tunnel_interface: TUN-0001|    ike_profile: v0\n    ipsec_profile: p2-swanctl-tui-Default\n    tunnel_interface: TUN-0001": "needs an IKE Crypto Profile of IKEv2 only",
+		"    ike_profile: p1-Roswell-Default\n    ipsec_profile: p2-Roswell-Default\n    tunnel_interface: TUN-0001|    ike_profile: v0\n    ipsec_profile: p2-Roswell-Default\n    tunnel_interface: TUN-0001": "needs an IKE Crypto Profile of IKEv2 only",
 	} {
 		old, new, _ := strings.Cut(change, "|")
 		text := strings.Replace(two, old, new, 1)

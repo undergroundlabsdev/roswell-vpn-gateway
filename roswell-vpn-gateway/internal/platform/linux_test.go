@@ -44,7 +44,8 @@ func TestDeviceNamesRoundTrip(t *testing.T) {
 
 func TestUnitStartsOnlyVgwd(t *testing.T) {
 	u := string(unitText("/usr/sbin/vgwd"))
-	for _, want := range []string{"ExecStart=/usr/sbin/vgwd\n", "LimitCORE=0", "WantedBy=multi-user.target"} {
+	// It says when it answers, and a start that hangs is ended (D332).
+	for _, want := range []string{"ExecStart=/usr/sbin/vgwd\n", "LimitCORE=0", "WantedBy=multi-user.target", "\nType=notify\n", "\nTimeoutStartSec=300\n"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("unit lacks %q", want)
 		}

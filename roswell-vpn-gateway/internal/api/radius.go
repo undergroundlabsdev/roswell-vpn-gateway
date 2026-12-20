@@ -34,11 +34,22 @@ type RADIUSRole struct {
 
 // storeAuth saves a candidate whose admin_authentication may have become
 // empty, which is then nothing in the file.
-func (s *Server) storeAuth(w http.ResponseWriter, c *config.Config) {
+func (s *Server) storeAuth(w http.ResponseWriter, r *http.Request, sess *session, c *config.Config) {
 	if a := c.AdminAuth; a != nil && a.LDAP == nil && a.RADIUS == nil && a.TACACS == nil {
 		c.AdminAuth = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
+}
+
+// secretsLong refuses a secret that is typed and too short (D361), also
+// when it is the one that is stored: one is kept with the placeholder
+// (D363).
+func secretsLong(w http.ResponseWriter, in config.AdminAuth) bool {
+	short := (&config.Config{AdminAuth: &in}).ShortTypedSecrets()
+	if len(short) > 0 {
+		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": short})
+	}
+	return len(short) == 0
 }
 
 func (s *Server) radiusGet(w http.ResponseWriter, _ *http.Request, sess *session) {
@@ -50,17 +61,19 @@ func (s *Server) radiusGet(w http.ResponseWriter, _ *http.Request, sess *session
 		return
 	}
 	out := RADIUSSettings{Servers: []string{}, RoleAttribute: config.RADIUSFilterID, SecondFactor: true, Roles: []RADIUSRole{}}
+	short := false
 	if c.AdminAuth != nil && c.AdminAuth.RADIUS != nil {
 		r := c.AdminAuth.RADIUS
 		out.Enabled, out.Servers, out.RoleAttribute, out.SecondFactor = r.Enabled, list(r.Servers), r.RoleAttributeOf(), !r.NoSecondFactor
 		if r.Secret != "" {
 			out.Secret = config.Redacted
 		}
+		short = config.ShortSecret(r.Secret)
 		for _, m := range r.Roles {
 			out.Roles = append(out.Roles, RADIUSRole{Value: m.Value, Role: m.Role})
 		}
 	}
-	reply(w, http.StatusOK, map[string]any{"radius": out, "pending": pending, "roles": accounts.Roles})
+	reply(w, http.StatusOK, map[string]any{"radius": out, "pending": pending, "roles": accounts.Roles, "short_secret": short})
 }
 
 func (s *Server) radiusPut(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -82,6 +95,9 @@ func (s *Server) radiusPut(w http.ResponseWriter, r *http.Request, sess *session
 	for _, m := range in.Roles {
 		n.Roles = append(n.Roles, config.RADIUSRole{Value: strings.TrimSpace(m.Value), Role: m.Role})
 	}
+	if c.Typed = typed(n.Secret); !secretsLong(w, config.AdminAuth{RADIUS: &n}) {
+		return
+	}
 	// A secret left as the placeholder keeps its present value, for the
 	// servers it was entered for (D293).
 	if n.Secret == config.Redacted {
@@ -100,7 +116,7 @@ func (s *Server) radiusPut(w http.ResponseWriter, r *http.Request, sess *session
 	if !n.Enabled && len(n.Servers) == 0 && n.Secret == "" && len(n.Roles) == 0 && n.RoleAttribute == "" && !n.NoSecondFactor {
 		c.AdminAuth.RADIUS = nil
 	}
-	s.storeAuth(w, c)
+	s.storeAuth(w, r, sess, c)
 }
 
 // radiusTest asks the servers of the candidate about one name and its

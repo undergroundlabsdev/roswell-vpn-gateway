@@ -107,7 +107,7 @@ func bgpDetail(text, family string, defaultMED int) (routerID string, defaultLoc
 	}
 	for prefix, paths := range top.Routes {
 		for _, p := range paths {
-			r := control.BGPDetailRoute{Family: family, Prefix: prefix, Paths: len(paths), ASPath: p.ASPath.String, NextHops: []string{},
+			r := control.BGPDetailRoute{Family: family, Prefix: prefix, Paths: len(paths), ASPath: shortPath(p.ASPath.String), NextHops: []string{},
 				From: p.Peer.ID, PeerRouterID: p.Peer.RouterID, PeerType: p.Peer.Type, Origin: p.Origin,
 				Valid: p.Valid, Sourced: p.Sourced, Local: p.Local, Best: p.BestPath.Overall, Reason: p.BestPath.Reason,
 				Community: p.Community.String, LargeCommunity: p.Large.String, ExtCommunity: p.Ext.String, LastUpdate: p.LastUpdate.String}

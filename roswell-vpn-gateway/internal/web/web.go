@@ -58,14 +58,14 @@ type Server struct {
 	tmpl    *template.Template
 	csrfKey []byte
 
-	// recent counts login attempts per source (an IPv6 address by its
-	// /64); a full table forgets the oldest, never all of them (D296).
-	recent ratelimit.Window
+	// recent counts login attempts per address, and more of them per IPv6
+	// /64 (D363); a full table forgets the oldest, never all of them (D296).
+	recent *ratelimit.Windows
 }
 
 // New prepares the templates and the key that signs form tokens.
 func New(api API) (*Server, error) {
-	t, err := template.New("").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }, "inView": inView, "ifaceKind": ifaceKind, "listbox": listBox, "listboxSuggest": listBoxSuggest, "chipOf": chipOf, "tagPicks": tagPicks, "tagChips": tagChips, "tagNote": tagNote, "find": findText, "opts": optFields, "asset": assetMark}).ParseFS(assets, "assets/*.html")
+	t, err := template.New("").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }, "inView": inView, "hasPrefix": strings.HasPrefix, "ifaceKind": ifaceKind, "listbox": listBox, "listboxSuggest": listBoxSuggest, "chipOf": chipOf, "tagPicks": tagPicks, "tagChips": tagChips, "tagNote": tagNote, "find": findText, "opts": optFields, "asset": assetMark}).ParseFS(assets, "assets/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func New(api API) (*Server, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	return &Server{API: api, Now: time.Now, tmpl: t, csrfKey: key, recent: ratelimit.Window{Max: loginsPerMinute, Per: time.Minute}}, nil
+	return &Server{API: &telling{API: api}, Now: time.Now, tmpl: t, csrfKey: key, recent: ratelimit.NewWindows(loginsPerMinute, time.Minute)}, nil
 }
 
 var (
@@ -124,7 +124,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/status", http.StatusSeeOther) })
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
-	mux.HandleFunc("POST /login/password", s.newPassword)
 	mux.HandleFunc("GET /login/code", s.secondPage)
 	mux.HandleFunc("POST /login/code", s.second("/api/v1/login/code", "code.html"))
 	mux.HandleFunc("POST /login/enrol", s.second("/api/v1/login/enrol", "enrol.html"))
@@ -238,6 +237,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /accounts", s.accountsPage)
 	mux.HandleFunc("POST /accounts", s.accountsPost)
+	mux.HandleFunc("POST /accounts/keys", s.keysPost)
 	mux.HandleFunc("POST /account/password", s.ownPassword)
 	mux.HandleFunc("POST /account/theme", s.ownTheme)
 	mux.HandleFunc("GET /branding/{which}", s.brandImage)
@@ -258,6 +258,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /management/snmp", s.snmpPage)
 	mux.HandleFunc("GET /management/syslog", s.syslogPage)
 	mux.HandleFunc("POST /management/syslog", s.syslogPost)
+	mux.HandleFunc("GET /management/web", s.webCertPage)
+	mux.HandleFunc("POST /management/web", s.webCertPost)
 	mux.HandleFunc("POST /management/snmp", s.snmpPost)
 	mux.HandleFunc("GET /management/snmp/user", s.snmpUserPage)
 	mux.HandleFunc("POST /management/snmp/user", s.snmpUserPost)
@@ -350,6 +352,7 @@ type page struct {
 	Here                  string // this page's own address, to come back to
 	Notice                string
 	User, Role, CSRF      string
+	Seen                  int    // the revision of the candidate the page was made from (D363)
 	Theme                 string // the admin's colour theme; "" follows the system
 	External              bool   // the admin is a directory's: the password is not the gateway's (D280)
 	CanWrite              bool
@@ -369,16 +372,23 @@ type page struct {
 	StatusAge        int
 	Text             string
 	Problems, Report []string
-	VPN              *vpnData
-	Net              *netData
-	PKI              []pkiItem
-	PEM, PEMName     string
+	// AskPassword: the account's password is asked again, for the address
+	// the form goes to (D361).
+	AskPassword  string
+	Closed       []string // what a revocation did to the tunnels (D361)
+	VPN          *vpnData
+	Net          *netData
+	PKI          []pkiItem
+	PEM, PEMName string
 	// PEMKeep: what is shown is not an object of its own (a certificate a
 	// CA signed), so it has no Delete; CAPEM is the CA's certificate
 	// shown beside a signed one; ShownCA lists what that CA issued (D323).
 	PEMKeep        bool
 	CAPEM, ShownCA string
 	Accounts       []accountRow
+	SSHProblem     string // why sshd takes none of their keys (D366)
+	NewKey         newKey
+	Again          again
 	Roles          []string
 	QR             template.HTML
 	Over           overview
@@ -426,6 +436,7 @@ type page struct {
 	SNMP         *snmpData
 	LLDP         *lldpData
 	Syslog       *syslogData
+	WebCerts     *webCertData
 	LDAP         *ldapData
 	// UpdatesStale: nothing is known about the operating system's updates (D287).
 	UpdatesStale bool
@@ -505,7 +516,7 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, p page) 
 		return
 	}
 	w.WriteHeader(status)
-	_, _ = w.Write(withLegendIcons(b.Bytes()))
+	_, _ = w.Write(withLegendIcons(formsSeen(b.Bytes(), p.CSRF, p.Seen)))
 }
 
 // clientHost is the address the request came from.
@@ -520,6 +531,21 @@ func clientHost(r *http.Request) string {
 // limited reports whether a source has tried to log in too often.
 func (s *Server) limited(r *http.Request) bool {
 	return !s.recent.Allow(ratelimit.Source(clientHost(r)), s.Now())
+}
+
+// crowded reports whether the whole IPv6 /64 of a source has. That alone
+// refuses nobody here: the API server knows the addresses somebody logged in
+// from, which must not be shut out by their neighbours (D364), and refuses
+// the others before it checks anything. It is not asked for the second step,
+// which follows a password that was right: the code is guarded by the
+// account's own count.
+func (s *Server) crowded(r *http.Request) bool {
+	return !s.recent.AllowNetwork(ratelimit.Source(clientHost(r)), s.Now())
+}
+
+// tooMany answers a source that tries too often.
+func (s *Server) tooMany(w http.ResponseWriter) {
+	s.render(w, http.StatusTooManyRequests, "login.html", page{Title: "Log in", Error: "Too many attempts from this address. Wait a minute and try again."})
 }
 
 type apiError struct {
@@ -537,28 +563,32 @@ type loginAnswer struct {
 	URI    string `json:"uri"`
 }
 
+// loginPage leaves a session there may be alone (D363): a link from another
+// site comes without the cookie, as if there were none, and an answer that
+// deletes it would log the admin out.
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.setCookie(w, "")
 	s.render(w, http.StatusOK, "login.html", page{Title: "Log in"})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if s.limited(r) {
-		s.render(w, http.StatusTooManyRequests, "login.html", page{Title: "Log in", Error: "Too many attempts from this address. Wait a minute and try again."})
+		s.tooMany(w)
 		return
 	}
 	var ans loginAnswer
 	// The browser's address goes along for the gateway's log of logins.
-	status, err := s.API.Do("POST", "/api/v1/login", "", map[string]string{"name": r.PostFormValue("name"), "password": r.PostFormValue("password"), "from": clientHost(r)}, &ans)
+	ask := map[string]any{"name": r.PostFormValue("name"), "password": r.PostFormValue("password"), "from": clientHost(r)}
+	if s.crowded(r) {
+		ask["crowded"] = true
+	}
+	status, err := s.API.Do("POST", "/api/v1/login", "", ask, &ans)
 	switch {
 	case err != nil:
 		s.render(w, http.StatusBadGateway, "login.html", page{Title: "Log in", Error: "The gateway cannot check logins right now."})
+	case status == http.StatusTooManyRequests:
+		s.tooMany(w)
 	case status != http.StatusOK:
 		s.render(w, status, "login.html", page{Title: "Log in", Error: ans.Message})
-	case ans.Next == "password":
-		// The password is one that was given out: a new one first (D253).
-		s.setCookie(w, ans.Token)
-		s.render(w, http.StatusOK, "newpassword.html", page{Title: "Choose a new password", User: ans.Name})
 	case ans.Next == "enrol":
 		s.setCookie(w, ans.Token)
 		s.render(w, http.StatusOK, "enrol.html", page{Title: "Two-step login", Secret: grouped(ans.Secret),
@@ -570,44 +600,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	default:
 		s.setCookie(w, ans.Token)
-		http.Redirect(w, r, "/login/code", http.StatusSeeOther)
-	}
-}
-
-// newPassword replaces a password that was given out (D253), then goes on
-// with the second factor as any login does.
-func (s *Server) newPassword(w http.ResponseWriter, r *http.Request) {
-	tok := s.token(r)
-	if tok == "" {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	user := strings.TrimSpace(r.PostFormValue("user"))
-	again := func(status int, msg string) {
-		s.render(w, status, "newpassword.html", page{Title: "Choose a new password", User: user, Error: msg})
-	}
-	if s.limited(r) {
-		again(http.StatusTooManyRequests, "Too many attempts from this address. Wait a minute and try again.")
-		return
-	}
-	pw := r.PostFormValue("password")
-	if pw != r.PostFormValue("again") {
-		again(http.StatusUnprocessableEntity, "The two passwords are not the same.")
-		return
-	}
-	var ans loginAnswer
-	status, err := s.API.Do("POST", "/api/v1/login/password", tok, map[string]string{"password": pw}, &ans)
-	switch {
-	case err != nil:
-		again(http.StatusBadGateway, "The gateway cannot check logins right now.")
-	case ans.Error == "password_refused":
-		again(status, strings.ToUpper(ans.Message[:1])+ans.Message[1:]+".")
-	case status != http.StatusOK:
-		s.setCookie(w, "")
-		s.render(w, status, "login.html", page{Title: "Log in", Error: ans.Message})
-	case ans.Next == "enrol":
-		s.render(w, http.StatusOK, "enrol.html", page{Title: "Two-step login", Secret: grouped(ans.Secret), QR: qrSVG(ans.URI), User: ans.Name})
-	default:
 		http.Redirect(w, r, "/login/code", http.StatusSeeOther)
 	}
 }
@@ -642,7 +634,7 @@ func (s *Server) second(path, tmpl string) http.HandlerFunc {
 			return
 		}
 		if s.limited(r) {
-			s.render(w, http.StatusTooManyRequests, "login.html", page{Title: "Log in", Error: "Too many attempts from this address. Wait a minute and try again."})
+			s.tooMany(w)
 			return
 		}
 		var ans loginAnswer
@@ -682,14 +674,20 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // session returns who is logged in, or sends the browser to the login page.
+// The cookie is deleted only when the request came with one that the API
+// server does not accept (D363): a browser sends none with a link from
+// another site, and one is still good when the API server does not answer.
 func (s *Server) session(w http.ResponseWriter, r *http.Request) (tok string, who struct{ Name, Role, Theme, Source string }, ok bool) {
 	tok = s.token(r)
 	if tok != "" {
-		if status, err := s.API.Do("GET", "/api/v1/session", tok, nil, &who); err == nil && status == http.StatusOK {
+		status, err := s.API.Do("GET", "/api/v1/session", tok, nil, &who)
+		if err == nil && status == http.StatusOK {
 			return tok, who, true
 		}
+		if err == nil && status == http.StatusUnauthorized {
+			s.setCookie(w, "")
+		}
 	}
-	s.setCookie(w, "")
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 	return "", who, false
 }

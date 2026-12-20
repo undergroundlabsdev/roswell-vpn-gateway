@@ -4,7 +4,9 @@
 package supervise
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -76,5 +78,34 @@ func TestDifferentCommandReplaces(t *testing.T) {
 	}
 	if n := m.Names(); len(n) != 1 || n[0] != "c" {
 		t.Fatalf("names %v", n)
+	}
+}
+
+// The files a program is handed are open while it starts, and closed here
+// right after, also when it cannot be started (D365).
+func TestTheFilesOfAProgramAreClosedOnceItRuns(t *testing.T) {
+	for _, prog := range []string{"cat", "/no/such/program"} {
+		said := make(chan string, 100)
+		m := New(func(f string, a ...any) { said <- fmt.Sprintf(f, a...) })
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.WriteString("handed over\n")
+		w.Close()
+		m.EnsureFunc("d", "d", func() *exec.Cmd {
+			cmd := exec.Command(prog, "/dev/fd/3")
+			cmd.ExtraFiles = []*os.File{r}
+			CloseOnceStarted(cmd, cmd.ExtraFiles)
+			return cmd
+		})
+		got := <-said
+		if prog == "cat" && got != "d: handed over" {
+			t.Errorf("%s: %q", prog, got)
+		}
+		if _, err := r.Stat(); err == nil {
+			t.Errorf("%s: the file is still open here", prog)
+		}
+		m.StopAll()
 	}
 }

@@ -67,6 +67,7 @@ func (s *Server) tacacsGet(w http.ResponseWriter, _ *http.Request, sess *session
 		return
 	}
 	out := TACACSSettings{Servers: []string{}, Service: config.TACACSService, RoleAttribute: config.TACACSRoleAttribute, SecondFactor: true, Roles: []RADIUSRole{}}
+	short := false
 	if c.AdminAuth != nil && c.AdminAuth.TACACS != nil {
 		t := c.AdminAuth.TACACS
 		out.Enabled, out.Servers, out.Service, out.RoleAttribute = t.Enabled, list(t.Servers), t.ServiceOf(), t.RoleAttributeOf()
@@ -74,11 +75,12 @@ func (s *Server) tacacsGet(w http.ResponseWriter, _ *http.Request, sess *session
 		if t.Secret != "" {
 			out.Secret = config.Redacted
 		}
+		short = config.ShortSecret(t.Secret)
 		for _, m := range t.Roles {
 			out.Roles = append(out.Roles, RADIUSRole{Value: m.Value, Role: m.Role})
 		}
 	}
-	reply(w, http.StatusOK, map[string]any{"tacacs": out, "pending": pending, "roles": accounts.Roles})
+	reply(w, http.StatusOK, map[string]any{"tacacs": out, "pending": pending, "roles": accounts.Roles, "short_secret": short})
 }
 
 func (s *Server) tacacsPut(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -104,6 +106,9 @@ func (s *Server) tacacsPut(w http.ResponseWriter, r *http.Request, sess *session
 	for _, m := range in.Roles {
 		n.Roles = append(n.Roles, config.RADIUSRole{Value: strings.TrimSpace(m.Value), Role: m.Role})
 	}
+	if c.Typed = typed(n.Secret); !secretsLong(w, config.AdminAuth{TACACS: &n}) {
+		return
+	}
 	// A key left as the placeholder keeps its present value, for the
 	// servers it was entered for (D293).
 	if n.Secret == config.Redacted {
@@ -122,7 +127,7 @@ func (s *Server) tacacsPut(w http.ResponseWriter, r *http.Request, sess *session
 	if !n.Enabled && len(n.Servers) == 0 && n.Secret == "" && len(n.Roles) == 0 && n.Service == "" && n.RoleAttribute == "" && !n.NoSecondFactor && !n.Accounting {
 		c.AdminAuth.TACACS = nil
 	}
-	s.storeAuth(w, c)
+	s.storeAuth(w, r, sess, c)
 }
 
 // tacacsTest asks the servers of the candidate about one name and its

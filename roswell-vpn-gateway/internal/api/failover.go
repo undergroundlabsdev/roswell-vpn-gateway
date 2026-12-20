@@ -116,7 +116,7 @@ func (s *Server) clusterAddrPut(w http.ResponseWriter, r *http.Request, sess *se
 	if len(ca.Interfaces) == 0 && ca.VRID == 0 && ca.Preferred == "" {
 		c.ClusterAddresses = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // clusterAddrRelease hands the cluster addresses to the other member, at

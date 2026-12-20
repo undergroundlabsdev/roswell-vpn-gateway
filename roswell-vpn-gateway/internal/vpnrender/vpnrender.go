@@ -13,6 +13,7 @@
 package vpnrender
 
 import (
+	"crypto"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -22,6 +23,7 @@ import (
 
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/model"
+	"roswell-vpn-gateway/internal/pki"
 	"roswell-vpn-gateway/internal/render"
 )
 
@@ -29,7 +31,7 @@ import (
 const Header = "# Written by the Roswell VPN Gateway. Do not edit: it is replaced at every commit."
 
 // ReplayWindow is the anti-replay window of the built-in profiles (D96).
-const ReplayWindow = 4096
+const ReplayWindow = config.BuiltinReplayWindow
 
 // Instance is the swanctl configuration of one Outside interface's charon.
 type Instance struct {
@@ -47,23 +49,32 @@ type Instance struct {
 	// host name has no known address yet. They are added as soon as vgwd
 	// resolves the name.
 	Unresolved []string
+	// Starts are the VPN Connections in it that this gateway starts by
+	// itself, and keeps up (D355).
+	Starts []string
 }
 
 // Resolver gives the address in use for a peer host name. The renderer
 // never writes a host name into a daemon's configuration (D83).
 type Resolver func(host string, v4 bool) (netip.Addr, bool)
 
+// CertKeys gives the public key of a certificate of the PKI by its name,
+// nil when there is none. The renderer needs to know whether a VPN
+// Connection's own certificate is ML-DSA: its peer must then sign with
+// ML-DSA too (D346).
+type CertKeys func(name string) crypto.PublicKey
+
 // Render returns one Instance per Outside interface of the configuration,
 // in label order, including those without any VPN Connection (their charon
 // is not needed and Swanctl is empty of connections).
 func Render(c *config.Config, resolve Resolver) ([]Instance, error) {
-	return RenderFor(c, resolve, nil)
+	return RenderFor(c, resolve, nil, nil)
 }
 
 // RenderFor is Render without the VPN Connections skip says to leave out:
 // the Failover tunnels of a member that does not hold the cluster
-// addresses (D248).
-func RenderFor(c *config.Config, resolve Resolver, skip func(v *config.VPNConnection) bool) ([]Instance, error) {
+// addresses (D248). keys, when not nil, gives the certificates' keys.
+func RenderFor(c *config.Config, resolve Resolver, keys CertKeys, skip func(v *config.VPNConnection) bool) ([]Instance, error) {
 	var out []Instance
 	seen := map[string]bool{}
 	for _, in := range c.Interfaces {
@@ -110,11 +121,14 @@ func RenderFor(c *config.Config, resolve Resolver, skip func(v *config.VPNConnec
 				inst.Unresolved = append(inst.Unresolved, v.Name)
 				continue
 			}
-			f, err := one(c, v, peers)
+			f, err := one(c, v, peers, keys)
 			if err != nil {
 				return nil, fmt.Errorf("VPN Connection %s: %w", v.Name, err)
 			}
 			inst.Connections = append(inst.Connections, v.Name)
+			if starts(f.Conf) {
+				inst.Starts = append(inst.Starts, v.Name)
+			}
 			if v.Auth.Local.Method == "certificate" {
 				inst.LocalCerts = add(inst.LocalCerts, v.Auth.Local.Cert)
 			}
@@ -169,8 +183,24 @@ func body(text, section string) string {
 	return strings.Join(out, "\n") + "\n"
 }
 
+// peerSignatures is what the peer of a VPN Connection must sign with
+// (D346): when its own certificate is ML-DSA, ML-DSA too, of any level,
+// and ML-DSA-87 under a CNSA 2.0 profile. Empty: anything, as before.
+func peerSignatures(v *config.VPNConnection, ike *model.IKEProfile, keys CertKeys) string {
+	if keys == nil || v.Auth.Local.Method != "certificate" || v.Auth.Peer.Method != "certificate" {
+		return ""
+	}
+	if pki.MLDSALevel(keys(v.Auth.Local.Cert)) == 0 {
+		return ""
+	}
+	if ike.CNSA2() {
+		return model.MLDSAPeer87
+	}
+	return model.MLDSAPeerAny
+}
+
 // one renders a single VPN Connection through the copied renderer.
-func one(c *config.Config, v *config.VPNConnection, peers []string) (render.File, error) {
+func one(c *config.Config, v *config.VPNConnection, peers []string, keys CertKeys) (render.File, error) {
 	ike := c.IKE(v.IKEProfile)
 	esp := c.IPsec(v.IPsecProfile)
 	ti := c.Tunnel(v.TunnelInterface)
@@ -200,6 +230,8 @@ func one(c *config.Config, v *config.VPNConnection, peers []string) (render.File
 		IKEProfile:   ikeP.Name,
 		Auth:         v.Auth,
 		IDs:          model.IDs{Local: v.LocalID, Peer: v.PeerID},
+		// The peer of an ML-DSA certificate signs with ML-DSA (D346).
+		PeerSignatures: peerSignatures(v, &ikeP, keys),
 	}}
 	// The gateway's certificate is always sent (D171). strongSwan sends it
 	// only when the peer asks for one, and not every peer asks: Libreswan
@@ -240,20 +272,28 @@ func one(c *config.Config, v *config.VPNConnection, peers []string) (render.File
 // must bring its tunnel back by itself after the peer was unreachable,
 // refused the first attempt, or restarted: the daemon retries without
 // limit while the peer does not answer, and negotiates again as soon as
-// traffic wants the tunnel if an attempt was refused outright, or at once
-// when the peer closed it.
+// traffic wants the tunnel.
+//
+// When the peer closes the tunnel, or refuses an attempt outright
+// (AUTHENTICATION_FAILED, NO_PROPOSAL_CHOSEN), the daemon itself starts
+// nothing: vgwd starts the tunnel again when it has none (engine.KeepUp,
+// D355), after the peer had a moment to start it itself. Before D355 the
+// daemon started it again at once when the peer closed it
+// (close_action = start, D242), and nothing started it after a refusal;
+// that start ran beside the peer's own start, and two IKE SAs stayed up.
 var startLine = regexp.MustCompile(`(?m)^([ \t]*)start_action = start\n`)
 
 func persistent(conf string) string {
 	if !strings.Contains(conf, "start_action = start\n") {
 		return conf
 	}
-	// And when the peer closes the tunnel (it was restarted cleanly, or an
-	// admin there took it down), this gateway starts it again by itself
-	// instead of waiting for traffic to ask for it (D242).
-	conf = startLine.ReplaceAllString(conf, "${1}start_action = trap|start\n${1}close_action = start\n")
+	conf = startLine.ReplaceAllString(conf, "${1}start_action = trap|start\n${1}close_action = trap\n")
 	return strings.Replace(conf, "        mobike = no\n", "        mobike = no\n        keyingtries = 0\n", 1)
 }
+
+// Starts reports whether a rendered connection starts by itself, so that
+// vgwd keeps it up (D355).
+func starts(conf string) bool { return strings.Contains(conf, "start_action = trap|start\n") }
 
 // Pair is the Proxy IDs of one child.
 type Pair struct{ Local, Remote []string }

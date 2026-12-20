@@ -26,8 +26,8 @@ vpn_connections:
   - name: fo
     peer_address: 192.0.2.3
     auth: {local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
 gateways:
   - uuid: cf61d42d-5d44-4c47-9bd8-63845817669d

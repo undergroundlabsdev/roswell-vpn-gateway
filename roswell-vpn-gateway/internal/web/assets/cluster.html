@@ -113,7 +113,7 @@
 {{if eq $.Role "superuser"}}<details><summary>Leave the cluster</summary>
   <form method="post" action="/cluster" class="card">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <p class="muted">This gateway forgets the other member and closes the cluster port. The other member is not told: do the same there.
+    <p class="muted">This gateway forgets the other member and closes the cluster port. It gets a new cluster CA, so that nothing the other member holds is trusted here any more. The other member is not told: do the same there, or it goes on trusting what this one held.
       Tunnels and routing are not touched.</p>
     <div class="actions"><button class="danger" type="submit" name="action" value="leave">Leave the cluster</button></div>
   </form></details>{{end}}
@@ -131,7 +131,7 @@
   <ol class="plainsteps" start="3">
     <li>This page shows the other gateway once it has joined. Reload it to look.</li>
   </ol>
-  <p class="hint">The wait ends by itself at {{.UntilText}}, or after five tries with a wrong password.</p>
+  <p class="hint">The wait ends by itself at {{.UntilText}}. An address that tried a wrong password five times is refused; after 100 wrong ones from several addresses the wait ends too.</p>
   {{if eq $.Role "superuser"}}<form method="post" action="/cluster"><input type="hidden" name="csrf" value="{{$.CSRF}}">
     <div class="actions"><button class="quiet" type="submit" name="action" value="leave">Cancel</button></div></form>{{end}}
 </div>

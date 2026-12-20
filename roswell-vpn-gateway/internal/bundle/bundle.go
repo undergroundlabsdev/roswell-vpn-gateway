@@ -51,6 +51,9 @@ type Payload struct {
 	// Accounts are the admin accounts, as the two members of a cluster
 	// hand them to each other.
 	Accounts []byte `json:"accounts"`
+	// AccountKeys are their SSH keys (D362); a bundle of a release before
+	// 1.12 has none.
+	AccountKeys []byte `json:"account_keys,omitempty"`
 	// PKI is the certificate store and the gateway's own CAs: path to content.
 	PKI map[string][]byte `json:"pki"`
 	// ClusterCA is the gateway's ClusterCA with its private key, PEM.

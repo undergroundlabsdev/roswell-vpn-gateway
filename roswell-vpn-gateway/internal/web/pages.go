@@ -22,7 +22,7 @@ func (s *Server) authed(w http.ResponseWriter, r *http.Request, title, section s
 	} else {
 		p.Here = r.URL.Path
 	}
-	p.Pending = p.Over.Pending
+	p.Pending, p.Seen = p.Over.Pending, p.Over.CandidateRevision
 	return tok, p, true
 }
 
@@ -36,7 +36,12 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, title, section s
 		http.Error(w, "This form has expired. Go back, reload the page and try again.", http.StatusForbidden)
 		return "", p, false
 	}
-	return tok, p, true
+	// The page that is shown next was made from the same candidate, as far
+	// as the admin knows.
+	if n := seenOf(r); n > 0 {
+		p.Seen = n
+	}
+	return withSeen(tok, p.Seen), p, true
 }
 
 // joinPorts shows on each port what the configuration has for its label.
@@ -169,8 +174,9 @@ func (s *Server) setPortLabel(tok, device, was, label string) string {
 func (s *Server) fillConfig(tok string, p *page) {
 	var ans struct {
 		apiError
-		Text    string
-		Pending bool
+		Text     string
+		Pending  bool
+		Revision int
 	}
 	status, err := s.API.Do("GET", "/api/v1/config/candidate", tok, nil, &ans)
 	switch {
@@ -179,7 +185,7 @@ func (s *Server) fillConfig(tok string, p *page) {
 	case status != http.StatusOK:
 		p.Error = ans.Message
 	default:
-		p.Text, p.Pending = ans.Text, ans.Pending
+		p.Text, p.Pending, p.Seen = ans.Text, ans.Pending, ans.Revision
 	}
 }
 
@@ -230,9 +236,15 @@ func (s *Server) configPost(w http.ResponseWriter, r *http.Request) {
 		s.fillConfig(tok, &p)
 	case "save", "commit":
 		var ans configResult
-		status, err := s.API.Do("PUT", "/api/v1/config/candidate", tok, map[string]string{"text": text}, &ans)
+		status, err := s.API.Do("PUT", "/api/v1/config/candidate", tok, map[string]string{"text": text, "password": r.PostFormValue("password")}, &ans)
 		p.Text, p.Pending = text, true
+		if ans.Error == "password" {
+			p.AskPassword = "/config"
+		}
 		if failed(status, err, ans) {
+			if ans.Error == "changed" {
+				p.Error += ". What you typed is still below; saving it again replaces what was changed"
+			}
 			break
 		}
 		p.Problems = ans.Problems

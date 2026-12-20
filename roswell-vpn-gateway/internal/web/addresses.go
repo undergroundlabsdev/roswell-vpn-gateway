@@ -157,11 +157,17 @@ func (s *Server) objectsPost(w http.ResponseWriter, r *http.Request) {
 	switch r.PostFormValue("action") {
 	case "delete":
 		status, err := s.API.Do("DELETE", api+url.PathEscape(name), tok, nil, &ans)
-		if !p.result(status, err, ans) && len(ans.Problems) == 0 {
-			again()
+		if p.result(status, err, ans) {
+			http.Redirect(w, r, path+"?done=deleted", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, path+"?done=deleted", http.StatusSeeOther)
+		if len(ans.Problems) > 0 {
+			// It is gone, and the answer says what went with it, such as a
+			// pre-shared key (D365): the list, with an empty form.
+			p.Notice = "Removed from the candidate."
+			isNew, addr, tag = true, objAddr{}, objTag{}
+		}
+		again()
 	case "save":
 		if name == "" {
 			p.Error = "Give it a name."

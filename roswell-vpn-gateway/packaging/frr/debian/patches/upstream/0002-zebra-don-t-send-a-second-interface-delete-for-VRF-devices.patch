@@ -1,0 +1,44 @@
+Description: zebra: don't send a second interface delete for VRF devices
+ When a VRF device is deleted, if_delete_update() calls
+ if_handle_vrf_change(), which sends DOWN and DELETE to clients. For a
+ VRF device it then returns early without moving the interface to the
+ default VRF. if_delete_update() then sent another DELETE in the same
+ VRF. Clients free the interface when they get the first DELETE; at the
+ second each of them (staticd, bgpd, ospfd, ospf6d, bfdd) logs an error,
+ "INTERFACE_STATE: Cannot find IF <vrf> in VRF <id>": five error lines at
+ each removal of a Virtual Router on the gateway. Applies to 10.7.1 as it is.
+Origin: upstream, https://github.com/FRRouting/frr/commit/aa9244f228b2096cf43d3b44439461a8de96b69c
+Bug: https://github.com/FRRouting/frr/issues/24682
+Applied-Upstream: master, https://github.com/FRRouting/frr/pull/24704
+Author: Gabriel Goller <g.goller@proxmox.com>
+Last-Update: 2026-12-08
+
+diff --git a/zebra/interface.c b/zebra/interface.c
+index f6d0d10e491e..b4769a66c529 100644
+--- a/zebra/interface.c
++++ b/zebra/interface.c
+@@ -761,6 +761,7 @@ void if_delete_update(struct interface **pifp)
+ {
+ 	struct zebra_if *zif;
+ 	struct interface *ifp = *pifp;
++	bool delete_sent = false;
+ 
+ 	if (if_is_up(ifp)) {
+ 		flog_err(
+@@ -793,11 +794,15 @@ void if_delete_update(struct interface **pifp)
+ 	 * occur with this implementation whereas it is not possible with
+ 	 * vrf-lite).
+ 	 */
+-	if (ifp->vrf->vrf_id && !vrf_is_backend_netns())
++	if (ifp->vrf->vrf_id && !vrf_is_backend_netns()) {
+ 		if_handle_vrf_change(ifp, VRF_DEFAULT);
++		/* VRF devices aren't moved; the delete was already sent */
++		delete_sent = if_is_vrf(ifp);
++	}
+ 
+ 	/* Send out notification on interface delete. */
+-	zebra_interface_delete_update(ifp);
++	if (!delete_sent)
++		zebra_interface_delete_update(ifp);
+ 
+ 	zebra_ns_unlink_ifp(ifp);

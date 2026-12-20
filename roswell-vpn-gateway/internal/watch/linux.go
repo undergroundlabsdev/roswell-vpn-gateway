@@ -22,7 +22,7 @@ import (
 	"roswell-vpn-gateway/internal/safefile"
 )
 
-// Linux is the watch's System on a gateway.
+// Linux is the watchdog's System on a gateway.
 type Linux struct {
 	// Root is the file system's root, "/".
 	Root string
@@ -35,9 +35,9 @@ func (l Linux) systemctl(timeout time.Duration, args ...string) (string, error) 
 }
 
 // bounded runs a program and gives up on it after the timeout, also when
-// the program cannot be ended: one that hangs must not stop the watch
+// the program cannot be ended: one that hangs must not stop the watchdog
 // (found in the lab: a hung swanctl that its profile would not let the
-// watch kill kept the watch waiting for good).
+// watchdog kill kept the watchdog waiting for good).
 func bounded(timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -70,11 +70,11 @@ func (l Linux) State(unit string) string {
 	return out
 }
 
-// Systemctl implements System. Only start and restart: the watch never
+// Systemctl implements System. Only start and restart: the watchdog never
 // enables or disables a service.
 func (l Linux) Systemctl(verb, unit string) error {
 	if verb != "start" && verb != "restart" {
-		return fmt.Errorf("not a verb of the watch: %s", verb)
+		return fmt.Errorf("not a verb of the watchdog: %s", verb)
 	}
 	if out, err := l.systemctl(3*time.Minute, verb, unit); err != nil {
 		return fmt.Errorf("%w: %s", err, out)
@@ -106,14 +106,11 @@ func (l Linux) Enabled(unit string) bool {
 	return err == nil
 }
 
-// ProbeTimeout is how long a probe waits for an answer.
-const ProbeTimeout = 10 * time.Second
-
 // Probe implements System.
-func (l Linux) Probe(s Service) (bool, error) {
+func (l Linux) Probe(s Service, wait time.Duration) (bool, error) {
 	switch s.Probe {
 	case ProbeVgwd:
-		resp, err := control.Call(l.Socket, control.Request{Op: control.OpPing}, 2*ProbeTimeout)
+		resp, err := control.CallWithin(l.Socket, control.Request{Op: control.OpPing}, wait)
 		if err != nil {
 			return false, err
 		}
@@ -126,7 +123,7 @@ func (l Linux) Probe(s Service) (bool, error) {
 		if !strings.HasPrefix(s.Arg, "/run/roswell/ike/") || strings.Contains(s.Arg, "..") {
 			return false, fmt.Errorf("not an IKE daemon's socket: %s", s.Arg)
 		}
-		out, err := bounded(ProbeTimeout, "swanctl", "--stats", "--uri", "unix://"+s.Arg)
+		out, err := bounded(wait, "swanctl", "--stats", "--uri", "unix://"+s.Arg)
 		if err != nil && out != "" {
 			return false, fmt.Errorf("%v: %s", err, lastLine(out))
 		}

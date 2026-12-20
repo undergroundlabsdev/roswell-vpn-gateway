@@ -22,12 +22,14 @@ import (
 	"syscall"
 	"time"
 
+	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/confirm"
 	"roswell-vpn-gateway/internal/initflow"
 	"roswell-vpn-gateway/internal/localstate"
 	"roswell-vpn-gateway/internal/platform"
 	"roswell-vpn-gateway/internal/preflight"
 	"roswell-vpn-gateway/internal/setup"
+	"roswell-vpn-gateway/internal/sshkey"
 	"roswell-vpn-gateway/internal/tui"
 )
 
@@ -80,6 +82,7 @@ type wizard struct {
 	release func()
 
 	password string
+	keys     []sshkey.Key // of admin, for SSH; none when it was left empty
 	zones    []string
 	clockAt  time.Time // the time typed, when it was changed
 	setClock bool
@@ -95,6 +98,7 @@ type wizard struct {
 func main() {
 	console := flag.Bool("console", false, "run on the first console at boot, as the setup service does")
 	showVersion := flag.Bool("version", false, "print the version")
+	complete.Flags(flag.CommandLine) // the shell's completion (D337)
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -133,6 +137,13 @@ func main() {
 	go func() {
 		<-ctx.Done()
 		t.Close()
+		// Stopped or hung up after setup was finished, here or on
+		// another console, is not a failure (D355: the wizard on the
+		// serial console, finishing as setup ended on the screen, was
+		// left as a failed unit).
+		if initflow.Done(lx) {
+			os.Exit(0)
+		}
 		os.Exit(1)
 	}()
 	w := &wizard{ctx: ctx, t: t, lx: lx, onConsole: *console}
@@ -583,16 +594,19 @@ func (w *wizard) address() string {
 	ip6 := &tui.Field{Label: "IPv6 address", Value: w.a.Address6, Width: 39, Max: 45}
 	len6 := &tui.Field{Label: "Prefix length", Value: pre6, Width: 3, Max: 3, Hint: "mostly 64"}
 	gw6 := &tui.Field{Label: "IPv6 gateway", Value: w.a.Gateway6, Width: 39, Max: 45, Hint: "empty if none"}
+	// The text says what the choice does: a fixed address, or DHCP's
+	// (D355: it spoke of a fixed address with DHCP chosen).
+	intro := para("")
 	sync := func() {
 		fixed := how.Sel == 0
 		ip.Hidden, mask.Hidden, gw.Hidden = !fixed, !fixed, !fixed
 		ip6.Hidden, len6.Hidden, gw6.Hidden = v6.Sel != 2, v6.Sel != 2, v6.Sel != 2
+		intro.Text = addressIntro(w.a.Port, fixed)
 	}
 	how.Changed, v6.Changed = sync, sync
 	sync()
 	f.Widgets = []tui.Widget{
-		para("How is this gateway reached on " + w.a.Port + "? Give it a fixed address of your network, as you would a " +
-			"server's. The DNS servers may be left empty where there are none to reach."),
+		intro,
 		blank(), how, ip, mask, gw, blank(), dns[0], dns[1], dns[2], blank(), v6, ip6, len6, gw6,
 		blank(), buttons("Back", "Next"),
 	}
@@ -660,6 +674,36 @@ func (w *wizard) address() string {
 	}, nil))
 }
 
+// addressIntro is the text above the management address's settings, for
+// a fixed address or one from DHCP.
+func addressIntro(port string, fixed bool) string {
+	if fixed {
+		return "How is this gateway reached on " + port + "? Give it a fixed address of your network, as you would a " +
+			"server's. The DNS servers may be left empty where there are none to reach."
+	}
+	return "How is this gateway reached on " + port + "? With DHCP it takes its address, default gateway and DNS " +
+		"servers from your network's DHCP server; reserve an address for it there, so that it keeps the one you " +
+		"reach it at. DNS servers entered here are used instead of DHCP's."
+}
+
+// nameIntro is the text of the name screen. The domain goes into the
+// gateway's full name; it is also the domain names are looked up in,
+// except where DHCP gives the DNS servers, and with them the domain
+// (D325, D355).
+func nameIntro(a setup.Answers, keep bool) string {
+	text := "The gateway's name is shown in the web interface and written into its certificates, with the domain " +
+		"as its full name (like vpn1.example.com). "
+	switch {
+	case keep:
+		text += "The DNS settings the machine has are kept."
+	case a.DHCP && len(a.DNS) == 0:
+		text += "The DNS servers, and the domain that names without one are looked up in, come from DHCP."
+	default:
+		text += "Names that are looked up without a domain are looked up in this one."
+	}
+	return text
+}
+
 func (w *wizard) name() string {
 	host := w.a.Host
 	if host == "" {
@@ -668,8 +712,7 @@ func (w *wizard) name() string {
 	hf := &tui.Field{Label: "Host name", Value: host, Width: 30, Max: 63, Hint: "like vpn1"}
 	df := &tui.Field{Label: "Domain", Value: w.a.Domain, Width: 30, Hint: "optional, like example.com"}
 	f := &tui.Form{Title: "Gateway name", Step: stepOf(4), Widgets: []tui.Widget{
-		para("The gateway's name is shown in the web interface and written into its certificates. The domain is " +
-			"added to names that are looked up without one."),
+		para(nameIntro(w.a, w.keep)),
 		blank(), hf, df, blank(), buttons("Back", "Next"),
 	}}
 	f.FocusOn(hf)
@@ -776,15 +819,18 @@ func (w *wizard) clock() string {
 func (w *wizard) admin() string {
 	p1 := &tui.Field{Label: "Password", Secret: true, Width: 30, Max: 1024, Value: w.password}
 	p2 := &tui.Field{Label: "Repeat password", Secret: true, Width: 30, Max: 1024, Value: w.password}
+	key := &tui.Field{Label: "SSH public key", Width: 50, Max: sshkey.MaxLine, Value: w.a.SSHKey, Hint: "may be empty"}
 	f := &tui.Form{Title: "Administrator", Step: stepOf(6), Widgets: []tui.Widget{
 		para("Choose the password for the administrator, admin. You log in with it in the web browser, and on " +
-			"this console and over SSH, where admin does the system's own tasks with sudo; root cannot log in. " +
+			"this console, where admin does the system's own tasks with sudo; root cannot log in. " +
 			"It needs at least 12 characters; a few words with spaces between them are easy to remember and hard " +
 			"to guess."),
 		blank(),
 		para("At the first login in the browser you also set up a second factor: an app on your phone that shows " +
 			"a new code every 30 seconds."),
-		blank(), p1, p2, blank(), buttons("Back", "Next"),
+		blank(), p1, p2, blank(),
+		para(sshIntro(w.keep)),
+		blank(), key, blank(), buttons("Back", "Next"),
 	}}
 	f.FocusOn(p1)
 	return nav(w.show(f, func(act string) bool {
@@ -798,6 +844,15 @@ func (w *wizard) admin() string {
 			f.Message, f.Alert = "The password needs a look.", true
 			return false
 		}
+		key.Err = ""
+		keys, err := setup.SSHKey(key.Value)
+		if err != nil {
+			key.Err = err.Error()
+			f.FocusOn(key)
+			f.Message, f.Alert = "The SSH key needs a look. It may be left empty.", true
+			return false
+		}
+		w.a.SSHKey, w.keys = strings.TrimSpace(key.Value), keys
 		w.password = p1.Value
 		return true
 	}, nil))
@@ -870,7 +925,8 @@ func (w *wizard) summary() string {
 	if w.setClock {
 		entered = append(entered, line("Clock", "set to "+w.clockAt.In(locOf(a.TimeZone)).Format("2006-01-02 15:04")))
 	}
-	entered = append(entered, line("Administrator", "admin, with the password you chose, in the browser, on the console and over SSH (with sudo)"))
+	entered = append(entered, line("Administrator", "admin, with the password you chose, in the browser and on the console (with sudo)"),
+		line("SSH", sshSummary(w.keys)))
 
 	var others []string
 	for _, p := range w.report.Ports {
@@ -887,6 +943,7 @@ func (w *wizard) summary() string {
 		"encrypts the swap space with a new key at every start;",
 		"hardens the system: no core dumps, no debugging of other processes, sandboxed services and AppArmor profiles;",
 		"locks root: root cannot log in on a console or over SSH; admin uses sudo;",
+		"lets SSH take a key file only, never a password;",
 		"starts the gateway's services now and at every start.",
 	}
 	f := &tui.Form{Title: "Summary", Step: stepOf(7)}
@@ -910,6 +967,31 @@ func (w *wizard) summary() string {
 		return goNext
 	}
 	return goBack
+}
+
+// sshIntro says what the SSH key is, to somebody who may never have used
+// one (D362). connected: setup runs in a session of its own, mostly SSH.
+func sshIntro(connected bool) string {
+	s := "SSH, a command line from another computer, lets you in with a key file and never with a password. If you " +
+		"use SSH, paste your public key here: the one line in the file whose name ends in .pub. Otherwise leave it " +
+		"empty: the web interface and the gateway's own console always work, and a key can be added in the web " +
+		"interface later."
+	if connected {
+		s += " If you are connected over SSH with a password now, the next time it takes the key."
+	}
+	return s
+}
+
+// sshSummary says who gets in over SSH.
+func sshSummary(keys []sshkey.Key) string {
+	if len(keys) == 0 {
+		return "no key yet, so no login; one can be added in the web interface"
+	}
+	k := keys[0]
+	if k.Comment == "" {
+		return "admin, with the key you pasted (" + k.What + ")"
+	}
+	return "admin, with the key " + k.Comment + " (" + k.What + ")"
 }
 
 func locOf(zone string) *time.Location {
@@ -996,7 +1078,7 @@ func (w *wizard) apply() string {
 			return c.Changes, nil
 		}},
 		&step{name: "Create the administrator, admin", run: func(ctx context.Context) ([]string, error) {
-			if err := setup.CreateAdmin(ctx, w.lx, w.password); err != nil {
+			if err := setup.CreateAdmin(ctx, w.lx, w.password, w.keys...); err != nil {
 				return nil, err
 			}
 			if err := w.lx.SetLoginAdmin(ctx, setup.LoginAdmin, w.password); err != nil {
@@ -1115,7 +1197,11 @@ func (w *wizard) ready() string {
 	}
 	f := &tui.Form{Title: "Ready", Step: stepOf(9)}
 	status := &tui.Para{Style: tui.Bold}
-	explain := para("Within this time, log in once in the browser, or connect with SSH as admin and run: sudo vgw-init confirm. " +
+	how := "log in once in the browser. "
+	if len(w.keys) > 0 {
+		how = "log in once in the browser, or connect with SSH, as admin with your key, and run: sudo vgw-init confirm. "
+	}
+	explain := para("Within this time, " + how +
 		"This proves that the gateway can be reached. If neither happens, setup is undone, the machine restarts, " +
 		"and setup comes back with your answers filled in.")
 	done := &tui.Buttons{Names: []string{"Finish"}, Hide: tui.Hide{Hidden: true}}

@@ -69,6 +69,21 @@ func (e *Engine) diagNames(c *config.Config, st *localstate.State) *diagNames {
 	return n
 }
 
+// errManagement: what a management interface carries is the admins' logins at
+// RADIUS and TACACS+ servers, which a shared secret alone hides (D363).
+var errManagement = fmt.Errorf("a packet capture on a management interface is for superusers: it holds the logins of other admins")
+
+// management reports whether a device is a management interface, or the port
+// one is a VLAN of, which carries what it carries.
+func (n *diagNames) management(device string) bool {
+	for label, d := range n.device {
+		if config.ManagementLabel(label) && (d == device || strings.HasPrefix(d, device+".")) {
+			return true
+		}
+	}
+	return false
+}
+
 // instances lists the routing instances by the names the pages use.
 func (n *diagNames) instances() []string {
 	out := []string{control.DiagManagement}
@@ -227,7 +242,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 			return nil, nil, err
 		}
 		for _, l := range links {
-			if label := n.label[l.Name]; label != "" {
+			if label := n.label[l.Name]; label != "" && (q.Superuser || !n.management(l.Name)) {
 				out.Interfaces = append(out.Interfaces, control.DiagInterface{Label: label, Device: l.Name, Instance: n.shown(l.Master)})
 			}
 		}
@@ -382,7 +397,9 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 		}
 		units := []string{"roswell-vgwd.service"}
 		if q.Tool == control.DiagSystemLog {
-			units = append(units, "roswell-watch.service", "frr.service", "keepalived.service")
+			units = append(units, "roswell-watchdog.service", "frr.service", "keepalived.service",
+				// The watchdog's unit before D341, for the lines of before an upgrade.
+				"roswell-watch.service")
 		}
 		text, err := e.P.Journal(ctx, units, control.DiagMaxLines*5)
 		if err != nil {
@@ -446,6 +463,10 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 		if device == "" {
 			return nil, nil, fmt.Errorf("there is no interface %q on this gateway", q.Interface)
 		}
+		mgmt := n.management(device)
+		if mgmt && !q.Superuser {
+			return nil, nil, errManagement
+		}
 		filter := strings.TrimSpace(q.Filter)
 		if !captureFilter.MatchString(filter) {
 			return nil, nil, fmt.Errorf("the filter may hold letters, numbers, spaces and . : / ( ) [ ] ! = < > & | * + - only, 200 at most")
@@ -468,7 +489,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 		if err != nil {
 			return nil, nil, err
 		}
-		note := &control.DiagCaptureNote{Interface: q.Interface, Device: device, Filter: filter, When: time.Now().Format(time.RFC3339), Said: captureSaid(said)}
+		note := &control.DiagCaptureNote{Interface: q.Interface, Device: device, Filter: filter, When: time.Now().Format(time.RFC3339), Said: captureSaid(said), Management: mgmt}
 		diag.mu.Lock()
 		diag.capture = note
 		diag.mu.Unlock()
@@ -483,6 +504,12 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 				return nil, nil, fmt.Errorf("there is no packet capture")
 			}
 			return out, nil, nil
+		}
+		if note.Management && !q.Superuser {
+			if q.Tool == control.DiagCaptureLast {
+				return out, nil, nil
+			}
+			return nil, nil, errManagement
 		}
 		data, err := e.P.CaptureData()
 		if err != nil {
@@ -515,6 +542,10 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 		}
 		defer diag.capturing.Unlock()
 		diag.mu.Lock()
+		if diag.capture != nil && diag.capture.Management && !q.Superuser {
+			diag.mu.Unlock()
+			return nil, nil, errManagement
+		}
 		diag.capture = nil
 		diag.mu.Unlock()
 		return out, nil, e.P.CaptureDelete()

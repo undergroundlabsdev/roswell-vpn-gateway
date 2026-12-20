@@ -17,9 +17,13 @@ set -a; . "$ENV"; set +a
 cd "$SITE"
 FOREVER="public, max-age=31536000, immutable"
 put() { # <path> <content type> <cache control>
+	# The S3 signature encodes "+" (the strongSwan packages' "+N", D330) as
+	# %2B, and curl signs the path as written: so it is written so ("~" is
+	# signed as it is, and stays).
+	key=$(printf '%s' "$1" | sed 's/+/%2B/g')
 	code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1800 --retry 3 \
 		--aws-sigv4 "aws:amz:auto:s3" --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
-		-H "Content-Type: $2" -H "Cache-Control: $3" --upload-file "$1" "$R2_ENDPOINT/$R2_BUCKET/$1")
+		-H "Content-Type: $2" -H "Cache-Control: $3" --upload-file "$1" "$R2_ENDPOINT/$R2_BUCKET/$key")
 	[ "$code" = 200 ] || { echo "upload of $1 failed: HTTP $code" >&2; exit 1; }
 	echo "  $1"
 }

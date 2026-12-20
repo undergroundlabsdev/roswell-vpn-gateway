@@ -25,8 +25,8 @@
     <thead><tr><th>Name</th><th>Encryption</th><th>Authentication</th><th>Group for new keys (PFS)</th><th>Lifetime</th><th>Used by</th><th></th></tr></thead>
     <tbody>{{range .IPsec}}
       <tr><td>{{if and $.CanWrite (not .Builtin)}}<a href="/objects/ipsec-crypto/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}{{if .Builtin}} <span class="chip plain">built in</span>{{end}}
-          {{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}
-          {{with $d.LacksOne .PFSDH}}<div class="small lacks">Not supported by the installed strongSwan: {{.}}</div>{{end}}</td>
+          {{if or .AdditionalKE .Comment}}<div class="muted small">{{if .AdditionalKE}}post-quantum {{$d.Labels .AdditionalKE}}{{if .PQRequired}} (required){{end}}{{if .Comment}} · {{end}}{{end}}{{.Comment}}</div>{{end}}
+          {{with $d.LacksIPsec .}}<div class="small lacks">Not supported by the installed strongSwan: {{.}}</div>{{end}}</td>
         <td>{{$d.Labels .Encryption}}</td><td>{{if .Integrity}}{{$d.Labels .Integrity}}{{else}}<span class="muted">in the cipher</span>{{end}}</td>
         <td>{{if .PFSDH}}{{$d.Label .PFSDH}}{{else}}<span class="muted">none</span>{{end}}</td><td>{{.Lifetime}}</td>
         <td>{{range .UsedBy}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}<span class="muted">not used</span>{{end}}</td>

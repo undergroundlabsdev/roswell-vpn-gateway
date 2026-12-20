@@ -17,7 +17,7 @@ snmp:
   enabled: true
   contact: noc@example.com
   location: Rack 4, Row B
-  managers: [10.30.10.5, "2001:db8::/64"]
+  managers: [172.30.10.5, "2001:db8::/64"]
   users:
     - {name: nms, auth_password: authpass-1, privacy_password: privpass-1}
     - {name: backup, auth: sha512, privacy: aes256, auth_password: "Auth#Pass2", privacy_password: "Priv#Pass2"}
@@ -56,7 +56,6 @@ snmp:
 		"{users: [{name: a, auth_password: short, privacy_password: privpass-1}]}":                     "8 to 64 characters",
 		"{users: [{name: a, auth_password: 'with \"quote1', privacy_password: privpass-1}]}":           "8 to 64 characters",
 		"{users: [{name: a, auth_password: 'two words', privacy_password: privpass-1}]}":               "8 to 64 characters",
-		"{users: [{name: a, auth_password: samepass-1, privacy_password: samepass-1}]}":                "must differ",
 		"{users: [{name: a, auth: md5, auth_password: authpass-1, privacy_password: privpass-1}]}":     "sha256, sha384 or sha512",
 		"{users: [{name: a, privacy: des, auth_password: authpass-1, privacy_password: privpass-1}]}":  "aes128 or aes256",
 		"{users: [{name: 'a b', auth_password: authpass-1, privacy_password: privpass-1}]}":            "must begin with a letter",

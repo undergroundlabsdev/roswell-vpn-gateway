@@ -66,5 +66,5 @@ func (s *Server) syslogPut(w http.ResponseWriter, r *http.Request, sess *session
 	if !in.Enabled && len(in.Servers) == 0 {
 		c.Syslog = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }

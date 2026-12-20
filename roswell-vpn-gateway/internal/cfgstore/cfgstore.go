@@ -96,6 +96,9 @@ func (s *Store) read(name string) (*config.Config, error) {
 
 func (s *Store) write(name string, c *config.Config) error {
 	b, err := c.Marshal()
+	if err == nil {
+		err = config.Fits(b)
+	}
 	if err != nil {
 		return err
 	}
@@ -122,11 +125,15 @@ func (s *Store) Candidate() (*config.Config, error) {
 	return c, err
 }
 
-// Pending reports whether a candidate differs from the running configuration.
+// Pending reports whether a candidate differs from the running configuration,
+// or a secret was typed into it (PutCandidate).
 func (s *Store) Pending() bool {
 	c, err1 := s.read(candidate)
 	if err1 != nil {
 		return false
+	}
+	if s.Meta().CandidateTyped {
+		return true
 	}
 	r, err2 := s.Running()
 	if err2 != nil {
@@ -135,19 +142,6 @@ func (s *Store) Pending() bool {
 	a, _ := c.Marshal()
 	b, _ := r.Marshal()
 	return string(a) != string(b)
-}
-
-// SetCandidate replaces the candidate. A candidate that is begun
-// remembers which revision of the running configuration it was begun on.
-func (s *Store) SetCandidate(c *config.Config) error {
-	if _, err := os.Stat(filepath.Join(s.dir, candidate)); errors.Is(err, fs.ErrNotExist) {
-		m := s.Meta()
-		m.CandidateBase = m.Revision
-		if err := s.saveMeta(m); err != nil {
-			return err
-		}
-	}
-	return s.write(candidate, c)
 }
 
 // Meta is what the store knows about the running configuration beyond its
@@ -170,6 +164,12 @@ type Meta struct {
 	Force bool `json:"force,omitempty"`
 	// CandidateBase is the revision the waiting candidate was begun on.
 	CandidateBase int `json:"candidate_base,omitempty"`
+	// CandidateRevision counts the changes of the candidate, CandidateBy has
+	// the last one of each who made any, and CandidateTyped says that a
+	// secret was typed into the one that waits (D363).
+	CandidateRevision int            `json:"candidate_revision,omitempty"`
+	CandidateBy       map[string]int `json:"candidate_by,omitempty"`
+	CandidateTyped    bool           `json:"candidate_typed,omitempty"`
 	// At and By: when the running configuration became running, and who
 	// or what made it so (D318). Kept with it when it is replaced.
 	At time.Time `json:"at,omitempty"`
@@ -251,6 +251,7 @@ func (s *Store) RunningText() ([]byte, string) {
 // file. The one it replaces is kept as a revision. A waiting candidate
 // stays, and is now based on a configuration that is no longer running.
 func (s *Store) Take(text []byte, revision int, now time.Time, by string) error {
+	was := s.candidateText()
 	if old, err := os.ReadFile(filepath.Join(s.dir, running)); err == nil {
 		if err := s.keepOld(old, now); err != nil {
 			return err
@@ -263,6 +264,9 @@ func (s *Store) Take(text []byte, revision int, now time.Time, by string) error 
 	m := s.Meta()
 	m.Revision, m.Synced, m.Adopt, m.Force = revision, hex.EncodeToString(sum[:]), false, false
 	m.At, m.By = now.UTC(), by
+	if s.candidateText() != was {
+		m.candidateChanged("")
+	}
 	return s.saveMeta(m)
 }
 
@@ -277,18 +281,10 @@ func (s *Store) Stale() bool {
 	return m.CandidateBase != m.Revision
 }
 
-// Discard drops the candidate.
-func (s *Store) Discard() error {
-	err := os.Remove(filepath.Join(s.dir, candidate))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-
 // Promote makes c the running configuration, keeps the one it replaces as
 // a revision, and drops the candidate.
 func (s *Store) Promote(c *config.Config, now time.Time, by string) error {
+	was := s.candidateText()
 	if old, err := os.ReadFile(filepath.Join(s.dir, running)); err == nil {
 		if err := s.keepOld(old, now); err != nil {
 			return err
@@ -299,12 +295,17 @@ func (s *Store) Promote(c *config.Config, now time.Time, by string) error {
 	}
 	m := s.Meta()
 	m.Revision++
-	m.CandidateBase = 0
+	m.CandidateBase, m.CandidateTyped = 0, false
 	m.At, m.By = now.UTC(), by
+	// A commit leaves the candidate what it was; anything else that becomes
+	// the running configuration (an undone commit) changes it.
+	if now, err := c.Marshal(); err != nil || string(now) != was {
+		m.candidateChanged("")
+	}
 	if err := s.saveMeta(m); err != nil {
 		return err
 	}
-	return s.Discard()
+	return s.drop()
 }
 
 // Revisions lists the kept revisions' files, newest first.
@@ -395,8 +396,9 @@ func (s *Store) RevisionText(id string) ([]byte, error) {
 }
 
 // LoadRevision makes a kept revision the candidate, read as this
-// gateway's view like the candidate itself. Nothing is applied.
-func (s *Store) LoadRevision(id string) error {
+// gateway's view like the candidate itself, for who loads it. Nothing is
+// applied.
+func (s *Store) LoadRevision(id, by string) error {
 	b, err := s.RevisionText(id)
 	if err != nil {
 		return err
@@ -406,10 +408,10 @@ func (s *Store) LoadRevision(id string) error {
 		return fmt.Errorf("revision %s cannot be read as a configuration of this release: %w", id, err)
 	}
 	// A new candidate, begun on what runs now, whatever waited before.
-	if err := s.Discard(); err != nil {
+	if err := s.drop(); err != nil {
 		return err
 	}
-	return s.SetCandidate(c)
+	return s.PutCandidate(c, by, false)
 }
 
 func (s *Store) prune() {

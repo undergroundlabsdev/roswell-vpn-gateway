@@ -19,6 +19,10 @@ const (
 	Error // blocks saving the object and committing
 )
 
+// IKEv1Gone says why IKEv1 is refused (D328): strongSwan has none from
+// 6.1.0, upstream and in Debian's packages.
+const IKEv1Gone = "IKEv1 is no longer supported: strongSwan has none from 6.1.0 on"
+
 func (l Level) String() string {
 	return [...]string{"info", "warning", "error"}[l]
 }
@@ -148,42 +152,33 @@ func (v *validator) ikeProfile(p *IKEProfile) {
 	v.algs(r, "Encryption", Encryptions, p.Encryption)
 	v.algs(r, "Authentication", Integrities, p.Integrity)
 	v.algs(r, "PRF", PRFs, p.PRF)
-	aead, plain := splitAEAD(p.Encryption)
+	_, plain := splitAEAD(p.Encryption)
 	v.algs(r, "DH Group", DHGroups, p.DH)
 	v.algs(r, "Post-Quantum", PQKEMs, p.AdditionalKE)
-	if len(p.AdditionalKE) > 0 && p.Version == 1 {
-		v.add(Error, r, "Post-Quantum", "post-quantum key exchange needs IKEv2")
-	}
 	if p.PQRequired && len(p.AdditionalKE) == 0 {
 		v.add(Error, r, "Post-Quantum", "required, but no ML-KEM method is chosen")
-	}
-	// strongSwan's IKEv1 has no AES-GCM for the IKE SA (lab-verified, DECISIONS I27).
-	switch {
-	case aead > 0 && p.Version == 1 && plain == 0:
-		v.add(Error, r, "Encryption", "IKEv1 cannot use GCM for Phase 1; choose a CBC cipher (aes-256-cbc) with an authentication hash")
-	case aead > 0 && p.Version == 1:
-		v.add(Warn, r, "Encryption", "IKEv1 cannot use GCM for Phase 1; only the CBC ciphers are offered")
-	case aead > 0 && p.Version == 0 && plain == 0:
-		v.add(Warn, r, "Encryption", "if a peer falls back to IKEv1 it fails: IKEv1 has no GCM for Phase 1; add a CBC cipher")
 	}
 	switch {
 	case plain > 0 && len(p.Integrity) == 0:
 		v.add(Error, r, "Authentication", "choose an authentication hash for the CBC ciphers")
 	}
+	// IKEv2 only (D328). A configuration of an earlier release that has
+	// IKEv1 still runs as it is after an upgrade; it is refused at the
+	// next commit.
 	switch p.Version {
-	case 0, 1, 2:
+	case 2:
+	case 1:
+		v.add(Error, r, "IKE Version", IKEv1Gone+"; choose IKEv2")
+	case 0:
+		v.add(Error, r, "IKE Version", "IKEv2 preferred lets a peer fall back to IKEv1, and "+IKEv1Gone+"; choose IKEv2")
 	default:
-		v.add(Error, r, "IKE Version", "must be IKEv2, IKEv1 or IKEv2 preferred")
+		v.add(Error, r, "IKE Version", "must be IKEv2")
 	}
 	if p.Lifetime.D() <= 0 {
 		v.add(Error, r, "Lifetime", "a lifetime is required")
 	}
 	if p.Aggressive {
-		if p.Version != 1 {
-			v.add(Error, r, "Aggressive Mode", "only exists in IKEv1")
-		} else {
-			v.add(Warn, r, "Aggressive Mode", "aggressive mode exposes identities and the PSK hash to eavesdroppers")
-		}
+		v.add(Error, r, "Aggressive Mode", "aggressive mode exists only in IKEv1, and "+IKEv1Gone)
 	}
 	if p.DPD.Enabled {
 		if p.DPD.Interval.D() <= 0 {
@@ -218,11 +213,22 @@ func (v *validator) ipsecProfile(p *IPsecProfile) {
 	if p.PFSDH != "" {
 		v.algs(r, "PFS DH Group", DHGroups, []string{p.PFSDH})
 	}
+	// The post-quantum key exchange of a rekey follows the PFS group
+	// (RFC 9370, D333): the methods the IKE profile offers.
+	v.algs(r, "Post-Quantum", PQKEMs, p.AdditionalKE)
+	switch {
+	case p.PQRequired && len(p.AdditionalKE) == 0:
+		v.add(Error, r, "Post-Quantum", "required, but no ML-KEM method is chosen")
+	case len(p.AdditionalKE) > 0 && p.PFSDH == "":
+		v.add(Error, r, "Post-Quantum", "choose a group for new keys (PFS): the post-quantum key exchange follows it")
+	}
 	if p.Lifetime.D() <= 0 {
 		v.add(Error, r, "Lifetime", "a lifetime is required")
 	}
-	if p.AntiReplay.Enabled && (p.AntiReplay.Window < 32 || p.AntiReplay.Window > 1024) {
-		v.add(Error, r, "Anti-Replay", "window must be 32-1024")
+	// Up to 4096: the window the gateway gives every built-in profile
+	// (D96), and that a retired built-in's copy keeps (D333).
+	if p.AntiReplay.Enabled && (p.AntiReplay.Window < 32 || p.AntiReplay.Window > 4096) {
+		v.add(Error, r, "Anti-Replay", "window must be 32-4096")
 	}
 	if !p.AntiReplay.Enabled {
 		v.add(Warn, r, "Anti-Replay", "replay protection is disabled")

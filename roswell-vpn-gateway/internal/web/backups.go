@@ -24,6 +24,8 @@ type backupsSettings struct {
 	Weekday    string `json:"weekday,omitempty"`
 	Time       string `json:"time"`
 	Passphrase string `json:"passphrase"`
+	// Password of the account, typed again: sent, never shown (D361).
+	Password string `json:"password,omitempty"`
 }
 
 type backupLast struct {
@@ -83,7 +85,7 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	in := backupsSettings{Enabled: f("enabled") != "", Server: f("server"), User: f("user"), Directory: f("directory"), HostKey: f("host_key"),
-		Schedule: f("schedule"), Weekday: f("weekday"), Time: f("time"), Passphrase: r.PostFormValue("passphrase")}
+		Schedule: f("schedule"), Weekday: f("weekday"), Time: f("time"), Passphrase: r.PostFormValue("passphrase"), Password: r.PostFormValue("password")}
 	if in.Schedule != "weekly" {
 		in.Weekday = ""
 	}
@@ -157,7 +159,7 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 				p.Notice, _ = ans["message"].(string)
 			}
 		case "run":
-			if _, ok := act("run", map[string]any{}); ok {
+			if _, ok := act("run", map[string]any{"password": in.Password}); ok {
 				p.Notice = "The backup was made and uploaded."
 				d = s.backupsLoad(tok, &p)
 			}
@@ -168,7 +170,7 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 	// otherwise, so that no placeholder is ever saved as the passphrase.
 	stored := d.Backups.Passphrase
 	d.Backups = in
-	d.Backups.Passphrase = ""
+	d.Backups.Passphrase, d.Backups.Password = "", ""
 	if stored != "" {
 		d.Backups.Passphrase = stored
 	}

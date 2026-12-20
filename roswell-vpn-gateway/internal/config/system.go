@@ -48,6 +48,9 @@ const (
 // ManagementServices lists them, in the order they are shown.
 var ManagementServices = []string{ServiceHTTPS, ServiceSSH, ServicePing, ServiceSNMP}
 
+// ManagementLabel reports whether a label is a management interface's.
+func ManagementLabel(label string) bool { return label == "Mgmt" || reMgmtPort.MatchString(label) }
+
 // Allows reports whether the interface with the label answers the service.
 func (s *System) Allows(label, service string) bool {
 	if s == nil {
@@ -81,6 +84,45 @@ type SystemRoute struct {
 // Empty reports whether nothing is set.
 func (s *System) Empty() bool {
 	return s == nil || s.Hostname == "" && len(s.Addresses)+len(s.Gateways)+len(s.StaticRoutes)+len(s.DNSServers)+len(s.DNSSearch)+len(s.Ports)+len(s.Services) == 0
+}
+
+// Steering is what of the settings decides which host an address or a name
+// leads to from the management side (D361): the networks the gateway is
+// in, its default gateways and routes, its name servers and search
+// domains. Not its own address in a network, nor a comment.
+func (s *System) Steering() string {
+	if s == nil {
+		return ""
+	}
+	var nets, routes []string
+	add := func(addresses []string) {
+		for _, a := range addresses {
+			if p, err := netip.ParsePrefix(a); err == nil {
+				a = p.Masked().String()
+			}
+			nets = append(nets, a)
+		}
+	}
+	add(s.Addresses)
+	for _, p := range s.Ports {
+		add(p.Addresses)
+	}
+	for _, r := range s.StaticRoutes {
+		routes = append(routes, r.Destination+">"+r.Gateway)
+	}
+	sort.Strings(nets)
+	sort.Strings(routes)
+	parts := [][]string{nets, s.Gateways, routes, s.DNSServers, s.DNSSearch}
+	any := false
+	var b strings.Builder
+	for _, p := range parts {
+		any = any || len(p) > 0
+		b.WriteString(strings.Join(p, ",") + "|")
+	}
+	if !any {
+		return ""
+	}
+	return b.String()
 }
 
 // NetworkKey is what of the settings can cut an admin off: a change of it
@@ -154,7 +196,7 @@ func (c *Config) validateSystem(ps *problems) {
 		all = append(all, p.Addresses...)
 	}
 	for l, list := range s.Services {
-		if l != "Mgmt" && !reMgmtPort.MatchString(l) {
+		if !ManagementLabel(l) {
 			ps.add(where, "%q is not a management interface", l)
 		}
 		for _, v := range list {
@@ -208,7 +250,7 @@ func (c *Config) validateSystem(ps *problems) {
 	}
 	fam := map[bool]int{}
 	for _, g := range s.Gateways {
-		a, err := netip.ParseAddr(g)
+		a, err := ParseAddr(g)
 		if err != nil {
 			ps.add(where, "default route %q is not an IP address", g)
 			continue
@@ -232,7 +274,7 @@ func (c *Config) validateSystem(ps *problems) {
 		if p != p.Masked() {
 			ps.add(where, "static route %s: the destination has host bits set; did you mean %s?", r.Destination, p.Masked())
 		}
-		g, err := netip.ParseAddr(r.Gateway)
+		g, err := ParseAddr(r.Gateway)
 		switch {
 		case err != nil:
 			ps.add(where, "static route %s: gateway %q is not an IP address", r.Destination, r.Gateway)
@@ -246,7 +288,7 @@ func (c *Config) validateSystem(ps *problems) {
 		ps.add(where, "at most three name servers are used")
 	}
 	for _, d := range s.DNSServers {
-		if a, err := netip.ParseAddr(d); err != nil || a.IsUnspecified() {
+		if a, err := ParseNameServer(d); err != nil || a.IsUnspecified() {
 			ps.add(where, "name server %q is not an IP address", d)
 		}
 	}

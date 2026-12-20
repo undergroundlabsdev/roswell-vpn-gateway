@@ -45,11 +45,11 @@ func (d *daemon) bundleSeal(pass string) (sealed []byte, p bundle.Payload, bad *
 	}
 	p.Config, _ = d.store.RunningText()
 	p.ConfigRevision = d.store.Meta().Revision
-	accounts, err := d.accounts.out(0)
+	accounts, err := d.accounts.out(0, true)
 	if err != nil {
 		return no("the admin accounts could not be read: %v; try again in a few seconds", err)
 	}
-	p.Accounts = accounts.Data
+	p.Accounts, p.AccountKeys = accounts.Data, accounts.Keys
 	// The pictures of the login page that the configuration names (D241).
 	if run, rerr := d.store.Running(); rerr == nil {
 		for _, hash := range run.LoginImages {
@@ -219,7 +219,7 @@ func (d *daemon) bundleImportData(data []byte, pass, from string) control.Respon
 	if err := pkisync.Check(p.PKI); err != nil {
 		return fail("the bundle's certificates: %v", err)
 	}
-	have := d.accounts.state()
+	have := d.accounts.state(true)
 	if have == nil {
 		return fail("the web service on this gateway does not answer, so the admin accounts cannot be replaced; try again in a few seconds")
 	}
@@ -229,11 +229,14 @@ func (d *daemon) bundleImportData(data []byte, pass, from string) control.Respon
 	}
 	// The accounts first: they are the part most likely to be refused, and
 	// nothing else has changed yet if they are.
-	if _, err := d.accounts.take(cluster.AccountsBundle{Revision: have.Revision + 1, Force: true, Data: p.Accounts}); err != nil {
+	if _, err := d.accounts.take(cluster.AccountsBundle{Revision: have.Revision + 1, Force: true, Data: p.Accounts, WithKeys: true, Keys: p.AccountKeys}); err != nil {
 		return fail("the bundle's admin accounts were not taken, and nothing was changed: %v", err)
 	}
 	report := []string{fmt.Sprintf("Gateway bundle of %s (%s), made %s by release %s.", p.Hostname, p.UUID, p.Made, p.Release),
 		"The admin accounts are those of the bundle: log in with one of them."}
+	if p.AccountKeys == nil {
+		report = append(report, "The bundle is from a release that kept no SSH keys: add the superusers' keys on the Accounts page, or SSH lets none of them in.")
+	}
 	if err := d.pkiSync.Take(p.PKI, pki.Revision+1); err != nil {
 		return control.Response{Error: fmt.Sprintf("the accounts were replaced, but the certificates were not: %v", err), Report: report}
 	}

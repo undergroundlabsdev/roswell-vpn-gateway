@@ -32,6 +32,7 @@ const (
 )
 
 type env struct {
+	db  string // the account store's file
 	t   *testing.T
 	s   *Server
 	h   http.Handler
@@ -39,12 +40,13 @@ type env struct {
 }
 
 func setup(t *testing.T) *env {
-	st, err := accounts.Open(filepath.Join(t.TempDir(), "a.db"))
+	db := filepath.Join(t.TempDir(), "a.db")
+	st, err := accounts.Open(db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	e := &env{t: t, now: time.Unix(1700000000, 0)}
+	e := &env{t: t, db: db, now: time.Unix(1700000000, 0)}
 	st.Now = func() time.Time { return e.now }
 	st.Iterations = 1000 // the real count makes the tests slow
 	e.s = &Server{Accounts: st, WebUID: webUID, Now: func() time.Time { return e.now },
@@ -253,8 +255,8 @@ vpn_connections:
     local_address: 192.0.2.1
     peer_address: 192.0.2.3
     auth: {local: {method: psk}, peer: {method: psk}, psk: the-real-secret-key}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
 `
 
@@ -290,13 +292,13 @@ func TestConfigurationNeverShowsAKeyAndKeepsItOnSave(t *testing.T) {
 		t.Fatalf("%d\n%s", code, shown)
 	}
 	// Saved back with one change: vgwd gets the real key again.
-	edited := strings.Replace(shown, "192.0.2.3", "192.0.2.33", 1)
+	edited := strings.Replace(shown, "    peer_address: 192.0.2.3", "    comment: site-33\n    peer_address: 192.0.2.3", 1)
 	code, out = e.call(webUID, "PUT", "/api/v1/config/candidate", tok, map[string]string{"text": edited})
 	if code != 200 || out["saved"] != true {
 		t.Fatalf("%d %v", code, out)
 	}
 	last := (*asked)[len(*asked)-1]
-	if last.Op != control.OpLoad || !strings.Contains(last.Text, "the-real-secret-key") || !strings.Contains(last.Text, "192.0.2.33") {
+	if last.Op != control.OpLoad || !strings.Contains(last.Text, "the-real-secret-key") || !strings.Contains(last.Text, "site-33") {
 		t.Fatalf("vgwd was given:\n%s", last.Text)
 	}
 	// Text that is not a configuration is reported, not sent on.
@@ -487,20 +489,20 @@ func TestVPNConnections(t *testing.T) {
 	}
 
 	// Changed and sent back with the placeholder: the key is kept.
-	conn["peer_address"] = "192.0.2.44"
 	conn["enabled"] = false
 	code, out = e.call(webUID, "PUT", "/api/v1/vpn/site-b", tok, conn)
 	if code != 200 || out["saved"] != true {
 		t.Fatalf("%d %v", code, out)
 	}
 	sent := (*asked)[len(*asked)-1].Text
-	for _, want := range []string{"the-real-secret-key", "192.0.2.44", "enabled: false"} {
+	for _, want := range []string{"the-real-secret-key", "192.0.2.3", "enabled: false"} {
 		if !strings.Contains(sent, want) {
 			t.Fatalf("vgwd was not given %q:\n%s", want, sent)
 		}
 	}
 	// Several addresses go as an array, and come back as one (D300).
-	conn["peer_address"] = []any{"192.0.2.44", "192.0.2.45"}
+	// Another peer takes its key with it (D363).
+	conn["peer_address"], conn["psk"] = []any{"192.0.2.44", "192.0.2.45"}, "the-key-of-that-peer"
 	conn["peer_id_type"], conn["peer_id"] = "fqdn", "peer.example.net"
 	if code, out = e.call(webUID, "PUT", "/api/v1/vpn/site-b", tok, conn); code != 200 || out["saved"] != true {
 		t.Fatalf("%d %v", code, out)
@@ -508,7 +510,7 @@ func TestVPNConnections(t *testing.T) {
 	if sent = (*asked)[len(*asked)-1].Text; !strings.Contains(sent, "peer_address:\n") || !strings.Contains(sent, "- 192.0.2.45") {
 		t.Fatalf("vgwd was not given the list:\n%s", sent)
 	}
-	conn["peer_address"] = "192.0.2.44"
+	conn["peer_address"], conn["psk"] = "192.0.2.44", config.Redacted
 	// A new one needs its key.
 	conn["name"] = "new-one"
 	if code, out = e.call(webUID, "PUT", "/api/v1/vpn/new-one", tok, conn); out["saved"] != false {
@@ -518,7 +520,7 @@ func TestVPNConnections(t *testing.T) {
 	if code, out = e.call(webUID, "PUT", "/api/v1/vpn/new-one", tok, conn); out["saved"] != true {
 		t.Fatalf("%d %v", code, out)
 	}
-	if sent = (*asked)[len(*asked)-1].Text; !strings.Contains(sent, "a-freshly-typed-key") || !strings.Contains(sent, "the-real-secret-key") {
+	if sent = (*asked)[len(*asked)-1].Text; !strings.Contains(sent, "a-freshly-typed-key") || !strings.Contains(sent, "the-key-of-that-peer") {
 		t.Fatalf("one of the two keys is missing:\n%s", sent)
 	}
 	// The name in the address must be the name in the body.
@@ -649,14 +651,14 @@ func TestAccountsAreForSuperusers(t *testing.T) {
 	if code != 200 || len(out["accounts"].([]any)) != 2 || out["you"] != "root1" {
 		t.Fatalf("%d %v", code, out)
 	}
-	if code, out = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "create", "name": "newbie", "role": "operator", "password": pw}); code != 200 {
+	if code, out = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "create", "own_password": pw, "name": "newbie", "role": "operator", "password": pw}); code != 200 {
 		t.Fatalf("%d %v", code, out)
 	}
-	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "create", "name": "newbie", "role": "operator", "password": "short"}); code == 200 {
+	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "create", "own_password": pw, "name": "newbie", "role": "operator", "password": "short"}); code == 200 {
 		t.Fatal("a short password was accepted")
 	}
 	// Changing another account ends its sessions; one's own goes on.
-	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "role", "name": "adm", "role": "read-only"}); code != 200 {
+	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "role", "own_password": pw, "name": "adm", "role": "read-only"}); code != 200 {
 		t.Fatalf("role: %d", code)
 	}
 	if code, _ = e.call(webUID, "GET", "/api/v1/session", atok, nil); code != http.StatusUnauthorized {
@@ -665,7 +667,7 @@ func TestAccountsAreForSuperusers(t *testing.T) {
 	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "delete", "name": "root1"}); code == 200 {
 		t.Fatal("deleted the account in use")
 	}
-	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "role", "name": "root1", "role": "admin"}); code == 200 {
+	if code, _ = e.call(webUID, "POST", "/api/v1/accounts", stok, map[string]string{"action": "role", "own_password": pw, "name": "root1", "role": "admin"}); code == 200 {
 		t.Fatal("the last superuser gave the role up")
 	}
 	if code, _ = e.call(webUID, "GET", "/api/v1/session", stok, nil); code != 200 {
@@ -712,7 +714,7 @@ func TestPKIThroughTheAPI(t *testing.T) {
 	if code, _ = e.call(webUID, "POST", "/api/v1/pki", atok, map[string]any{"action": "issue", "name": "gw2", "ca": "site-ca", "sans": []string{"192.0.2.1"}}); code != 200 {
 		t.Fatalf("issue: %d", code)
 	}
-	if last := asked[len(asked)-1]; last.Sub != control.PKIIssue || last.CA != "site-ca" || last.SANs[0] != "192.0.2.1" {
+	if last := asked[len(asked)-1]; last.Sub != control.PKIIssue || last.Role != "admin" || last.CA != "site-ca" || last.SANs[0] != "192.0.2.1" {
 		t.Fatalf("%+v", last)
 	}
 	// Delete (D262): for those who may configure, with the kind handed on.
@@ -738,6 +740,39 @@ func TestPKIThroughTheAPI(t *testing.T) {
 	if len(asked) != n {
 		t.Fatalf("rubbish was passed on to vgwd: %+v", asked[n:])
 	}
+	// The key's type, where a CA or a certificate is made (D345); one
+	// that is not offered, or given to another action, is refused here.
+	if code, _ = e.call(webUID, "POST", "/api/v1/pki", atok, map[string]any{"action": "ca-create", "name": "pq-ca", "key_type": "mldsa87"}); code != 200 {
+		t.Fatalf("ca-create: %d", code)
+	}
+	if last := asked[len(asked)-1]; last.Sub != control.PKICACreate || last.KeyType != "mldsa87" {
+		t.Fatalf("%+v", last)
+	}
+	// ML-DSA-65 as well (the user, 2026-12-08).
+	for _, kt := range []string{"mldsa65"} {
+		if code, _ = e.call(webUID, "POST", "/api/v1/pki", atok, map[string]any{"action": "issue", "name": "gw-" + kt, "ca": "pq-ca", "key_type": kt}); code != 200 {
+			t.Fatalf("issue %s: %d", kt, code)
+		}
+		if last := asked[len(asked)-1]; last.Sub != control.PKIIssue || last.KeyType != kt {
+			t.Fatalf("%+v", last)
+		}
+	}
+	n = len(asked)
+	for _, body := range []map[string]any{
+		{"action": "ca-create", "name": "x", "key_type": "mldsa99"},
+		// ML-DSA-44 is not made (D346).
+		{"action": "ca-create", "name": "x", "key_type": "mldsa44"},
+		{"action": "issue", "name": "x", "ca": "pq-ca", "key_type": "mldsa44"},
+		{"action": "issue", "name": "x", "ca": "pq-ca", "key_type": "rsa2048"},
+		{"action": "revoke", "name": "01", "ca": "pq-ca", "key_type": "mldsa87"},
+	} {
+		if code, _ = e.call(webUID, "POST", "/api/v1/pki", atok, body); code != http.StatusBadRequest {
+			t.Errorf("%v: %d", body, code)
+		}
+	}
+	if len(asked) != n {
+		t.Fatalf("a key type not offered was passed on: %+v", asked[n:])
+	}
 }
 
 func TestAdminNetworksFilterAndConfirm(t *testing.T) {
@@ -758,10 +793,10 @@ func TestAdminNetworksFilterAndConfirm(t *testing.T) {
 	ro, _ := e.loginFully("ro")
 
 	// The admin networks go into the candidate, blanks dropped.
-	code, out := e.call(webUID, "PUT", "/api/v1/management", tok, map[string]any{"admin_networks": []string{" 10.30.0.0/16 ", "", "2001:db8::/32"}})
+	code, out := e.call(webUID, "PUT", "/api/v1/management", tok, map[string]any{"admin_networks": []string{" 172.30.0.0/16 ", "", "2001:db8::/32"}})
 	last := (*asked)[len(*asked)-1]
 	if code != 200 || out["saved"] != true || last.Op != control.OpLoad ||
-		!strings.Contains(last.Text, "admin_networks:\n    - 10.30.0.0/16\n    - 2001:db8::/32") || !strings.Contains(last.Text, "the-real-secret-key") {
+		!strings.Contains(last.Text, "admin_networks:\n    - 172.30.0.0/16\n    - 2001:db8::/32") || !strings.Contains(last.Text, "the-real-secret-key") {
 		t.Fatalf("%d %v\n%s", code, out, last.Text)
 	}
 	if code, _ := e.call(webUID, "PUT", "/api/v1/management", ro, map[string]any{"admin_networks": []string{}}); code != http.StatusForbidden {
@@ -944,14 +979,38 @@ func TestCryptoProfilesThroughTheAPI(t *testing.T) {
 		t.Errorf("a bad time: %d %v", code, out)
 	}
 	code, out = e.call(webUID, "PUT", "/api/v1/ipsec-profiles/p2-own", tok, map[string]any{"name": "p2-own", "encryption": []string{"aes256gcm16"}, "pfs_dh": "ecp384",
-		"lifetime": "30m", "anti_replay": true, "replay_window": 256})
-	if code != 200 || out["saved"] != true || !strings.Contains(sent(), "ipsec_profiles:") || !strings.Contains(sent(), "protocol: esp") || !strings.Contains(sent(), "window: 256") {
+		"additional_ke": []string{"mlkem1024"}, "pq_required": true, "lifetime": "30m", "anti_replay": true, "replay_window": 256})
+	if code != 200 || out["saved"] != true || !strings.Contains(sent(), "ipsec_profiles:") || !strings.Contains(sent(), "protocol: esp") || !strings.Contains(sent(), "window: 256") ||
+		!strings.Contains(sent(), "additional_ke:\n") || !strings.Contains(sent(), "- mlkem1024\n") || !strings.Contains(sent(), "pq_required: true") {
 		t.Fatalf("%d %v\n%s", code, out, sent())
+	}
+	// The built-ins of D333: CNSA 2.0's IPSec profile has ML-KEM-1024,
+	// required, and no IKE profile has IKEv1's DPD timeout.
+	_, out = e.call(webUID, "GET", "/api/v1/profiles", tok, nil)
+	for _, x := range out["ipsec"].([]any) {
+		if p := x.(map[string]any); p["name"] == "p2-NSA-CNSA2-GCM-256" && (fmt.Sprint(p["additional_ke"]) != "[mlkem1024]" || p["pq_required"] != true) {
+			t.Errorf("%v", p)
+		}
+	}
+	for _, x := range out["ike"].([]any) {
+		if p := x.(map[string]any); p["builtin"] == true && p["dpd_timeout"] != "0s" {
+			t.Errorf("%v", p)
+		}
 	}
 	if code, _ := e.call(webUID, "DELETE", "/api/v1/ipsec-profiles/p2-own", tok, nil); code != 200 || strings.Contains(sent(), "p2-own") {
 		t.Errorf("delete: %d\n%s", code, sent())
 	}
-	if code, _ := e.call(webUID, "DELETE", "/api/v1/ike-profiles/p1-swanctl-tui-Default", tok, nil); code != 404 {
+	// A built-in's name is refused before anything is stored: a name a
+	// built-in took later would be renamed when the candidate is read
+	// (D339), and the commit would not refuse it.
+	before = len(*asked)
+	for path, name := range map[string]string{"/api/v1/ike-profiles/": "p1-Roswell-Default", "/api/v1/ipsec-profiles/": "p2-NSA-CNSA1-GCM-256"} {
+		code, out = e.call(webUID, "PUT", path+name, tok, map[string]any{"name": name, "lifetime": "1h"})
+		if code != 200 || out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "this is the name of a built-in profile") || len(*asked) != before {
+			t.Errorf("a built-in's name: %d %v", code, out)
+		}
+	}
+	if code, _ := e.call(webUID, "DELETE", "/api/v1/ike-profiles/p1-Roswell-Default", tok, nil); code != 404 {
 		t.Errorf("a built-in profile was deleted: %d", code)
 	}
 }
@@ -1273,7 +1332,7 @@ func TestTheAccountsFollowTheOtherMember(t *testing.T) {
 	if _, err := b.s.Accounts.Get("bob"); err == nil {
 		t.Error("gateway 2 still has its own account")
 	}
-	if _, err := b.s.Accounts.CheckPasswordOf("alice", pw); err != nil {
+	if _, err := b.s.Accounts.CheckPasswordOf("alice", pw, here); err != nil {
 		t.Errorf("gateway 1's account does not work on gateway 2: %v", err)
 	}
 	b.s.mu.Lock()
@@ -1365,7 +1424,7 @@ func TestManagementSettingsAreSavedInTheCandidate(t *testing.T) {
 		case control.OpOverview:
 			return &control.Response{OK: true, Overview: &control.Overview{Hostname: "gw1"}}, nil
 		case control.OpSystem:
-			return &control.Response{OK: true, System: &control.SystemNow{Hostname: "gw1", Device: "enX0", Addresses: []string{"10.30.10.111/24"}}}, nil
+			return &control.Response{OK: true, System: &control.SystemNow{Hostname: "gw1", Device: "enX0", Addresses: []string{"172.30.10.111/24"}}}, nil
 		}
 		return &control.Response{OK: true}, nil
 	}
@@ -1378,27 +1437,27 @@ func TestManagementSettingsAreSavedInTheCandidate(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 	// The two halves are saved one at a time and do not disturb each other.
-	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "names", "hostname": " GW-One ", "dns_servers": []string{"10.20.10.31", " "}}); code != 200 || out["saved"] != true {
+	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "names", "hostname": " GW-One ", "dns_servers": []string{"172.31.10.31", " "}}); code != 200 || out["saved"] != true {
 		t.Fatalf("%d %v", code, out)
 	}
-	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "interface", "label": "Mgmt", "addresses": []string{"10.30.10.111/24"}, "allow": []string{"https", "ssh", "ping"}}); code != 200 {
+	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "interface", "label": "Mgmt", "addresses": []string{"172.30.10.111/24"}, "allow": []string{"https", "ssh", "ping"}}); code != 200 {
 		t.Fatalf("%d %v", code, out)
 	}
 	// A further management interface with an address, closed to SSH and ping.
 	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "interface", "label": "Mgmt-02", "addresses": []string{"10.31.0.5/24"}, "allow": []string{"https"}}); code != 200 {
 		t.Fatalf("%d %v", code, out)
 	}
-	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "routes", "gateways": []string{"10.30.10.1"},
-		"static_routes": []map[string]string{{"destination": "10.99.0.0/16", "gateway": "10.30.10.9", "comment": "monitoring"}, {"destination": " ", "gateway": ""}}}); code != 200 {
+	if code, out = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "routes", "gateways": []string{"172.30.10.1"},
+		"static_routes": []map[string]string{{"destination": "10.99.0.0/16", "gateway": "172.30.10.9", "comment": "monitoring"}, {"destination": " ", "gateway": ""}}}); code != 200 {
 		t.Fatalf("%d %v", code, out)
 	}
-	if !strings.Contains(text, "label: Mgmt-02") || !strings.Contains(text, "Mgmt-02:\n") || strings.Contains(text, "          Mgmt:") || !strings.Contains(text, "- 10.30.10.1\n") {
+	if !strings.Contains(text, "label: Mgmt-02") || !strings.Contains(text, "Mgmt-02:\n") || strings.Contains(text, "          Mgmt:") || !strings.Contains(text, "- 172.30.10.1\n") {
 		t.Errorf("a closed service is recorded for the interface it is closed on only:\n%s", text)
 	}
 	if code, _ = e.call(webUID, "PUT", "/api/v1/system", "tok", map[string]any{"part": "interface", "label": "OUT-0001"}); code != 400 {
 		t.Errorf("a data interface was taken for a management interface: %d", code)
 	}
-	for _, want := range []string{"hostname: gw-one", "10.30.10.111/24", "destination: 10.99.0.0/16", "comment: monitoring", "dns_servers:"} {
+	for _, want := range []string{"hostname: gw-one", "172.30.10.111/24", "destination: 10.99.0.0/16", "comment: monitoring", "dns_servers:"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the candidate lacks %q:\n%s", want, text)
 		}
@@ -1686,10 +1745,10 @@ func TestSNMPThroughTheAPI(t *testing.T) {
 		t.Errorf("a new user without passphrases: %d", code)
 	}
 	// The settings keep the users.
-	if code, _ := e.call(webUID, "PUT", "/api/v1/snmp", admin, map[string]any{"enabled": true, "contact": "noc", "location": "Rack 4", "managers": []string{"10.30.10.5"}}); code != 200 {
+	if code, _ := e.call(webUID, "PUT", "/api/v1/snmp", admin, map[string]any{"enabled": true, "contact": "noc", "location": "Rack 4", "managers": []string{"172.30.10.5"}}); code != 200 {
 		t.Fatalf("settings: %d", code)
 	}
-	if !strings.Contains(held, "enabled: true") || !strings.Contains(held, "- 10.30.10.5") || !strings.Contains(held, "name: nms") {
+	if !strings.Contains(held, "enabled: true") || !strings.Contains(held, "- 172.30.10.5") || !strings.Contains(held, "name: nms") {
 		t.Errorf("after the settings:\n%s", held)
 	}
 	if code, _ := e.call(webUID, "DELETE", "/api/v1/snmp/users/nobody", admin, nil); code != http.StatusNotFound {
@@ -1822,6 +1881,17 @@ func TestPKISignThroughTheAPI(t *testing.T) {
 		t.Fatalf("revoke: %d", code)
 	}
 	if last := asked[len(asked)-1]; last.Sub != control.PKIRevoke || last.CA != "site-ca" || last.Name != "1F" {
+		t.Fatalf("%+v", last)
+	}
+	// A CA's revocation list signed again now (D342): admins, as revoking.
+	renew := map[string]any{"action": "renew-crl", "name": "site-ca"}
+	if code, _ := e.call(webUID, "POST", "/api/v1/pki", rtok, renew); code != http.StatusForbidden {
+		t.Fatalf("read-only signed a CRL: %d", code)
+	}
+	if code, _ := e.call(webUID, "POST", "/api/v1/pki", atok, renew); code != 200 {
+		t.Fatalf("renew-crl: %d", code)
+	}
+	if last := asked[len(asked)-1]; last.Sub != control.PKIRenewCRL || last.Name != "site-ca" {
 		t.Fatalf("%+v", last)
 	}
 }

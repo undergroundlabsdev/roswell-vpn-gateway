@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,14 @@ type gateway struct {
 	// the admin accounts; nil state: the API server has not reported
 	accounts []byte
 	acc      *ConfigState
+	// the SSH keys of those accounts (D362), one letter each; nil state: a
+	// release before 1.12, which knows none
+	keys string
+	full *ConfigState
+	// used: the codes the other member told of (D363); takesUsed: it knows
+	// the message
+	used      []UsedCode
+	takesUsed bool
 }
 
 func newGateway(t *testing.T, name, password string) *gateway {
@@ -79,14 +88,20 @@ func (g *gateway) Info() (Info, error) {
 		a.Hash = HashOf(g.accounts)
 		acc = &a
 	}
-	return Info{Release: g.release, FIPS: g.fips, HasCAKey: id.HasCAKey, Config: cfg, PKI: certs, Accounts: acc, Me: Member{UUID: id.UUID, Name: g.name, Addresses: []string{"127.0.0.1"}}}, nil
+	var full *ConfigState
+	if g.full != nil {
+		f := *g.full
+		f.Hash = AccountsKeysHash(g.accounts, []byte(g.keys))
+		full = &f
+	}
+	return Info{Release: g.release, FIPS: g.fips, HasCAKey: id.HasCAKey, Config: cfg, PKI: certs, Accounts: acc, AccountsKeys: full, UsedCodes: g.takesUsed, Me: Member{UUID: id.UUID, Name: g.name, Addresses: []string{"127.0.0.1"}}}, nil
 }
 
 func (g *gateway) Proof(exp []byte, cert, role string) ([]byte, error) {
 	return Proof(g.password, exp, cert, role), nil
 }
 
-func (g *gateway) Verify(exp []byte, cert, role string, proof []byte) (string, error) {
+func (g *gateway) Verify(exp []byte, cert, role string, proof []byte, from string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.fails >= EnrolAttempts {
@@ -200,13 +215,21 @@ func (g *gateway) PKISynced(hash string) error {
 	return nil
 }
 
-func (g *gateway) AccountsOut(atLeast int) (AccountsBundle, error) {
+func (g *gateway) AccountsOut(atLeast int, withKeys bool) (AccountsBundle, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.acc.Revision < atLeast {
-		g.acc.Revision = atLeast
+	st := g.acc
+	if withKeys {
+		st = g.full
 	}
-	return AccountsBundle{Revision: g.acc.Revision, Force: g.acc.Force, Data: g.accounts}, nil
+	if st.Revision < atLeast {
+		st.Revision = atLeast
+	}
+	b := AccountsBundle{Revision: st.Revision, Force: st.Force, Data: g.accounts, WithKeys: withKeys}
+	if withKeys {
+		b.Keys = []byte(g.keys)
+	}
+	return b, nil
 }
 
 func (g *gateway) AccountsIn(b AccountsBundle) (string, error) {
@@ -215,11 +238,31 @@ func (g *gateway) AccountsIn(b AccountsBundle) (string, error) {
 	if g.acc == nil {
 		return "", errors.New("the web service on this member does not answer")
 	}
-	if !(g.acc.Adopt || b.Force || HashOf(g.accounts) == g.acc.Synced) {
+	if b.WithKeys && g.full == nil {
+		return "", errors.New("accounts with keys for a release that knows none")
+	}
+	st, hash := g.acc, HashOf(g.accounts)
+	if b.WithKeys {
+		st, hash = g.full, AccountsKeysHash(g.accounts, []byte(g.keys))
+	}
+	if !(st.Adopt || b.Force || b.Merge || hash == st.Synced) {
 		return "", errors.New("this member's accounts have changed")
 	}
 	g.accounts = b.Data
 	g.acc = &ConfigState{Revision: b.Revision, Synced: HashOf(b.Data)}
+	if b.WithKeys {
+		g.full = &ConfigState{Revision: b.Revision, Synced: b.Hash()}
+		if b.Merge {
+			for _, k := range g.keys {
+				if !strings.ContainsRune(string(b.Keys), k) {
+					b.Keys = append(b.Keys, byte(k))
+					g.full.Revision++
+				}
+			}
+			slices.Sort(b.Keys)
+		}
+		g.keys = string(b.Keys)
+	}
 	g.order = append(g.order, "accounts")
 	return "taken on " + g.name, nil
 }
@@ -264,6 +307,16 @@ func (g *gateway) DiagOut(request []byte) ([]byte, error) {
 	return append([]byte("ran "), request...), nil
 }
 
+func (g *gateway) UsedCodesIn(used []UsedCode) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.refuse != "" {
+		return errors.New(g.refuse)
+	}
+	g.used = append(g.used, used...)
+	return nil
+}
+
 func (g *gateway) StatusOut() ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -273,9 +326,13 @@ func (g *gateway) StatusOut() ([]byte, error) {
 	return []byte(`{"name":"` + g.name + `","tunnels":3}`), nil
 }
 
-func (g *gateway) AccountsSynced(hash string) error {
+func (g *gateway) AccountsSynced(hash string, withKeys bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if withKeys {
+		g.full.Synced, g.full.Force, g.full.Adopt = hash, false, false
+		hash = HashOf(g.accounts)
+	}
 	g.acc.Synced, g.acc.Force, g.acc.Adopt = hash, false, false
 	return nil
 }
@@ -483,7 +540,7 @@ func TestJoinCodes(t *testing.T) {
 
 type acceptAny struct{ *gateway }
 
-func (a acceptAny) Verify([]byte, string, string, []byte) (string, error) {
+func (a acceptAny) Verify([]byte, string, string, []byte, string) (string, error) {
 	a.gateway.token = "t"
 	return "t", nil
 }
@@ -566,15 +623,15 @@ func TestOnlyTheOtherMemberIsAnswered(t *testing.T) {
 }
 
 func TestAddressesAndSubnets(t *testing.T) {
-	got := Order([]string{"10.30.103.12", "fe80::1", "fd00:7ac0::12", "::1", "bad", "2001:db8::12"})
-	if fmt.Sprint(got) != "[fd00:7ac0::12 2001:db8::12 10.30.103.12]" {
+	got := Order([]string{"172.30.103.12", "fe80::1", "fd00:7ac0::12", "::1", "bad", "2001:db8::12"})
+	if fmt.Sprint(got) != "[fd00:7ac0::12 2001:db8::12 172.30.103.12]" {
 		t.Errorf("%v", got)
 	}
-	own := []netip.Prefix{netip.MustParsePrefix("10.30.103.11/24"), netip.MustParsePrefix("fd00:7ac0::11/64")}
+	own := []netip.Prefix{netip.MustParsePrefix("172.30.103.11/24"), netip.MustParsePrefix("fd00:7ac0::11/64")}
 	for addr, want := range map[string]bool{
-		"10.30.103.12": true, "fd00:7ac0::12": true,
-		"10.30.103.11": false, // its own address
-		"10.30.104.12": false, "2001:db8::1": false,
+		"172.30.103.12": true, "fd00:7ac0::12": true,
+		"172.30.103.11": false, // its own address
+		"172.30.104.12": false, "2001:db8::1": false,
 	} {
 		if InSubnets(netip.MustParseAddr(addr), own) != want {
 			t.Errorf("%s: want %v", addr, want)
@@ -618,6 +675,9 @@ var statusAddr = map[*gateway]func() ([]byte, bool, error){}
 // assetsAddr asks the other member for the pictures a gateway wants.
 var assetsAddr = map[*gateway]func() (int, bool, error){}
 
+// usedAddr tells the other member of codes that were used.
+var usedAddr = map[*gateway]func(...UsedCode) (bool, error){}
+
 func clustered(t *testing.T) (a, b *gateway, aToB, bToA func() Sync) {
 	t.Helper()
 	a, b = newGateway(t, "gw1", "correct horse battery"), newGateway(t, "gw2", "correct horse battery")
@@ -644,6 +704,10 @@ func clustered(t *testing.T) (a, b *gateway, aToB, bToA func() Sync) {
 		me, _ := a.Info()
 		wanted, _ := a.AssetsWanted()
 		return assetsOver(addrB.String(), clientConfig(pairA, idA.CA, idB.UUID), me, wanted, a)
+	}
+	usedAddr[a] = func(used ...UsedCode) (bool, error) {
+		me, _ := a.Info()
+		return usedCodesOver(addrB.String(), clientConfig(pairA, idA.CA, idB.UUID), me, used)
 	}
 	statusAddr[a] = func() ([]byte, bool, error) {
 		me, _ := a.Info()
@@ -906,6 +970,99 @@ func TestTheAccountsFollowTheMemberThatChangedThem(t *testing.T) {
 	}
 }
 
+// The SSH keys travel with the accounts once both members know them. Until
+// then the accounts go as they always have, whatever keys the newer member
+// has; the first time both do, each adds the other's (D362).
+func TestTheKeysOfAMixedCluster(t *testing.T) {
+	a, b, aToB, bToA := clustered(t)
+	a.text, b.text = []byte("same"), []byte("same")
+	a.cfg, b.cfg = ConfigState{Revision: 1, Synced: HashOf(a.text)}, ConfigState{Revision: 1, Synced: HashOf(b.text)}
+	a.accounts, b.accounts = []byte(`[alice bob]`), []byte(`[alice bob]`)
+	in := HashOf(a.accounts)
+	// gw1 is upgraded and has a key; gw2 runs 1.11 still.
+	a.acc, b.acc = &ConfigState{Revision: 7, Synced: in}, &ConfigState{Revision: 7, Synced: in}
+	a.full, a.keys = &ConfigState{Revision: 7}, "k"
+	for _, visit := range []func() Sync{aToB, bToA} {
+		if s := visit(); s.AccountsAction != ActNone {
+			t.Fatalf("a key on the newer member alone: %+v", s)
+		}
+	}
+	// A change on either side still reaches the other.
+	b.accounts = []byte(`[alice bob carol]`)
+	b.acc.Revision++
+	if s := bToA(); s.AccountsAction != ActPush || s.AccountsResult != "taken on gw1" || string(a.accounts) != `[alice bob carol]` || a.keys != "k" {
+		t.Fatalf("from 1.11: %+v, keys %q", s, a.keys)
+	}
+	a.accounts = []byte(`[alice bob]`)
+	a.acc.Revision++
+	if s := aToB(); s.AccountsAction != ActPush || s.AccountsResult != "taken on gw2" || string(b.accounts) != `[alice bob]` {
+		t.Fatalf("to 1.11: %+v", s)
+	}
+	// gw2 is upgraded too, with a key of its own from its home directory.
+	b.full, b.keys = &ConfigState{Revision: 9}, "m"
+	if s := aToB(); s.AccountsAction != ActPush || s.AccountsResult != "taken on gw2" || b.keys != "km" || a.keys != "k" {
+		t.Fatalf("the first time both know keys: %+v, gw2 has %q", s, b.keys)
+	}
+	if s := bToA(); s.AccountsAction != ActPush || a.keys != "km" {
+		t.Fatalf("the rest comes back: %+v, gw1 has %q", s, a.keys)
+	}
+	for _, visit := range []func() Sync{aToB, bToA} {
+		if s := visit(); s.AccountsAction != ActNone {
+			t.Fatalf("not in step: %+v", s)
+		}
+	}
+	// From now on a key that is removed is removed on both.
+	a.keys = "m"
+	a.full.Revision++
+	if s := bToA(); s.AccountsAction != ActWait {
+		t.Fatalf("%+v", s)
+	}
+	if s := aToB(); s.AccountsAction != ActPush || b.keys != "m" {
+		t.Fatalf("a removed key: %+v, gw2 has %q", s, b.keys)
+	}
+	// Both changed their keys while apart: they are put together, and nobody
+	// has to choose (D364).
+	a.keys, b.keys = "a", "b"
+	a.full.Revision++
+	b.full.Revision++
+	if s := aToB(); s.AccountsAction != ActPush || !strings.Contains(b.keys, "a") || !strings.Contains(b.keys, "b") {
+		t.Fatalf("%+v, gw2 has %q", s, b.keys)
+	}
+	if s := bToA(); s.AccountsAction != ActPush || a.keys != b.keys {
+		t.Fatalf("%+v, gw1 has %q, gw2 %q", s, a.keys, b.keys)
+	}
+	// Both changed the accounts: an admin chooses, and the keys go with them.
+	a.accounts, b.accounts = []byte(`[alice]`), []byte(`[bob]`)
+	a.keys, b.keys = "", "mx"
+	for _, st := range []*ConfigState{a.acc, a.full, b.acc, b.full} {
+		st.Revision++
+	}
+	if s := aToB(); s.AccountsAction != ActConflict || b.keys != "mx" {
+		t.Fatalf("%+v", s)
+	}
+	b.full.Force = true
+	if s := bToA(); s.AccountsAction != ActPush || a.keys != "mx" {
+		t.Fatalf("%+v, gw1 has %q", s, a.keys)
+	}
+}
+
+// A member that joins takes the cluster's accounts with their keys and
+// keeps none of its own (D362).
+func TestANewMemberKeepsNoKeys(t *testing.T) {
+	a, b, aToB, bToA := clustered(t)
+	a.text, b.text = []byte("same"), []byte("same")
+	a.cfg, b.cfg = ConfigState{Revision: 1, Synced: HashOf(a.text)}, ConfigState{Revision: 1, Synced: HashOf(b.text)}
+	a.accounts, b.accounts = []byte(`[admin]`), []byte(`[admin of gw2]`)
+	a.acc, a.full, a.keys = &ConfigState{Revision: 2}, &ConfigState{Revision: 2}, ""
+	b.acc, b.full, b.keys = &ConfigState{Revision: 5, Adopt: true}, &ConfigState{Revision: 5, Adopt: true}, "x"
+	if s := bToA(); s.AccountsAction != ActWait {
+		t.Fatalf("%+v", s)
+	}
+	if s := aToB(); s.AccountsAction != ActPush || b.keys != "" || string(b.accounts) != `[admin]` {
+		t.Fatalf("%+v, gw2 has %s with %q", s, b.accounts, b.keys)
+	}
+}
+
 func TestOneMemberAsksTheOtherForItsStatus(t *testing.T) {
 	a, b, _, _ := clustered(t)
 	ask := statusAddr[a]
@@ -926,6 +1083,36 @@ func TestOneMemberAsksTheOtherForItsStatus(t *testing.T) {
 	b.refuse, b.release = "", "2.0.0"
 	if got, answered, err := ask(); err != nil || !answered || string(got) != `{"name":"gw2","tunnels":3}` {
 		t.Fatalf("a member of another release: %s %v %v", got, answered, err)
+	}
+}
+
+// F32 (D363): a code that was used goes to the other member by itself,
+// without the accounts; a member of a release before 1.12, which would
+// refuse the message, is sent none, and that is no failure.
+func TestAUsedCodeIsToldToTheOtherMember(t *testing.T) {
+	a, b, aToB, _ := clustered(t)
+	tell := usedAddr[a]
+	if answered, err := tell(UsedCode{Name: "alice", Step: 7}); err != nil || !answered || len(b.used) != 0 {
+		t.Fatalf("to a member that does not know it: %v %v %v", answered, err, b.used)
+	}
+	b.takesUsed = true
+	if answered, err := tell(UsedCode{Name: "alice", Step: 7}, UsedCode{Name: "bob", Step: 8}); err != nil || !answered || fmt.Sprint(b.used) != "[{alice  7} {bob  8}]" {
+		t.Fatalf("%v %v %v", answered, err, b.used)
+	}
+	if b.taken != 0 || b.pkiTaken != 0 || len(b.order) != 0 {
+		t.Errorf("more than that travelled: %v", b.order)
+	}
+	b.refuse = "not now"
+	if answered, err := tell(UsedCode{Name: "alice", Step: 9}); err == nil || !answered || !strings.Contains(err.Error(), "not now") {
+		t.Errorf("a refusal: %v %v", answered, err)
+	}
+	b.refuse = ""
+	if answered, err := tell(make([]UsedCode, MaxUsedCodes+1)...); err == nil || !answered {
+		t.Errorf("too many at once were taken: %v %v", answered, err)
+	}
+	// The members talk on as before.
+	if s := aToB(); s.Action == ActConflict {
+		t.Errorf("%+v", s)
 	}
 }
 

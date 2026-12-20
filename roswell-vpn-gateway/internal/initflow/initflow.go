@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,6 +26,11 @@ import (
 
 // ErrChecks means a check failed; the report says which.
 var ErrChecks = errors.New("the checks failed; nothing was changed")
+
+// ErrConverted means that the machine is a gateway already. The steps are
+// for a machine that is not: the ports would be set aside as unused, and
+// the running vgwd would not put them back (D362).
+var ErrConverted = errors.New("this machine is a Roswell VPN Gateway already; nothing was changed")
 
 // Conversion is one run: what was found, what will be done, and, as the
 // steps run, what came of them.
@@ -62,6 +66,9 @@ type Conversion struct {
 // Prepare runs the checks and makes the plan. Nothing is changed. With
 // failed checks it returns the conversion, for its report, and ErrChecks.
 func Prepare(ctx context.Context, lx *platform.Linux) (*Conversion, error) {
+	if lx.EnabledAtBoot() {
+		return nil, ErrConverted
+	}
 	rep, err := preflight.Run(ctx, lx, lx)
 	if err != nil {
 		return nil, err
@@ -133,6 +140,8 @@ func (c *Conversion) Steps() []Step {
 		{"Encrypt the swap space", c.swap},
 		{"Harden the system", c.harden},
 		{"Start the confirmation timer", c.arm},
+		// After the timer: what it undoes must not be without it.
+		{"Let SSH take keys only", c.ssh},
 		{"Start the gateway at every boot", c.atBoot},
 		{"Start the gateway", c.start},
 	}
@@ -156,12 +165,17 @@ func (c *Conversion) place(ctx context.Context) ([]string, error) {
 // identity makes the gateway UUID, ClusterCA, gateway certificate and web
 // UI certificate (INSTALL §4). A re-run finds them and creates nothing.
 func (c *Conversion) identity(context.Context) ([]string, error) {
-	name, _ := os.Hostname()
-	var addrs []netip.Addr
-	for _, a := range c.Management.Addrs {
-		addrs = append(addrs, a.Addr())
+	// The host name and full name as setup set them (D355).
+	name, fqdn := c.lx.HostNames()
+	// The addresses vgwd keeps the certificate to (D355), so that it does
+	// not make it again at its first start.
+	addrs := c.lx.StableAddrs(c.Management.Name)
+	if len(addrs) == 0 {
+		for _, a := range c.Management.Addrs {
+			addrs = append(addrs, a.Addr())
+		}
 	}
-	id, err := identity.Ensure(c.lx.StateDir, identity.Host{Name: name, Addrs: addrs}, time.Now())
+	id, err := identity.Ensure(c.lx.StateDir, identity.Host{Name: name, FQDN: fqdn, Addrs: addrs}, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("gateway identity: %w", err)
 	}
@@ -176,9 +190,10 @@ func (c *Conversion) identity(context.Context) ([]string, error) {
 	return notes, nil
 }
 
-// swap encrypts every swap area with a key that changes at every start, or
-// switches it off where that is not possible (D98). vgwd opens it; this
-// only takes it away from the operating system and records it.
+// swap encrypts every swap area with a key that changes at every boot, or
+// switches it off where that is not possible (D98). The init system opens
+// it, now and at every boot (D327); the record is for an upgrade and the
+// undo.
 func (c *Conversion) swap(ctx context.Context) ([]string, error) {
 	areas, err := c.lx.SwapAreas(ctx)
 	if err != nil {
@@ -252,6 +267,16 @@ func (c *Conversion) arm(context.Context) ([]string, error) {
 		return nil, fmt.Errorf("start the confirm timer: %w", err)
 	}
 	return []string{fmt.Sprintf("to be confirmed within %s, before %s", Plain(c.Timeout), c.Deadline.Format("15:04:05"))}, nil
+}
+
+// ssh: a public key and nothing else, for every user of the machine
+// (D362). The undo of the conversion takes it back.
+func (c *Conversion) ssh(ctx context.Context) ([]string, error) {
+	notes, err := c.lx.KeysOnlySSH(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("SSH: %w", err)
+	}
+	return append([]string{"SSH takes a public key and no password from now on; the console is as it was"}, notes...), nil
 }
 
 func (c *Conversion) start(ctx context.Context) ([]string, error) {

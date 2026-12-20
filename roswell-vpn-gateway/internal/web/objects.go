@@ -43,12 +43,13 @@ type ikeProf struct {
 	Fragmentation bool     `json:"fragmentation"`
 	DPD           bool     `json:"dpd"`
 	DPDInterval   string   `json:"dpd_interval"`
-	DPDTimeout    string   `json:"dpd_timeout"`
-	DPDAction     string   `json:"dpd_action"`
-	Aggressive    bool     `json:"aggressive"`
-	Comment       string   `json:"comment"`
-	Builtin       bool     `json:"builtin"`
-	UsedBy        []string `json:"used_by"`
+	// No DPD timeout: it is IKEv1's (D328), and the form has no field for
+	// it (D333). Saving a profile drops one an earlier release kept.
+	DPDAction  string   `json:"dpd_action"`
+	Aggressive bool     `json:"aggressive"`
+	Comment    string   `json:"comment"`
+	Builtin    bool     `json:"builtin"`
+	UsedBy     []string `json:"used_by"`
 }
 
 // VersionText is the IKE version in words.
@@ -67,6 +68,8 @@ type ipsecProf struct {
 	Encryption   []string `json:"encryption"`
 	Integrity    []string `json:"integrity"`
 	PFSDH        string   `json:"pfs_dh"`
+	AdditionalKE []string `json:"additional_ke"`
+	PQRequired   bool     `json:"pq_required"`
 	Lifetime     string   `json:"lifetime"`
 	AntiReplay   bool     `json:"anti_replay"`
 	ReplayWindow int      `json:"replay_window"`
@@ -112,8 +115,9 @@ func (d *profData) Labels(names []string) string {
 // Lacks names the algorithms among the given ones that the strongSwan
 // installed on this gateway does not have, "" when it has them all (D278).
 // It is asked about what the IKE daemon negotiates with: everything of an
-// IKE Crypto Profile, and of an IPSec one the group for new keys. What
-// encrypts the traffic in the tunnel is the kernel's.
+// IKE Crypto Profile, and of an IPSec one the key exchanges for new keys
+// (the PFS group and its post-quantum method). What encrypts the traffic
+// in the tunnel is the kernel's.
 func (d *profData) Lacks(lists ...[]string) string {
 	var out []string
 	seen := map[string]bool{}
@@ -127,8 +131,9 @@ func (d *profData) Lacks(lists ...[]string) string {
 	return strings.Join(out, ", ")
 }
 
-// LacksOne is Lacks for one keyword.
-func (d *profData) LacksOne(name string) string { return d.Lacks([]string{name}) }
+// LacksIPsec is Lacks for an IPSec Crypto Profile: its key exchanges for
+// new keys.
+func (d *profData) LacksIPsec(p ipsecProf) string { return d.Lacks([]string{p.PFSDH}, p.AdditionalKE) }
 
 // Label is the shown name of one algorithm keyword.
 func (d *profData) Label(name string) string {
@@ -180,7 +185,15 @@ func (d *profData) Integrities() []algChoice {
 }
 
 func (d *profData) DHGroups() []algChoice { return choices(d.Algorithms.DH, d.FormIKE.DH) }
-func (d *profData) PQs() []algChoice      { return choices(d.Algorithms.PQ, d.FormIKE.AdditionalKE) }
+
+// PQs are the post-quantum methods: of the IKE SA in an IKE profile, of a
+// rekey in an IPSec profile (D333).
+func (d *profData) PQs() []algChoice {
+	if d.Kind == "ike" {
+		return choices(d.Algorithms.PQ, d.FormIKE.AdditionalKE)
+	}
+	return choices(d.Algorithms.PQ, d.FormIPsec.AdditionalKE)
+}
 
 func (s *Server) loadProfiles(tok string, p *page, kind string) *profData {
 	d := &profData{Kind: kind}
@@ -296,7 +309,7 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request) {
 		version, _ := strconv.Atoi(f("version"))
 		ike = ikeProf{Name: name, Version: version, Encryption: r.PostForm["encryption"], Integrity: r.PostForm["integrity"], DH: r.PostForm["dh"],
 			AdditionalKE: r.PostForm["additional_ke"], PQRequired: on("pq_required"), Lifetime: f("lifetime"), ForceEncap: on("force_encap"),
-			Fragmentation: on("fragmentation"), DPD: on("dpd"), DPDInterval: f("dpd_interval"), DPDTimeout: f("dpd_timeout"), DPDAction: f("dpd_action"),
+			Fragmentation: on("fragmentation"), DPD: on("dpd"), DPDInterval: f("dpd_interval"), DPDAction: f("dpd_action"),
 			Aggressive: on("aggressive"), Comment: f("comment")}
 		for _, l := range []*[]string{&ike.Encryption, &ike.Integrity, &ike.DH, &ike.AdditionalKE} {
 			if *l == nil {
@@ -306,9 +319,10 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request) {
 		form = ike
 	} else {
 		window, _ := strconv.Atoi(f("replay_window"))
-		esp = ipsecProf{Name: name, Encryption: r.PostForm["encryption"], Integrity: r.PostForm["integrity"], PFSDH: f("pfs_dh"), Lifetime: f("lifetime"),
+		esp = ipsecProf{Name: name, Encryption: r.PostForm["encryption"], Integrity: r.PostForm["integrity"], PFSDH: f("pfs_dh"),
+			AdditionalKE: r.PostForm["additional_ke"], PQRequired: on("pq_required"), Lifetime: f("lifetime"),
 			AntiReplay: on("anti_replay"), ReplayWindow: window, CopyDF: on("copy_df"), CopyTOS: on("copy_tos"), Comment: f("comment")}
-		for _, l := range []*[]string{&esp.Encryption, &esp.Integrity} {
+		for _, l := range []*[]string{&esp.Encryption, &esp.Integrity, &esp.AdditionalKE} {
 			if *l == nil {
 				*l = []string{}
 			}

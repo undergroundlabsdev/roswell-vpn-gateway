@@ -4,6 +4,7 @@
 package config
 
 import (
+	"maps"
 	"net"
 	"net/netip"
 	"regexp"
@@ -89,7 +90,9 @@ func (l *LDAP) LoginAttributeOf() string {
 // SuperuserParts reports which parts of the configuration that only a
 // superuser may change differ between c and o (D293): where admins are
 // known beside the gateway (LDAP, RADIUS, TACACS+, and their roles),
-// and the notice on the login page. The raw editor and anything else that
+// the notice and the pictures on the login page, and the scheduled
+// backups. Every page that is a superuser's alone and sets part of the
+// configuration has its part here (a test holds this to it). The raw editor and anything else that
 // replaces the whole configuration asks this of the candidate it replaces.
 func (c *Config) SuperuserParts(o *Config) []string {
 	var out []string
@@ -117,12 +120,59 @@ func (c *Config) SuperuserParts(o *Config) []string {
 	if !same(c.LoginNotice, o.LoginNotice) {
 		out = append(out, "the login notice")
 	}
+	if !maps.Equal(c.LoginImages, o.LoginImages) {
+		out = append(out, "the login page's pictures")
+	}
 	// A backup is a gateway bundle, with the gateway's keys (D320).
 	if !same(c.Backups, o.Backups) {
 		out = append(out, "the scheduled backups")
 	}
+	// Which host a login is sent to (D361), on every member of a cluster.
+	if c.AsksByMD5() || o.AsksByMD5() {
+		mine, theirs := map[string]string{}, map[string]string{}
+		for _, v := range c.EveryView() {
+			mine[v.Gateway()] = v.System.Steering()
+		}
+		for _, v := range o.EveryView() {
+			theirs[v.Gateway()] = v.System.Steering()
+		}
+		differ := false
+		for g, s := range mine {
+			differ = differ || s != theirs[g]
+		}
+		for g, s := range theirs {
+			differ = differ || s != mine[g]
+		}
+		if differ {
+			out = append(out, SteeringPart)
+		}
+	}
 	return out
 }
+
+// SteeringPart names what of the management settings is a superuser's to
+// change while logins go to a RADIUS or TACACS+ server (D361).
+const SteeringPart = "the management networks, routes, default gateways and name servers while RADIUS or TACACS+ authentication is enabled"
+
+// AsksByMD5 reports whether admins are asked of a server that proves
+// itself with a shared secret through MD5 alone (D361). Whoever can send
+// such a request to a host of their own can guess the secret there, at
+// leisure, and then answer as the server; LDAP's servers prove themselves
+// with a certificate.
+func (c *Config) AsksByMD5() bool { return c.RADIUSOn() != nil || c.TACACSOn() != nil }
+
+// MinAuthSecret is how long a new secret shared with a RADIUS or TACACS+
+// server must be (D361). One stored before may be shorter: it goes on
+// working, and is warned of.
+const MinAuthSecret = 16
+
+// ShortSecret reports whether a stored secret is shorter than a new one
+// may be.
+func ShortSecret(s string) bool { return s != "" && s != Redacted && len(s) < MinAuthSecret }
+
+// pkiName is a name something in the PKI can have, and no path
+// (pkistore.SafeName, which a test holds this to).
+var pkiName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
 // LDAPOn returns the directory when admins are asked of one.
 func (c *Config) LDAPOn() *LDAP {
@@ -189,6 +239,9 @@ func (c *Config) validateAdminAuth(ps *problems) {
 	}
 	if s := l.SecurityOf(); s != LDAPS && s != LDAPStartTLS {
 		ps.add(where, "the connection is protected by ldaps or starttls")
+	}
+	if l.TrustedCA != "" && !pkiName.MatchString(l.TrustedCA) {
+		ps.add(where, "%q is not the name of a trusted CA", l.TrustedCA)
 	}
 	if (l.BindDN == "") != (l.BindPassword == "") {
 		ps.add(where, "the account to search with needs both its distinguished name and its password, or neither")

@@ -402,7 +402,7 @@ func (s *Server) asPathListPut(w http.ResponseWriter, r *http.Request, sess *ses
 	} else {
 		c.ASPathLists = append(c.ASPathLists, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) asPathListDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -424,7 +424,7 @@ func (s *Server) asPathListDelete(w http.ResponseWriter, r *http.Request, sess *
 		return
 	}
 	c.ASPathLists = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // communityListPut adds a community list or replaces it.
@@ -453,7 +453,7 @@ func (s *Server) communityListPut(w http.ResponseWriter, r *http.Request, sess *
 	} else {
 		c.CommunityLists = append(c.CommunityLists, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) communityListDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -475,7 +475,7 @@ func (s *Server) communityListDelete(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	c.CommunityLists = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func maps(m map[string]string) map[string]string {
@@ -614,7 +614,7 @@ func (s *Server) prefixListPut(w http.ResponseWriter, r *http.Request, sess *ses
 	} else {
 		c.PrefixLists = append(c.PrefixLists, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) prefixListDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -636,7 +636,7 @@ func (s *Server) prefixListDelete(w http.ResponseWriter, r *http.Request, sess *
 		return
 	}
 	c.PrefixLists = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // routeMapPut adds a route map or replaces its rules.
@@ -677,7 +677,7 @@ func (s *Server) routeMapPut(w http.ResponseWriter, r *http.Request, sess *sessi
 	} else {
 		c.RouteMaps = append(c.RouteMaps, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) routeMapDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -699,7 +699,7 @@ func (s *Server) routeMapDelete(w http.ResponseWriter, r *http.Request, sess *se
 		return
 	}
 	c.RouteMaps = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // NAT is a NAT rule. It belongs to a VPN Connection and applies on that
@@ -896,7 +896,7 @@ func (s *Server) ifacePut(w http.ResponseWriter, r *http.Request, sess *session)
 	if !replaced {
 		c.Interfaces = append(c.Interfaces, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) ifaceDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -926,7 +926,7 @@ func (s *Server) ifaceDelete(w http.ResponseWriter, r *http.Request, sess *sessi
 			return
 		}
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // vrPut adds a Virtual Router or replaces its comment, static routes and
@@ -993,6 +993,7 @@ func (s *Server) vrPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if n.BGP != nil || n.OSPF != nil {
 		// Passwords and keys left as the placeholder keep their present value.
 		one := &config.Config{VirtualRouters: []config.VirtualRouter{n}}
+		c.Typed = one.SecretTyped()
 		run, _, ok := s.load(w, sess, "running")
 		if !ok {
 			return
@@ -1015,7 +1016,7 @@ func (s *Server) vrPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if !replaced {
 		c.VirtualRouters = append(c.VirtualRouters, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) vrDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -1037,7 +1038,7 @@ func (s *Server) vrDelete(w http.ResponseWriter, r *http.Request, sess *session)
 		return
 	}
 	c.VirtualRouters = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) loopPut(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -1070,7 +1071,7 @@ func (s *Server) loopPut(w http.ResponseWriter, r *http.Request, sess *session) 
 	if !replaced {
 		c.Loopbacks = append(c.Loopbacks, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) loopDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -1097,7 +1098,7 @@ func (s *Server) loopDelete(w http.ResponseWriter, r *http.Request, sess *sessio
 		return
 	}
 	c.Loopbacks = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // profilesOut returns the BGP peer profiles and the BFD profiles with who
@@ -1158,6 +1159,7 @@ func (s *Server) peerProfilePut(w http.ResponseWriter, r *http.Request, sess *se
 	}
 	// A password left as the placeholder keeps its present value.
 	one := &config.Config{BGPPeerProfiles: []config.BGPPeerProfile{n}}
+	c.Typed = one.SecretTyped()
 	run, _, ok := s.load(w, sess, "running")
 	if !ok {
 		return
@@ -1172,7 +1174,7 @@ func (s *Server) peerProfilePut(w http.ResponseWriter, r *http.Request, sess *se
 	} else {
 		c.BGPPeerProfiles = append(c.BGPPeerProfiles, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) peerProfileDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -1194,7 +1196,7 @@ func (s *Server) peerProfileDelete(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	c.BGPPeerProfiles = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) bfdProfilePut(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -1232,7 +1234,7 @@ func (s *Server) bfdProfilePut(w http.ResponseWriter, r *http.Request, sess *ses
 	if !replaced {
 		c.BFDProfiles = append(c.BFDProfiles, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) bfdProfileDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -1254,7 +1256,7 @@ func (s *Server) bfdProfileDelete(w http.ResponseWriter, r *http.Request, sess *
 		return
 	}
 	c.BFDProfiles = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func has(list []string, s string) bool {

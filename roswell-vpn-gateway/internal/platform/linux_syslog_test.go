@@ -37,7 +37,7 @@ func TestApplySyslog(t *testing.T) {
 	}
 	want, _ := watch.ReadWant(l.SysRoot)
 	if len(want.Daemons) != 1 || want.Daemons[0].Name != "rsyslogd" || !strings.Contains(strings.Join(want.Daemons[0].Argv, " "), "-n -f /etc/roswell/syslog/rsyslog.conf") {
-		t.Errorf("the watch was asked %+v", want)
+		t.Errorf("the watchdog was asked %+v", want)
 	}
 	if again, _ := l.ApplySyslog(context.Background(), "conf", cas, true); again {
 		t.Error("the same again changed something")

@@ -17,7 +17,7 @@ import (
 
 // commit puts the candidate in force. A commit that could lock every admin
 // out stays on trial until it is confirmed (package trial).
-func (d *daemon) commit(st *localstate.State, by string) control.Response {
+func (d *daemon) commit(st *localstate.State, req control.Request) control.Response {
 	if m, err := trial.Pending(d.lx.StateDir); m != nil || err != nil {
 		return fail("the last commit still waits to be confirmed; confirm it first, or wait until it is undone")
 	}
@@ -32,7 +32,11 @@ func (d *daemon) commit(st *localstate.State, by string) control.Response {
 	if err != nil {
 		return fail("%v", err)
 	}
-	if ps := d.check(c, st); len(ps) > 0 {
+	ps := append(d.check(c, st), rootsProblems(req, c)...)
+	if !req.Root {
+		ps = append(ps, d.cluster.refusedThere(c)...)
+	}
+	if len(ps) > 0 {
 		return control.Response{Error: "the candidate has problems; nothing was changed", Problems: ps}
 	}
 	// Nobody to ask about algorithms while no IKE daemon runs: asked
@@ -65,7 +69,7 @@ func (d *daemon) commit(st *localstate.State, by string) control.Response {
 		}
 		return control.Response{Error: msg, Report: report}
 	}
-	if err := d.store.Promote(c, time.Now(), by); err != nil {
+	if err := d.store.Promote(c, time.Now(), committer(req)); err != nil {
 		return control.Response{Error: fmt.Sprintf("applied, but could not be saved as the running configuration: %v", err), Report: report}
 	}
 	resp := control.Response{OK: true, Report: report}
@@ -131,13 +135,13 @@ func (d *daemon) confirmConversion() control.Response {
 		return control.Response{OK: true, Text: "Nothing waits to be confirmed."}
 	}
 	if err != nil || !time.Now().Before(deadline) {
-		return fail("too late: the time ran out and the conversion is being undone")
+		return fail("too late: the time ran out and the setup is being undone")
 	}
 	if err := confirm.Confirm(d.lx.StateDir); err != nil {
 		return fail("%v", err)
 	}
 	log.Print("conversion confirmed by a login to the web interface")
-	return control.Response{OK: true, Text: "Confirmed. The conversion stays."}
+	return control.Response{OK: true, Text: "Confirmed. The setup stays."}
 }
 
 // trialWait undoes the commit on trial when its time runs out.

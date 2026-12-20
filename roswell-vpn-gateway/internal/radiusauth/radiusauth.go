@@ -66,14 +66,15 @@ const (
 	attrNASID        = 32
 	attrMessageAuth  = 80
 
-	maxPacket   = 4096
-	maxPassword = 128
+	maxPacket = 4096
+	// MaxPassword is the longest password the protocol carries.
+	MaxPassword = 128
 )
 
 // Check asks the servers in order. The second result says in words why a
 // name was not accepted, for the log.
 func Check(s Settings, name, password string) (Result, string, error) {
-	if password == "" || len(password) > maxPassword || name == "" || len(name) > 253 {
+	if password == "" || len(password) > MaxPassword || name == "" || len(name) > 253 {
 		return Result{}, "a name or a password the protocol cannot carry", ErrCredentials
 	}
 	if s.Timeout <= 0 {

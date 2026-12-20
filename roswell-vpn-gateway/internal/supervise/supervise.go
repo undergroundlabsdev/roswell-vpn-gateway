@@ -8,6 +8,7 @@ package supervise
 import (
 	"bufio"
 	"io"
+	"os"
 	"os/exec"
 	"sort"
 	"strings"
@@ -83,6 +84,14 @@ func (m *Manager) EnsureFunc(name, key string, mk func() *exec.Cmd) bool {
 	return true
 }
 
+// handed are the files of a command that mk has opened for it.
+var handed sync.Map // *exec.Cmd: []*os.File
+
+// CloseOnceStarted has files that cmd, made by the mk of EnsureFunc, is
+// handed closed here as soon as the program has its own copies, or could
+// not be started (D365): not before, however long that takes.
+func CloseOnceStarted(cmd *exec.Cmd, files []*os.File) { handed.Store(cmd, files) }
+
 func (m *Manager) loop(name string, p *proc, mk func() *exec.Cmd) {
 	defer close(p.done)
 	wait := time.Second
@@ -91,7 +100,15 @@ func (m *Manager) loop(name string, p *proc, mk func() *exec.Cmd) {
 		out, _ := cmd.StdoutPipe()
 		cmd.Stderr = cmd.Stdout
 		started := time.Now()
-		if err := cmd.Start(); err != nil {
+		err := cmd.Start()
+		if files, ok := handed.LoadAndDelete(cmd); ok {
+			for _, f := range files.([]*os.File) {
+				if f != nil {
+					f.Close()
+				}
+			}
+		}
+		if err != nil {
 			m.Log("%s: cannot start: %v", name, err)
 		} else {
 			p.mu.Lock()
@@ -129,10 +146,29 @@ func (m *Manager) loop(name string, p *proc, mk func() *exec.Cmd) {
 	}
 }
 
+// maxLine is how much of one line of a program's output is passed on: well
+// below the 48 KiB at which the journal begins an entry of its own.
+const maxLine = 16 << 10
+
+// copy passes the program's output on line by line until it ends. It must
+// never stop before that: nobody else empties the pipe, and a program that
+// cannot write its log stands still. A longer line is therefore cut, not
+// an error (D359).
 func (m *Manager) copy(name string, r io.Reader) {
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		m.Log("%s: %s", name, sc.Text())
+	br := bufio.NewReaderSize(r, maxLine)
+	for {
+		line, more, err := br.ReadLine()
+		if err != nil {
+			return
+		}
+		text := string(line)
+		for more && err == nil {
+			_, more, err = br.ReadLine()
+			if !more {
+				text += " [cut]"
+			}
+		}
+		m.Log("%s: %s", name, text)
 	}
 }
 

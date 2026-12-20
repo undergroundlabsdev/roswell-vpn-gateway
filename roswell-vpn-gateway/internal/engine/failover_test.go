@@ -18,8 +18,8 @@ const failoverText = cfgText + `  - name: fo
     local_address: 192.0.2.10
     peer_address: 192.0.2.4
     auth: {local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0002
 cluster_addresses:
   interfaces:

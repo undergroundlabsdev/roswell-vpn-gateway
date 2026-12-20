@@ -116,6 +116,8 @@ const (
 	maxBody = 64 << 10
 	// maxField is what one length byte can say.
 	maxField = 255
+	// MaxPassword is the longest password the protocol carries.
+	MaxPassword = maxField
 )
 
 // Check asks the servers in order: the first that answers is the one. The

@@ -54,8 +54,15 @@ func TestGoodMachinePasses(t *testing.T) {
 func TestMemoryOfATwoGigabyteMachine(t *testing.T) {
 	f := good()
 	f.HostInfo.Memory = 1970 << 20 // what a 2 GB virtual machine reports
-	if r, _ := Run(context.Background(), f.HostInfo, f); !r.OK() {
+	r, _ := Run(context.Background(), f.HostInfo, f)
+	if !r.OK() {
 		t.Fatalf("failed:\n%s", failed(r))
+	}
+	// The finding says why 1.9 GB passes a requirement of 2 GB (D355).
+	for _, x := range r.Findings {
+		if x.Check == "Memory" && x.Detail != "found 1.9 GB usable; required 2 GB installed, which shows as 1.8 GB usable or more" {
+			t.Fatalf("memory: %q", x.Detail)
+		}
 	}
 }
 
@@ -64,6 +71,7 @@ func TestFailures(t *testing.T) {
 		change func(*platform.Fake)
 		want   string
 	}{
+		"SSH":            {func(f *platform.Fake) { f.HostInfo.SSH = "/etc/pam.d/sshd is not as Debian has it" }, "SSH server: /etc/pam.d/sshd"},
 		"not root":       {func(f *platform.Fake) { f.HostInfo.Root = false }, "Run as root"},
 		"debian 12":      {func(f *platform.Fake) { f.HostInfo.Version = "12" }, "required Debian 13"},
 		"ubuntu":         {func(f *platform.Fake) { f.HostInfo.ID = "ubuntu" }, "required Debian 13"},

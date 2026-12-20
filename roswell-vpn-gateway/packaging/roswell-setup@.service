@@ -13,6 +13,10 @@ Before=getty@%i.service serial-getty@%i.service
 [Service]
 Type=oneshot
 ExecStart=/usr/sbin/vgw-setup --console
+# Only the wizard itself ends with this service. The DHCP client that its
+# ifup starts belongs to the service too and must outlive it: without it
+# nobody renews the lease, and the gateway loses its address (D360).
+KillMode=process
 StandardInput=tty
 StandardOutput=tty
 StandardError=journal

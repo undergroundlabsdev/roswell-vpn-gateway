@@ -4,3 +4,4 @@ ifupdown
 dhcpcd-base
 apparmor
 sudo
+bash-completion

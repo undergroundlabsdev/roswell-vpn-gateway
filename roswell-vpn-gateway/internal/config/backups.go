@@ -44,6 +44,19 @@ var Weekdays = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", 
 // On reports whether backups are made.
 func (b *Backups) On() bool { return b != nil && b.Enabled }
 
+// SameDestination reports whether two settings send the backups to the same
+// place, sealed the same way (D361): the server and the key it proves
+// itself with, the account, the directory, and the passphrase. When and
+// whether they are made is not part of it. Settings without a server send
+// nothing anywhere.
+func (b *Backups) SameDestination(o *Backups) bool {
+	if b == nil || b.Server == "" {
+		return true
+	}
+	return o != nil && b.Server == o.Server && b.PortOf() == o.PortOf() && b.User == o.User && b.Directory == o.Directory &&
+		b.HostKey == o.HostKey && b.Passphrase == o.Passphrase
+}
+
 // PortOf is the port, 22 when not given.
 func (b *Backups) PortOf() int {
 	if b.Port == 0 {

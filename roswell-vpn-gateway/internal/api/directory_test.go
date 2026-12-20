@@ -103,7 +103,7 @@ func TestAnAdminOfTheDirectoryLogsIn(t *testing.T) {
 		}
 	}
 	// The directory's password is no password here.
-	if _, err := e.s.Accounts.CheckPasswordOf("dora", dirPW); err == nil {
+	if _, err := e.s.Accounts.CheckPasswordOf("dora", dirPW, here); err == nil {
 		t.Fatal("the account of a directory admin has a password")
 	}
 
@@ -115,7 +115,8 @@ func TestAnAdminOfTheDirectoryLogsIn(t *testing.T) {
 	if code, _ := login(e, "alice", dirPW); code != http.StatusUnauthorized {
 		t.Fatal("a local account was let in with a password of the directory")
 	}
-	if len(d.asked) != 0 {
+	// (For the refused one it was asked about nobody, D361.)
+	if strings.Contains(strings.Join(d.asked, " "), "alice") {
 		t.Fatalf("the directory was asked about a local account: %v", d.asked)
 	}
 }
@@ -125,7 +126,7 @@ func TestADirectoryThatDoesNotAnswer(t *testing.T) {
 	e.create("alice", accounts.RoleSuperuser)
 	d.down = true
 	code, out := login(e, "dora", dirPW)
-	if code != http.StatusServiceUnavailable || out["error"] != "directory" {
+	if code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out["message"]), "cannot reach the directory now") {
 		t.Fatalf("%d %v", code, out)
 	}
 	// The gateway's own accounts work all the same.
@@ -162,7 +163,7 @@ func TestGuessingADirectoryPasswordLocks(t *testing.T) {
 				t.Fatalf("%s guess %d: %d", name, i, code)
 			}
 		}
-		if code, out := login(e, name, dirPW); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out), "locked for 15 minutes") {
+		if code, out := login(e, name, dirPW); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out), "from your address are refused for a while") {
 			t.Fatalf("%s after %d guesses: %d %v", name, accounts.MaxFailures, code, out)
 		}
 	}
@@ -301,7 +302,7 @@ func TestADirectoryAdminWhoLeavesIsLoggedOut(t *testing.T) {
 		t.Fatalf("%d %v", code, d.asked)
 	}
 	n := len(d.asked)
-	if code, _ := login(e, "dora)(uid=*", dirPW); code != http.StatusUnauthorized || len(d.asked) != n {
+	if code, _ := login(e, "dora)(uid=*", dirPW); code != http.StatusUnauthorized || strings.Contains(strings.Join(d.asked[n:], " "), "dora") {
 		t.Fatal("a name that is none was asked of the directory")
 	}
 }
@@ -361,8 +362,8 @@ func TestRADIUSAfterTheDirectory(t *testing.T) {
 	}
 	// Both down: said as that. One down, the other refusing: refused.
 	d.down, down = true, true
-	if code, _ := login(e, "rita", dirPW); code != http.StatusServiceUnavailable {
-		t.Fatalf("%d", code)
+	if code, out := login(e, "rita", dirPW); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out["message"]), "cannot reach the directory and RADIUS now") {
+		t.Fatalf("%d %v", code, out)
 	}
 	d.down = false
 	if code, _ := login(e, "rita", dirPW); code != http.StatusUnauthorized {
@@ -450,7 +451,7 @@ func TestTACACSAfterTheOthers(t *testing.T) {
 	e.s.RADIUS = func(radiusauth.Settings, string, string) (radiusauth.Result, string, error) {
 		return radiusauth.Result{}, "", &radiusauth.Unreachable{Detail: "no answer"}
 	}
-	if code, _ := login(e, "tina", dirPW); code != http.StatusServiceUnavailable {
-		t.Fatalf("%d", code)
+	if code, out := login(e, "tina", dirPW); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out["message"]), "cannot reach the directory and RADIUS and TACACS+ now") {
+		t.Fatalf("%d %v", code, out)
 	}
 }

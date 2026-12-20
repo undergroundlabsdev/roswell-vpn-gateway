@@ -108,6 +108,10 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request) {
 		again("Not done: " + msg + ".")
 		return
 	}
+	if what == "export" && len(ans.Data) == 0 {
+		again("The gateway gave no bundle.")
+		return
+	}
 	if what == "export" {
 		name := fileWord.ReplaceAllString(ans.Hostname, "-")
 		if name == "" || name == "-" {

@@ -17,9 +17,10 @@
     <div class="grid">
       <div><label for="pname">Name</label><input id="pname" name="name" type="text" value="{{$f.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}></div>
       <div><label for="pver">IKE version</label><select id="pver" name="version" data-seg>
-        <option value="2"{{if eq $f.Version 2}} selected{{end}}>IKEv2</option>
-        <option value="0"{{if eq $f.Version 0}} selected{{end}}>IKEv2 preferred, IKEv1 if the peer asks</option>
-        <option value="1"{{if eq $f.Version 1}} selected{{end}}>IKEv1</option></select></div>
+        <option value="2"{{if eq $f.Version 2}} selected{{end}}>IKEv2</option>{{/* IKEv1 is refused (D328); a profile of an earlier release is shown as it is, to be changed */}}{{if eq $f.Version 0}}
+        <option value="0" selected>IKEv2 preferred, IKEv1 if the peer asks (no longer supported)</option>{{end}}{{if eq $f.Version 1}}
+        <option value="1" selected>IKEv1 (no longer supported)</option>{{end}}</select>{{if ne $f.Version 2}}
+        <p class="hint">IKEv1 is no longer supported: strongSwan has none from 6.1.0 on. Choose IKEv2; the peer must speak IKEv2 too.</p>{{end}}</div>
       <div><label for="plife">Lifetime</label><input id="plife" name="lifetime" type="text" value="{{$f.Lifetime}}" spellcheck="false">
         <p class="hint">After this time the two gateways negotiate anew. Written like 8h, 30m or 1d.</p></div>
     </div>
@@ -44,7 +45,6 @@
     <label class="check"><input type="checkbox" name="dpd" value="1"{{if $f.DPD}} checked{{end}}> Check that the peer still answers</label>
     <div class="grid">
       <div><label>Every<input name="dpd_interval" type="text" value="{{$f.DPDInterval}}" spellcheck="false"></label></div>
-      <div><label>Give up after (IKEv1)<input name="dpd_timeout" type="text" value="{{$f.DPDTimeout}}" spellcheck="false"></label></div>
       <div><label>When the peer is gone<select name="dpd_action">
         <option value="restart"{{if eq $f.DPDAction "restart"}} selected{{end}}>connect again</option>
         <option value="hold"{{if eq $f.DPDAction "hold"}} selected{{end}}>connect again when there is traffic</option>
@@ -54,8 +54,8 @@
   <fieldset><legend>Options</legend>
     <label class="check"><input type="checkbox" name="fragmentation" value="1"{{if $f.Fragmentation}} checked{{end}}> Split large IKE messages (fragmentation)</label>
     <label class="check"><input type="checkbox" name="force_encap" value="1"{{if $f.ForceEncap}} checked{{end}}> Always wrap the tunnel in UDP, even without NAT on the path</label>
-    <label class="check"><input type="checkbox" name="aggressive" value="1"{{if $f.Aggressive}} checked{{end}}> Aggressive mode (IKEv1 only; exposes the identities, avoid it)</label>
-    <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">
+{{if $f.Aggressive}}    <label class="check"><input type="checkbox" name="aggressive" value="1" checked> Aggressive mode (IKEv1 only, no longer supported: clear it)</label>
+{{end}}    <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">
   </fieldset>
   </details>
 {{else}}{{$f := .FormIPsec}}
@@ -75,11 +75,16 @@
     <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}</span></span></label>{{end}}</div>
     <p class="hint">Needed with the CBC ciphers; a GCM cipher authenticates by itself.</p>
   </fieldset>
-  <details{{if not $f.AntiReplay}} open{{end}}><summary>Advanced</summary>
+  <details{{if or (not $f.AntiReplay) $f.AdditionalKE}} open{{end}}><summary>Advanced</summary>
+  <fieldset><legend>Post-quantum key exchange</legend>
+    <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <label class="check"><input type="checkbox" name="pq_required" value="1"{{if $f.PQRequired}} checked{{end}}> Refuse a peer that does not offer it</label>
+    <p class="hint">Used in addition to the group for new keys (PFS), which it needs, each time the tunnel gets new keys. Left optional, a peer without it still connects.</p>
+  </fieldset>
   <fieldset><legend>Options</legend>
     <label class="check"><input type="checkbox" name="anti_replay" value="1"{{if $f.AntiReplay}} checked{{end}}> Refuse packets that arrive twice (anti-replay)</label>
     <div class="grid"><div><label>Anti-replay window, in packets<input name="replay_window" type="text" inputmode="numeric" value="{{if $f.ReplayWindow}}{{$f.ReplayWindow}}{{end}}"></label>
-      <p class="hint">32 to 1024. Larger where packets arrive much out of order.</p></div></div>
+      <p class="hint">32 to 4096. Larger where packets arrive much out of order; the built-in profiles use 4096.</p></div></div>
     <label class="check"><input type="checkbox" name="copy_df" value="1"{{if $f.CopyDF}} checked{{end}}> Copy "do not fragment" from the packet to the tunnel</label>
     <label class="check"><input type="checkbox" name="copy_tos" value="1"{{if $f.CopyTOS}} checked{{end}}> Copy the service class (DSCP, ECN) from the packet to the tunnel</label>
     <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">

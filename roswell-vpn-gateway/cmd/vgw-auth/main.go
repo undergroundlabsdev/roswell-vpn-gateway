@@ -2,12 +2,21 @@
 // Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
 
 // Command vgw-auth is the PAM module's helper (D321): pam_roswell.so runs
-// it as root for sshd and sudo, hands it the fields of one step of a login
-// on standard input, each ended by a NUL byte (step, service, name,
-// password, from, ticket, code), and reads one line back: "ok <role>",
-// "code <ticket>", "no <why>", or "skip" for a name or a machine that is
-// not the gateway's to decide. It asks the gateway's API server, which
-// alone checks a login.
+// it as root for sshd and sudo, hands it the fields of one question on
+// standard input, each ended by a NUL byte (step, service, name, password,
+// from, ticket, code, key), and reads one line back: "ok <role>", "code
+// <ticket>", "no <why>", or "skip" for a name or a machine that is not the
+// gateway's to decide, or "down" when it could not ask. The step "password"
+// is sudo's; "account" and "session" are sshd's, after it verified a key
+// (D362), which key says in the second. It asks the gateway's API server,
+// which alone knows the accounts.
+//
+// sshd with the settings of a release before 1.12 asks the password too, and
+// then, with the ticket, the code (D364): between the unpacking of an
+// upgrade and its end, and while a step of it that failed has left those
+// settings in force. So the fields are those of 1.11 with the key at their
+// end, which that release's module does not send, and the API server of
+// either release understands the question.
 package main
 
 import (
@@ -25,22 +34,37 @@ import (
 	"strings"
 	"time"
 
+	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/platform"
 )
 
-var fieldNames = []string{"step", "service", "name", "password", "from", "ticket", "code"}
+var fieldNames = []string{"step", "service", "name", "password", "from", "ticket", "code", "key"}
 
 // parse reads the fields; anything but exactly those is refused.
 func parse(b []byte) (map[string]string, error) {
 	parts := strings.Split(string(b), "\x00")
-	if len(parts) != len(fieldNames)+1 || parts[len(parts)-1] != "" {
+	n := len(parts) - 1
+	if n != len(fieldNames) && n != len(fieldNames)-1 || parts[n] != "" {
 		return nil, errors.New("not the fields of a login")
 	}
 	out := map[string]string{}
-	for i, n := range fieldNames {
-		out[n] = parts[i]
+	for i, p := range parts[:n] {
+		out[fieldNames[i]] = p
 	}
 	return out, nil
+}
+
+// question is what the API server is asked: without the fields that are
+// empty, as that of 1.11 refuses one it does not know.
+func question(in map[string]string) []byte {
+	out := map[string]string{}
+	for k, v := range in {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	b, _ := json.Marshal(out)
+	return b
 }
 
 type answer struct {
@@ -63,26 +87,31 @@ func (a answer) line() string {
 	case "skip":
 		return "skip\n"
 	}
-	return "no the gateway's API server did not answer\n"
+	return "down\n"
 }
 
-// skip: a password step for a Linux account vgwd did not make for SSH is
-// not the gateway's to decide (D322): the system's own passwords do, as
-// for any user of the machine. That keeps the wizard's operating system
-// user admin, whose name is also the gateway's account admin, on its own
-// password over SSH and with sudo.
-func skip(in map[string]string, member func(name string) bool) bool {
-	return in["step"] == "password" && !member(in["name"])
+// asksPassword: a step of sudo, or of sshd with the settings of before 1.12.
+func asksPassword(step string) bool { return step == "password" || step == "code" }
+
+// groupOf is the group whose members a question is about. A password: the
+// accounts vgwd made (D322); any other user of the machine has the
+// system's own password, the setup wizard's admin too, whose name is also
+// the gateway's account admin. sshd: every account whose keys are the
+// gateway's (D362), that admin included.
+func groupOf(step string) string {
+	if asksPassword(step) {
+		return platform.LoginGroup
+	}
+	return platform.KeyGroup
 }
 
-// member: whether the Linux account is in the group of the accounts vgwd
-// makes for SSH.
-func member(name string) bool {
+// member: whether the Linux account is in the group.
+func member(name, group string) bool {
 	u, err := user.Lookup(name)
 	if err != nil {
 		return false
 	}
-	g, err := user.LookupGroup(platform.LoginGroup)
+	g, err := user.LookupGroup(group)
 	if err != nil {
 		return false
 	}
@@ -90,18 +119,32 @@ func member(name string) bool {
 	return err == nil && slices.Contains(ids, g.Gid)
 }
 
+// wait is how long the API server has: a password may have to be checked
+// at a server outside the gateway. A login by key goes on without an answer
+// (the module lets it, "down"): sshd took the key from a file that only
+// vgwd writes.
+func wait(step string) time.Duration {
+	if asksPassword(step) {
+		return 30 * time.Second
+	}
+	return 10 * time.Second
+}
+
 func main() {
+	// It takes no arguments (pam_roswell.so writes to it): the shell
+	// offers none (D337).
+	complete.Nothing()
 	if os.Geteuid() != 0 {
 		fmt.Println("no vgw-auth runs as root")
 		os.Exit(1)
 	}
-	b, _ := io.ReadAll(io.LimitReader(os.Stdin, 8192))
+	b, _ := io.ReadAll(io.LimitReader(os.Stdin, 64<<10))
 	in, err := parse(b)
 	if err != nil {
 		fmt.Println("no " + err.Error())
 		os.Exit(1)
 	}
-	if skip(in, member) {
+	if !member(in["name"], groupOf(in["step"])) {
 		fmt.Println("skip")
 		return
 	}
@@ -112,13 +155,13 @@ func main() {
 		fmt.Println("skip")
 		return
 	}
-	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+	client := &http.Client{Timeout: wait(in["step"]), Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 		}}}
-	body, _ := json.Marshal(in)
 	var a answer
-	if resp, err := client.Post("http://api/local/v1/ssh", "application/json", bytes.NewReader(body)); err == nil {
+	if resp, err := client.Post("http://api/local/v1/ssh", "application/json", bytes.NewReader(question(in))); err == nil {
+		// Anything but an answer ("error") is "down".
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&a)
 		resp.Body.Close()
 	}

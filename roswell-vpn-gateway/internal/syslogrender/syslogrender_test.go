@@ -20,7 +20,7 @@ func TestRender(t *testing.T) {
 	}
 	c.Syslog = &config.Syslog{Enabled: true, Servers: []config.SyslogServer{
 		{Address: "logs.lab.test", TrustedCA: "lab-ca"},
-		{Address: "10.30.10.5", Transport: config.SyslogUDP},
+		{Address: "172.30.10.5", Transport: config.SyslogUDP},
 	}}
 	conf, on := Render(c)
 	if !on {
@@ -33,7 +33,7 @@ func TestRender(t *testing.T) {
 		`StreamDriver="gtls" StreamDriverMode="1" StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="logs.lab.test"`,
 		`streamDriver.CAFile="/etc/roswell/syslog/ca-1.pem"`,
 		`queue.filename="server-1"`,
-		`target="10.30.10.5" port="514" protocol="udp"`,
+		`target="172.30.10.5" port="514" protocol="udp"`,
 		`queue.filename="server-2"`,
 		`queue.maxDiskSpace="100m"`,
 	} {

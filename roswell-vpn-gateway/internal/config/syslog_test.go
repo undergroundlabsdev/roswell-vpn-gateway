@@ -17,7 +17,7 @@ syslog:
   servers:
     - address: logs.lab.test
       trusted_ca: lab-ca
-    - address: 10.30.10.5
+    - address: 172.30.10.5
       transport: udp
 `))
 	if err != nil {

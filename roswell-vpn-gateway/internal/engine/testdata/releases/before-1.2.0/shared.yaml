@@ -27,16 +27,16 @@ tunnel_interfaces:
     comment: to the Check Point
   - id: 3
     virtual_router: VR-01
-    comment: to project 1's dev-debian13-01
+    comment: to project 1's peer-debian-1
   - id: 4
     virtual_router: VR-01
-    comment: to project 1's dev-debian13-02
+    comment: to project 1's peer-debian-2
   - id: 5
     virtual_router: VR-01
-    comment: to dev-debian13-01 over IPv6 outside addresses
+    comment: to peer-debian-1 over IPv6 outside addresses
   - id: 6
     virtual_router: VR-01
-    comment: to dev-debian13-02 from the second outside interface
+    comment: to peer-debian-2 from the second outside interface
   - id: 7
     virtual_router: VR-01
     comment: to the Libreswan peer from the third outside interface
@@ -48,7 +48,7 @@ tunnel_interfaces:
     comment: to the Libreswan peer from the fourth outside interface
   - id: 10
     virtual_router: VR-02
-    comment: to dev-debian13-01, ending in the second Virtual Router
+    comment: to peer-debian-1, ending in the second Virtual Router
 loopbacks:
   - id: 1
     virtual_router: VR-01
@@ -143,7 +143,7 @@ ipsec_profiles:
     copy_tos: false
 vpn_connections:
   - name: checkpoint
-    peer_address: 10.30.103.103
+    peer_address: 172.30.103.103
     auth:
       local:
         method: certificate
@@ -156,7 +156,7 @@ vpn_connections:
     proxy_id_family: ipv4
     comment: Check Point R82, certificates, one tunnel from each member
   - name: p1-lab-pq
-    peer_address: 10.30.101.101
+    peer_address: 172.30.101.101
     peer_id:
       type: fqdn
       value: dev01.lab.test
@@ -178,7 +178,7 @@ vpn_connections:
       - fd10:201::/64
     comment: project 1 lab gateway, CNSA 2.0 with ML-KEM-1024, from gw1 only
   - name: p1-site2-v1
-    peer_address: 10.30.102.102
+    peer_address: 172.30.102.102
     auth:
       local:
         method: psk
@@ -195,7 +195,7 @@ vpn_connections:
       - 172.16.102.0/24
     comment: project 1 site 2, IKEv1, from gw2 only
   - name: p1-lab-v6
-    peer_address: fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c
+    peer_address: fd00:db8:cafe:3101:b8c2:e9ff:fef2:764c
     auth:
       local:
         method: psk
@@ -212,7 +212,7 @@ vpn_connections:
       - fd10:101::/64
     comment: project 1 lab gateway over IPv6 outside addresses, RFC 8247 profile, from gw2 only
   - name: p1-site2-out2
-    peer_address: 10.30.102.102
+    peer_address: 172.30.102.102
     auth:
       local:
         method: psk
@@ -230,7 +230,7 @@ vpn_connections:
     negotiation: on_demand
     comment: project 1 site 2 from the second outside interface, NIST profile, starts on demand, from gw1 only
   - name: libreswan-out3
-    peer_address: 31.8.0.21
+    peer_address: 198.18.8.21
     auth:
       local:
         method: psk
@@ -247,7 +247,7 @@ vpn_connections:
       - 10.208.0.0/24
     comment: Libreswan 5 on AlmaLinux 10 (roswell-libreswan), from the third outside interface, from gw1 only
   - name: libreswan-cert
-    peer_address: 31.8.0.21
+    peer_address: 198.18.8.21
     peer_id:
       type: fqdn
       value: lsw.roswell.test
@@ -268,7 +268,7 @@ vpn_connections:
     negotiation: wait
     comment: Libreswan with certificates (its RSA, ours ECDSA); the peer starts it, from gw2 only
   - name: libreswan-out4
-    peer_address: 31.8.0.21
+    peer_address: 198.18.8.21
     auth:
       local:
         method: psk
@@ -285,7 +285,7 @@ vpn_connections:
       - 10.210.0.0/24
     comment: second path to the Libreswan peer, from the fourth outside interface, from gw1 only
   - name: p1-lab-vr2
-    peer_address: 10.30.101.101
+    peer_address: 172.30.101.101
     auth:
       local:
         method: psk
@@ -322,31 +322,31 @@ gateways:
     interfaces:
       - label: OUT-01
         addresses:
-          - 10.30.104.11/24
-          - fd00:7ac0:face:3104::11/64
+          - 172.30.104.11/24
+          - fd00:db8:cafe:3104::11/64
         gateways:
-          - 10.30.104.1
-          - fd00:7ac0:face:3104::1
+          - 172.30.104.1
+          - fd00:db8:cafe:3104::1
       - label: OUT-02
         addresses:
-          - 31.5.0.11/24
+          - 198.18.5.11/24
           - 3105::11/64
         gateways:
-          - 31.5.0.1
+          - 198.18.5.1
           - 3105::1
       - label: OUT-03
         addresses:
-          - 31.6.0.11/24
+          - 198.18.6.11/24
           - 3106::11/64
         gateways:
-          - 31.6.0.1
+          - 198.18.6.1
           - 3106::1
       - label: OUT-04
         addresses:
-          - 31.7.0.11/24
+          - 198.18.7.11/24
           - 3107::11/64
         gateways:
-          - 31.7.0.1
+          - 198.18.7.1
           - 3107::1
       - label: IN-01
         addresses:
@@ -378,7 +378,7 @@ gateways:
           - destination: 172.16.101.0/24
             next_hop: interface
             interface: TUN-03
-            comment: behind dev-debian13-01
+            comment: behind peer-debian-1
           - destination: fd10:201::/64
             next_hop: interface
             interface: TUN-03
@@ -393,7 +393,7 @@ gateways:
           - destination: 192.168.102.0/24
             next_hop: interface
             interface: TUN-06
-            comment: behind dev-debian13-02 by the second outside
+            comment: behind peer-debian-2 by the second outside
         bgp:
           asn: 65001
           router_id: 10.201.20.1
@@ -413,33 +413,33 @@ gateways:
           - destination: 192.168.101.0/24
             next_hop: interface
             interface: TUN-10
-            comment: behind dev-debian13-01
+            comment: behind peer-debian-1
     vpn_connections:
       - name: checkpoint
         outside_interface: OUT-01
-        local_address: 10.30.104.11
+        local_address: 172.30.104.11
         local_cert: cp-gw1
       - name: p1-lab-pq
         outside_interface: OUT-01
-        local_address: 10.30.104.11
+        local_address: 172.30.104.11
         local_id:
           type: fqdn
           value: roswell-gw1.lab.test
       - name: p1-site2-out2
         outside_interface: OUT-02
-        local_address: 31.5.0.11
+        local_address: 198.18.5.11
       - name: libreswan-out3
         outside_interface: OUT-03
-        local_address: 31.6.0.11
+        local_address: 198.18.6.11
       - name: libreswan-out4
         outside_interface: OUT-04
-        local_address: 31.7.0.11
+        local_address: 198.18.7.11
       - name: p1-lab-vr2
         outside_interface: OUT-02
-        local_address: 31.5.0.11
+        local_address: 198.18.5.11
       - name: site-b
         outside_interface: OUT-01
-        local_address: 10.30.104.11
+        local_address: 172.30.104.11
         local_id:
           type: fqdn
           value: gw1.lab.test
@@ -449,31 +449,31 @@ gateways:
     interfaces:
       - label: OUT-01
         addresses:
-          - 10.30.104.12/24
-          - fd00:7ac0:face:3104::12/64
+          - 172.30.104.12/24
+          - fd00:db8:cafe:3104::12/64
         gateways:
-          - 10.30.104.1
-          - fd00:7ac0:face:3104::1
+          - 172.30.104.1
+          - fd00:db8:cafe:3104::1
       - label: OUT-02
         addresses:
-          - 31.5.0.12/24
+          - 198.18.5.12/24
           - 3105::12/64
         gateways:
-          - 31.5.0.1
+          - 198.18.5.1
           - 3105::1
       - label: OUT-03
         addresses:
-          - 31.6.0.12/24
+          - 198.18.6.12/24
           - 3106::12/64
         gateways:
-          - 31.6.0.1
+          - 198.18.6.1
           - 3106::1
       - label: OUT-04
         addresses:
-          - 31.7.0.12/24
+          - 198.18.7.12/24
           - 3107::12/64
         gateways:
-          - 31.7.0.1
+          - 198.18.7.1
           - 3107::1
       - label: IN-01
         addresses:
@@ -500,11 +500,11 @@ gateways:
           - destination: 172.16.102.0/24
             next_hop: interface
             interface: TUN-04
-            comment: behind dev-debian13-02
+            comment: behind peer-debian-2
           - destination: fd10:101::/64
             next_hop: interface
             interface: TUN-05
-            comment: behind dev-debian13-01 over IPv6
+            comment: behind peer-debian-1 over IPv6
           - destination: 10.209.0.0/24
             next_hop: interface
             interface: TUN-08
@@ -512,18 +512,18 @@ gateways:
     vpn_connections:
       - name: checkpoint
         outside_interface: OUT-01
-        local_address: 10.30.104.12
+        local_address: 172.30.104.12
         local_cert: cp-gw2
       - name: p1-site2-v1
         outside_interface: OUT-01
-        local_address: 10.30.104.12
+        local_address: 172.30.104.12
       - name: libreswan-cert
         outside_interface: OUT-01
-        local_address: 10.30.104.12
+        local_address: 172.30.104.12
         local_id:
           type: fqdn
           value: gw2.roswell.test
         local_cert: lsw-gw2
       - name: p1-lab-v6
         outside_interface: OUT-01
-        local_address: fd00:7ac0:face:3104::12
+        local_address: fd00:db8:cafe:3104::12

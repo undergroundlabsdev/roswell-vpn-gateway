@@ -1,0 +1,46 @@
+# bash completion for the Roswell VPN Gateway's programs (D337)   -*- shell-script -*-
+#
+# Installed as /usr/share/bash-completion/completions/vgw, and under the
+# other programs' names as links to it. Each program says itself what may
+# come next: "<program> __complete <word>..." prints "words" or "files"
+# (file names fit as well), then one candidate per line.
+
+_comp_cmd_roswell_vgw()
+{
+    local cur prev words cword comp_args
+    if declare -F _comp_initialize >/dev/null; then
+        _comp_initialize -n : -- "$@" || return
+    else
+        words=("${COMP_WORDS[@]}") cword=$COMP_CWORD
+        cur=${COMP_WORDS[COMP_CWORD]}
+    fi
+
+    # The program the line names; by its name, the one in PATH, or where
+    # the package puts it (sudo's completion adds /usr/sbin to PATH).
+    local prog=$1
+    if [[ $prog != */* ]]; then
+        prog=$(type -P -- "$1") || prog=/usr/sbin/$1
+    fi
+    [[ -x $prog ]] || return
+
+    local out
+    out=$("$prog" __complete "${words[@]:1:cword}" </dev/null 2>/dev/null) || return
+    local -a lines
+    mapfile -t lines <<<"$out"
+    COMPREPLY=("${lines[@]:1}")
+    if declare -F _comp_ltrim_colon_completions >/dev/null; then
+        _comp_ltrim_colon_completions "$cur"
+    fi
+    if [[ ${lines[0]} == files ]]; then
+        if declare -F _comp_compgen_filedir >/dev/null; then
+            _comp_compgen -a filedir
+        else
+            compopt -o filenames 2>/dev/null
+            local IFS=$'\n'
+            COMPREPLY+=($(compgen -f -- "$cur"))
+        fi
+    fi
+} &&
+    complete -F _comp_cmd_roswell_vgw vgw vgw-init vgw-setup vgwd vgw-api vgw-web vgw-cluster vgw-watchdog vgw-auth
+
+# ex: filetype=sh

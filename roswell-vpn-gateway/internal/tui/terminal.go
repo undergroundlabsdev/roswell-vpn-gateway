@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -91,10 +92,11 @@ func (s *Screen) String() string {
 
 // Terminal is the terminal the wizard runs on, in raw mode.
 type Terminal struct {
-	f    *os.File
-	old  *term.State
-	keys chan Key
-	stop chan struct{}
+	f      *os.File
+	old    *term.State
+	keys   chan Key
+	stop   chan struct{}
+	closed sync.Once
 }
 
 // EscWait is how long a lone ESC waits for the rest of a sequence before
@@ -219,9 +221,13 @@ func (t *Terminal) Draw(s *Screen) {
 	_, _ = t.f.WriteString(b.String())
 }
 
-// Close clears the terminal and gives it back as it was.
+// Close clears the terminal and gives it back as it was. A second call
+// does nothing (D355: the wizard's signal handler closed it a second time,
+// after setup had finished on another console, and panicked).
 func (t *Terminal) Close() {
-	close(t.stop)
-	_, _ = t.f.WriteString("\x1b[0m\x1b[H\x1b[2J\x1b[?25h")
-	_ = term.Restore(int(t.f.Fd()), t.old)
+	t.closed.Do(func() {
+		close(t.stop)
+		_, _ = t.f.WriteString("\x1b[0m\x1b[H\x1b[2J\x1b[?25h")
+		_ = term.Restore(int(t.f.Fd()), t.old)
+	})
 }

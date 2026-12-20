@@ -13,11 +13,13 @@ import (
 )
 
 // checkAlgorithms names what a VPN Connection's crypto profiles ask for
-// that the installed strongSwan does not have (D269). The product is a
-// front end to the operating system's strongSwan (D268), so what can be
-// negotiated is what that one was built with: Debian 13's has no ML-KEM.
-// Only the IKE daemon's own algorithms are checked; the ones that encrypt
-// the tunnel's traffic belong to the kernel.
+// that the installed strongSwan does not have (D269). What can be
+// negotiated is what the installed strongSwan was built with (D268, D330:
+// the product requires one with ML-KEM, but an admin may still have
+// another). Only the IKE daemon's own algorithms are checked: everything
+// of the IKE profile, and of the IPSec profile the key exchanges of a
+// rekey (the PFS group and its post-quantum method, D333); the ones that
+// encrypt the tunnel's traffic belong to the kernel.
 //
 // known is false while no IKE daemon runs: there is then nobody to ask.
 func (d *daemon) checkAlgorithms(c *config.Config) (problems []string, known bool) {
@@ -25,6 +27,12 @@ func (d *daemon) checkAlgorithms(c *config.Config) (problems []string, known boo
 	if err != nil || len(have) == 0 {
 		return nil, false
 	}
+	return algorithmProblems(c, have), true
+}
+
+// algorithmProblems is checkAlgorithms for the algorithms the IKE daemon
+// has, by strongSwan's names.
+func algorithmProblems(c *config.Config, have map[string]bool) (problems []string) {
 	for i := range c.VPNConnections {
 		v := &c.VPNConnections[i]
 		if v.Unplaced() || (v.Enabled != nil && !*v.Enabled) {
@@ -47,6 +55,7 @@ func (d *daemon) checkAlgorithms(c *config.Config) (problems []string, known boo
 		}
 		if p := c.IPsec(v.IPsecProfile); p != nil && p.PFSDH != "" {
 			note(p.PFSDH)
+			note(p.AdditionalKE...)
 		}
 		if len(missing) == 0 {
 			continue
@@ -59,7 +68,7 @@ func (d *daemon) checkAlgorithms(c *config.Config) (problems []string, known boo
 		problems = append(problems, fmt.Sprintf("VPN Connection %s: its crypto profiles use %s, which the strongSwan installed on this gateway does not have; the tunnel cannot come up. Choose other profiles, or disable the VPN Connection",
 			v.Name, strings.Join(names, ", ")))
 	}
-	return problems, true
+	return problems
 }
 
 // missingAlgorithms lists the keywords of the product's catalog that the

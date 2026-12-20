@@ -100,7 +100,10 @@ func (s *Server) historyLoad(w http.ResponseWriter, r *http.Request) {
 		name = fmt.Sprintf("Revision %d", row.Number)
 	}
 	var ans configResult
-	status, err := s.API.Do("POST", "/api/v1/config/load-revision", tok, map[string]string{"id": id}, &ans)
+	status, err := s.API.Do("POST", "/api/v1/config/load-revision", tok, map[string]string{"id": id, "password": r.PostFormValue("password")}, &ans)
+	if ans.Error == "password" {
+		p.AskPassword = r.URL.Path
+	}
 	switch {
 	case err != nil:
 		p.Error = "The gateway did not answer."

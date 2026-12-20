@@ -61,6 +61,12 @@
     <input class="narrow" id="passphrase" name="passphrase" type="password" value="{{.Backups.Passphrase}}">
     <p class="hint">At least 12 characters. Keep it apart from the gateway: a bundle cannot be imported without it. It is kept on the gateway, so a backup is only as safe as the gateway.</p>
   </div>
+  <div class="card">
+    <h2>Confirm</h2>
+    <label for="password">Password of your account</label>
+    <input class="narrow" id="password" name="password" type="password" autocomplete="current-password">
+    <p class="hint">Asked when the server, its key, the user, the directory or the passphrase changes, and for a backup now: a backup holds every key of the gateway.</p>
+  </div>
   <div class="actions"><button type="submit" name="do" value="save">Save</button>
     <button class="quiet" type="submit" name="do" value="test">Test</button>
     <button class="quiet" type="submit" name="do" value="run">Back up now</button></div>

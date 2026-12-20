@@ -94,8 +94,8 @@ vpn_connections:
   - name: site-b
     peer_address: 192.0.2.3
     auth: {local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
     nat:
       - {name: same-size, type: static, real: 10.201.20.0/24, seen_as: 10.250.20.0/24}
@@ -316,6 +316,36 @@ func TestProblemsOfTheWholeFile(t *testing.T) {
 	}
 }
 
+// A fault in what both members share is said once, as this member sees it;
+// one that only the other member has, or has in other words, keeps the
+// other member's name (D339).
+func TestASharedProblemIsSaidOnce(t *testing.T) {
+	text := strings.Replace(twoGateways, "vpn_connections:\n  - name: site-b",
+		"ike_profiles:\n  - {name: p1-v1, version: 1, encryption: [aes256], integrity: [sha256], dh: [ecp256], lifetime: 8h}\nvpn_connections:\n  - name: site-b", 1)
+	text = strings.Replace(text, "ike_profile: p1-Roswell-Default", "ike_profile: p1-v1", 1)
+	// The other member's own fault, to be kept with its name.
+	text = strings.Replace(text, "{name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.2}", "{name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.77}", 1)
+	c, err := ParseFor([]byte(text), gw1, "roswell-gw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := c.ValidateAll()
+	plain, named, other := 0, 0, 0
+	for _, p := range ps {
+		switch {
+		case strings.HasPrefix(p.Where, "IKE Crypto Profile p1-v1"):
+			plain++
+		case strings.HasPrefix(p.Where, "Gateway roswell-gw2, IKE Crypto Profile p1-v1"):
+			named++
+		case p.String() == "Gateway roswell-gw2, VPN Connection site-b: local address 192.0.2.77 is not an address of OUT-0001":
+			other++
+		}
+	}
+	if plain == 0 || named != 0 || other != 1 {
+		t.Errorf("the profile's problems %d times plain and %d times with the other member's name, the other member's own %d times:\n%v", plain, named, other, ps)
+	}
+}
+
 func TestEachGatewayKeepsItsOwnManagementSettings(t *testing.T) {
 	const file = `
 schema_version: 2
@@ -325,20 +355,20 @@ gateways:
     name: gw1
     management:
       hostname: gw1
-      addresses: [10.30.10.111/24]
-      gateways: [10.30.10.1]
-      static_routes: [{destination: 10.99.0.0/16, gateway: 10.30.10.9}]
-      dns_servers: [10.20.10.31]
+      addresses: [172.30.10.111/24]
+      gateways: [172.30.10.1]
+      static_routes: [{destination: 10.99.0.0/16, gateway: 172.30.10.9}]
+      dns_servers: [172.31.10.31]
       dns_search: [lab.example]
   - uuid: 6a3f3c69-7b58-4281-91e5-21804272c91e
     name: gw2
-    management: {hostname: gw2, dns_servers: [10.20.10.41]}
+    management: {hostname: gw2, dns_servers: [172.31.10.41]}
 `
 	one, err := ParseFor([]byte(file), "cf61d42d-5d44-4c47-9bd8-63845817669d", "gw1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.System == nil || one.System.Hostname != "gw1" || one.System.Addresses[0] != "10.30.10.111/24" || len(one.System.StaticRoutes) != 1 {
+	if one.System == nil || one.System.Hostname != "gw1" || one.System.Addresses[0] != "172.30.10.111/24" || len(one.System.StaticRoutes) != 1 {
 		t.Fatalf("gw1's view: %+v", one.System)
 	}
 	if ps := one.Validate(); len(ps) != 0 {
@@ -349,7 +379,7 @@ gateways:
 		t.Fatalf("gw2's view: %+v", two.System)
 	}
 	// gw1 changes its own; gw2's are as they were, in the file.
-	one.System.DNSServers = []string{"10.20.10.41", "10.20.10.31"}
+	one.System.DNSServers = []string{"172.31.10.41", "172.31.10.31"}
 	out, err := one.Marshal()
 	if err != nil {
 		t.Fatal(err)
@@ -363,21 +393,21 @@ gateways:
 	// then left as its operating system has it.
 	again.System = nil
 	out, _ = again.Marshal()
-	if strings.Contains(string(out), "10.30.10.111") || !strings.Contains(string(out), "hostname: gw2") {
+	if strings.Contains(string(out), "172.30.10.111") || !strings.Contains(string(out), "hostname: gw2") {
 		t.Fatalf("after removing gw1's:\n%s", out)
 	}
 	// What is refused.
 	for change, want := range map[string]string{
-		"hostname: gw1|hostname: GW_1":                              "host name",
-		"addresses: [10.30.10.111/24]|addresses: [10.30.10.0/24]":   "network or broadcast",
-		"addresses: [10.30.10.111/24]|addresses: [10.30.10.111]":    "prefix length",
-		"gateways: [10.30.10.1]|gateways: [10.31.0.1]":              "not in a subnet",
-		"gateways: [10.30.10.1]|gateways: [10.30.10.1, 10.30.10.2]": "more than one default route",
-		"destination: 10.99.0.0/16|destination: 0.0.0.0/0":          "set as the default route",
-		"destination: 10.99.0.0/16|destination: 10.99.0.1/16":       "host bits",
-		"gateway: 10.30.10.9|gateway: fd00::9":                      "other address family",
-		"dns_servers: [10.20.10.31]|dns_servers: [dns.example]":     "name server",
-		"dns_search: [lab.example]|dns_search: [\"not a domain\"]":  "search domain",
+		"hostname: gw1|hostname: GW_1":                                 "host name",
+		"addresses: [172.30.10.111/24]|addresses: [172.30.10.0/24]":    "network or broadcast",
+		"addresses: [172.30.10.111/24]|addresses: [172.30.10.111]":     "prefix length",
+		"gateways: [172.30.10.1]|gateways: [10.31.0.1]":                "not in a subnet",
+		"gateways: [172.30.10.1]|gateways: [172.30.10.1, 172.30.10.2]": "more than one default route",
+		"destination: 10.99.0.0/16|destination: 0.0.0.0/0":             "set as the default route",
+		"destination: 10.99.0.0/16|destination: 10.99.0.1/16":          "host bits",
+		"gateway: 172.30.10.9|gateway: fd00::9":                        "other address family",
+		"dns_servers: [172.31.10.31]|dns_servers: [dns.example]":       "name server",
+		"dns_search: [lab.example]|dns_search: [\"not a domain\"]":     "search domain",
 	} {
 		parts := strings.SplitN(change, "|", 2)
 		c, err := ParseFor([]byte(strings.Replace(file, parts[0], parts[1], 1)), "cf61d42d-5d44-4c47-9bd8-63845817669d", "gw1")
@@ -451,5 +481,72 @@ func TestSyntaxNamesTheLine(t *testing.T) {
 	}
 	if err := Syntax([]byte("schema_version: 2\nvpn_connections:\n  - name: a\n    comment: \"off: no ML-KEM here\"\n")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Each gateway has its own web certificates (D346), in its section as its
+// management settings are: a gateway's change leaves the other's alone,
+// and either is named when a certificate is to be deleted.
+func TestEachGatewayKeepsItsOwnWebCertificates(t *testing.T) {
+	const file = `
+schema_version: 2
+virtual_routers: [{name: VR-01}]
+gateways:
+  - uuid: cf61d42d-5d44-4c47-9bd8-63845817669d
+    name: gw1
+    management: {hostname: gw1}
+    web_certificates: {classical: web-gw1, mldsa: web-pq}
+  - uuid: 6a3f3c69-7b58-4281-91e5-21804272c91e
+    name: gw2
+`
+	one, err := ParseFor([]byte(file), gw1, "gw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Web == nil || one.Web.Classical != "web-gw1" || one.Web.MLDSA != "web-pq" || len(one.Validate()) != 0 {
+		t.Fatalf("gw1's view: %+v %v", one.Web, one.Validate())
+	}
+	two, _ := ParseFor([]byte(file), gw2, "gw2")
+	if two.Web != nil {
+		t.Fatalf("gw2's view: %+v", two.Web)
+	}
+	if got := two.WebUsers("web-pq"); len(got) != 1 || got[0] != "the web interface of gw1 (ML-DSA)" {
+		t.Errorf("from gw2: %v", got)
+	}
+	if got := one.WebUsers("web-gw1"); len(got) != 1 || got[0] != "the web interface (classical)" {
+		t.Errorf("from gw1: %v", got)
+	}
+	if one.WebUsers("other") != nil || len(two.WebOfEvery()) != 1 || two.WebOfEvery()["gw1"].MLDSA != "web-pq" {
+		t.Errorf("WebOfEvery: %v", two.WebOfEvery())
+	}
+	// gw2 chooses its own; gw1's stays.
+	two.Web = &WebCertificates{MLDSA: "web-pq2"}
+	out, _ := two.Marshal()
+	one, _ = ParseFor(out, gw1, "gw1")
+	two, _ = ParseFor(out, gw2, "gw2")
+	if one.Web.Classical != "web-gw1" || two.Web == nil || two.Web.MLDSA != "web-pq2" || two.Web.Classical != "" {
+		t.Fatalf("after gw2's choice:\n%s", out)
+	}
+	// None chosen: nothing in the file.
+	two.Web = &WebCertificates{}
+	one.Web = nil
+	out, _ = one.Marshal()
+	if strings.Contains(string(out), "web-gw1") || !strings.Contains(string(out), "web-pq2") {
+		t.Fatalf("after gw1's removal:\n%s", out)
+	}
+	// What is refused: a name that is none, the same certificate twice.
+	for change, want := range map[string]string{
+		"classical: web-gw1|classical: ../x": "is not the name of a certificate",
+		"mldsa: web-pq|mldsa: web-gw1":       "is chosen twice",
+	} {
+		parts := strings.SplitN(change, "|", 2)
+		c, _ := ParseFor([]byte(strings.Replace(file, parts[0], parts[1], 1)), gw1, "gw1")
+		found := false
+		for _, p := range c.Validate() {
+			found = found || strings.Contains(p.Text, want)
+		}
+		if !found {
+			t.Errorf("%s: %v", parts[1], c.Validate())
+		}
 	}
 }

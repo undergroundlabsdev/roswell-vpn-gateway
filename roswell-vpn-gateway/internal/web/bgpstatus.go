@@ -22,6 +22,7 @@ type bgpStatus struct {
 	RouterID      string          `json:"router_id"`
 	Peers         []bgpStatusPeer `json:"peers"`
 	Routes        []bgpTableRoute `json:"routes"`
+	RoutesMore    int             `json:"routes_more"`
 	Peer          *bgpPeerDetail  `json:"peer"`
 	PeerRoutes    *bgpRoutes      `json:"peer_routes"`
 

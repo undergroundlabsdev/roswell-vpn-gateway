@@ -244,7 +244,7 @@ func TestHistory(t *testing.T) {
 	if err != nil || !strings.Contains(string(text), "VR-02") {
 		t.Errorf("text of the revision: %v\n%s", err, text)
 	}
-	if err := s.LoadRevision(h[0].ID); err != nil {
+	if err := s.LoadRevision(h[0].ID, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	cand, _ := s.Candidate()

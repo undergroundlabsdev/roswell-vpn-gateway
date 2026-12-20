@@ -37,6 +37,10 @@ type tacacsData struct {
 	Roles     []string       `json:"roles"`
 	Test      *tacacsTest
 	Forbidden bool
+	// Short: the stored key is shorter than a new one may be. Made is one
+	// the gateway just made, shown until it is saved (D361).
+	Short bool   `json:"short_secret"`
+	Made  string `json:"-"`
 }
 
 func (d *tacacsData) ValuesOf(role string) string { return valuesOf(d.TACACS.Roles, role) }
@@ -97,6 +101,15 @@ func (s *Server) tacacsPost(w http.ResponseWriter, r *http.Request) {
 		if v = strings.TrimSpace(v); v != "" {
 			set.Servers = append(set.Servers, v)
 		}
+	}
+	if f("action") == "generate" {
+		// Shown in the field, with what was typed beside it: nothing is
+		// saved yet.
+		d.Made = newSecret()
+		set.Secret = d.TACACS.Secret
+		d.TACACS, p.TACACS = set, d
+		s.render(w, http.StatusOK, "tacacs.html", p)
+		return
 	}
 	// A key left empty where one is set stays as it is.
 	if set.Secret == "" && d.TACACS.Secret != "" {

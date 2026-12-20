@@ -18,12 +18,12 @@ func fourPorts() *platform.Fake {
 	f := platform.NewFake()
 	f.PortList = []platform.Port{
 		{Name: "enX0", MAC: "02:00:00:00:00:00", AdminUp: true, LinkUp: true, InDefault: true, DefaultRoute: true,
-			Addrs: []netip.Prefix{netip.MustParsePrefix("10.30.103.11/24")}},
+			Addrs: []netip.Prefix{netip.MustParsePrefix("172.30.103.11/24")}},
 		{Name: "enX1", MAC: "02:00:00:00:00:01", InDefault: true},
 		{Name: "enX2", MAC: "02:00:00:00:00:02", InDefault: true},
 		{Name: "enX3", MAC: "02:00:00:00:00:03", InDefault: true},
 	}
-	f.Routes = []platform.DefaultRoute{{Port: "enX0", Gateway: netip.MustParseAddr("10.30.103.1")}}
+	f.Routes = []platform.DefaultRoute{{Port: "enX0", Gateway: netip.MustParseAddr("172.30.103.1")}}
 	return f
 }
 

@@ -11,6 +11,8 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
+	"time"
 )
 
 // Kind is the kind of a routing instance (SPEC §4, D93). The default
@@ -124,6 +126,21 @@ type DefaultRoute struct {
 	V6      bool
 }
 
+// uniqueDefaultRoutes keeps the first of default routes that leave through
+// the same port by the same gateway: the kernel can hold the same one at
+// two metrics, when a DHCP client that takes the router's announcements
+// itself (dhcpcd) and the kernel's own handling of them each add it. They
+// are one route to whoever reads the list (D357).
+func uniqueDefaultRoutes(in []DefaultRoute) []DefaultRoute {
+	var out []DefaultRoute
+	for _, d := range in {
+		if !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Net is the kernel networking a gateway needs for interface placement.
 // Every method is idempotent: doing it twice gives the same result.
 type Net interface {
@@ -139,7 +156,10 @@ type Net interface {
 	EnsureInstance(ctx context.Context, in Instance) error
 	// RemoveInstance deletes an instance that holds no interface. One that
 	// still holds any is refused: its interfaces would fall into the
-	// default routing instance, beside management.
+	// default routing instance, beside management. A device that releases
+	// 1.9.2 to 1.10.0 kept, empty and switched off, after its instance left
+	// the configuration (D343) is an instance here: Instances lists it,
+	// RemoveInstance deletes it, EnsureInstance takes it again (D347).
 	RemoveInstance(ctx context.Context, in Instance) error
 	// HoldPort parks a port: IPv6 off first, addresses removed, then into
 	// the hold instance, then link up (INSTALL §3.3; the order matters, D85).
@@ -158,6 +178,8 @@ type Host interface {
 	// FreeDiskBytes is the free space where the product stores its data.
 	FreeDiskBytes() (uint64, error)
 	IsRoot() bool
+	// SSHReady says why SSH could not be set to take keys alone (D362), or nil.
+	SSHReady(ctx context.Context) error
 }
 
 // System is what the product asks of the operating system outside
@@ -192,27 +214,33 @@ type SwapArea struct {
 }
 
 // SwapRecord is what is kept, on this machine only, about a swap area the
-// product encrypts, so that it can be opened at every start and given back
-// if the conversion is undone.
+// product encrypts, so that its lines can be written again at an upgrade
+// and it can be given back if the conversion is undone.
 type SwapRecord struct {
 	Device string `json:"device"`
 	Source string `json:"source"`           // the configuration entry taken over
+	Name   string `json:"name,omitempty"`   // its device mapper name; empty before D327: roswell-swap
 	UUID   string `json:"uuid,omitempty"`   // of the original swap area
 	Resume string `json:"resume,omitempty"` // earlier hibernation setting
 }
 
-// Swap keeps what is written to swap unreadable after a restart (D98).
+// Swap keeps what is written to swap unreadable after a restart (D98):
+// the operating system's init system opens each area with a new random key
+// at every boot (D327).
 type Swap interface {
 	// SwapAreas lists the configured swap areas.
 	SwapAreas(ctx context.Context) ([]SwapArea, error)
-	// TakeOverSwap stops the operating system from using the area itself,
-	// and from waiting for it at boot, and returns the record to keep.
+	// TakeOverSwap replaces the area's plain swap by encrypted swap, now
+	// and at every boot, and returns the record to keep.
 	TakeOverSwap(ctx context.Context, a SwapArea) (SwapRecord, error)
 	// DisableSwap switches an area off for good.
 	DisableSwap(ctx context.Context, a SwapArea) error
-	// EncryptSwap opens the area with a new random key and uses it as
-	// swap. Run at every start; it does nothing when already done.
-	EncryptSwap(ctx context.Context, r SwapRecord) error
+	// EnsureSwap writes what makes the init system open the area at boot
+	// where it is missing (a gateway converted before D327), and reports
+	// whether it wrote anything. The swap in use is left as it is.
+	EnsureSwap(ctx context.Context, r SwapRecord) (bool, error)
+	// SwapOn reports whether the area is in use as encrypted swap.
+	SwapOn(r SwapRecord) bool
 	// RestoreSwap gives the area back to the operating system as it was.
 	RestoreSwap(ctx context.Context, r SwapRecord) error
 }
@@ -281,6 +309,19 @@ const (
 type IKE interface {
 	// TerminateIKE closes a VPN Connection's tunnel, if it has one.
 	TerminateIKE(ctx context.Context, outside Instance, name string) error
+	// IKESAs lists the IKE SAs of the daemon of an outside instance.
+	IKESAs(ctx context.Context, outside Instance) ([]IKESA, error)
+	// CloseIKESA deletes one IKE SA, with its CHILD SAs, by the daemon's
+	// number for it (D331). The daemon sends the peer a delete and waits
+	// up to wait for the answer, then removes the SA without one; with
+	// wait 0 it sends the delete and removes the SA at once. forced reports
+	// that the answer did not come or was not waited for. An SA that is
+	// gone already is no error.
+	CloseIKESA(ctx context.Context, outside Instance, id uint32, wait time.Duration) (forced bool, err error)
+	// InitiateIKE asks the daemon to start a VPN Connection's tunnel: its
+	// CHILD SA, in the IKE SA it has or in a new one (D355). It does not
+	// wait for the peer: the daemon goes on with it.
+	InitiateIKE(ctx context.Context, outside Instance, name string) error
 	// WriteIKE writes the daemon's settings and its VPN configuration.
 	// ports are the devices of the instance: the daemon is limited to them.
 	// creds are the certificates, keys, CA certificates and revocation

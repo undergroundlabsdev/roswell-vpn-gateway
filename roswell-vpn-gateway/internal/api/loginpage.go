@@ -111,7 +111,7 @@ func (s *Server) loginNoticePut(w http.ResponseWriter, r *http.Request, sess *se
 	if req.Default {
 		c.LoginNotice = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // loginNoticeGet answers with the notice as the candidate has it, for the
@@ -182,7 +182,7 @@ func (s *Server) loginImagePut(w http.ResponseWriter, r *http.Request, sess *ses
 	}
 	images[which] = kept.Text
 	c.LoginImages = images
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // loginImageDelete goes back to the default picture.
@@ -209,5 +209,5 @@ func (s *Server) loginImageDelete(w http.ResponseWriter, r *http.Request, sess *
 	if len(images) == 0 {
 		c.LoginImages = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }

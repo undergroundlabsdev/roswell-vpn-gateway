@@ -1,0 +1,26 @@
+{{template "top" .}}
+{{template "mgmttabs" .}}
+<p class="lead">The certificates the web interface shows browsers{{with .WebCerts}}{{if .Gateway}} on {{.Gateway}}{{end}}{{end}}. A classical one, always; and, if you choose one, a post-quantum (ML-DSA) one for browsers that offer ML-DSA.</p>
+{{with .WebCerts}}
+{{range .Warnings}}<p class="note bad" role="alert">Warning: {{.}}</p>{{end}}
+<form method="post" action="/management/web" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset class="line">
+    <label for="classical">Certificate</label>
+    <div class="row narrow"><select id="classical" name="classical" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$c := .Classical}}
+      <option value=""{{if eq $c ""}} selected{{end}}>The gateway's own (made at install)</option>
+      {{range .Classicals}}<option value="{{.Name}}"{{if eq .Name $c}} selected{{end}}>{{.Name}}: {{.KeyType}}, until {{.NotAfter}}{{if .Warning}} (see the warning){{end}}</option>{{end}}</select></div>
+    <p class="hint">Every browser can use it. A certificate of your own CA, with an ECDSA or RSA key, whose names hold this gateway's address or host name; add it under Certificates. The gateway's own is signed by itself: browsers ask once whether to trust it.</p>
+  </fieldset>
+  <fieldset class="line">
+    <label for="mldsa">Post-quantum certificate</label>
+    <div class="row narrow"><select id="mldsa" name="mldsa" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$m := .MLDSA}}
+      <option value=""{{if eq $m ""}} selected{{end}}>None</option>
+      {{range .MLDSAs}}<option value="{{.Name}}"{{if eq .Name $m}} selected{{end}}>{{.Name}}: {{.KeyType}}, until {{.NotAfter}}</option>{{end}}</select></div>
+    <p class="hint">Optional: a certificate with an ML-DSA key, shown to every browser or program that supports ML-DSA, whether or not it trusts the certificate's CA: OpenSSL 3.5 (and so curl) offers ML-DSA by default, Chrome 150 and later may, Firefox 162 with <code>security.tls.enable_mldsa</code>. <strong>Install the ML-DSA CA on the admins' machines before you choose one here</strong>, or they get a certificate error. Browsers without ML-DSA get the certificate above.</p>
+  </fieldset>
+  <p class="muted">Chosen for this gateway alone: in a cluster each member has its own. A warning is shown when a CA above a certificate has an ECDSA P-256 key: Chrome and Edge plan to stop trusting such CA keys from 2027-03-15.</p>
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

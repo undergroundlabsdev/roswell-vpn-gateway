@@ -16,15 +16,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
+	"roswell-vpn-gateway/internal/accounts"
+	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/confirm"
 	"roswell-vpn-gateway/internal/initflow"
+	"roswell-vpn-gateway/internal/localstate"
 	"roswell-vpn-gateway/internal/platform"
 	"roswell-vpn-gateway/internal/preflight"
+	"roswell-vpn-gateway/internal/setup"
 )
 
 var version = "dev"
@@ -33,17 +40,42 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func usage(w io.Writer) {
-	fmt.Fprint(w, `Usage: vgw-init <command>
+const usageText = `Usage: vgw-init <command>
 
   check         examine this machine and report; changes nothing
-  apply [--yes] examine, show the plan, ask, then convert this machine
-  confirm       keep the conversion (within 10 minutes of "apply")
-  unit          write vgwd's service again, as this release has it, on a
-                converted gateway (run by the package at an upgrade)
+  apply [--yes] [--confirm-timeout DURATION]
+                examine, show the plan, ask, then convert this machine;
+                asks for the password of the first account, admin. --yes:
+                ask nothing, and make no account ("vgw admin create" does).
+                --confirm-timeout: the time allowed to confirm it (10m)
+  confirm       keep the setup (within the time "apply" said)
+  unit          write the services of vgwd and the watchdog, SSH's settings
+                and the encrypted swap's lines again as this release has
+                them, on a converted gateway (run by the package at an
+                upgrade)
   version       print the version
-`)
+`
+
+func usage(w io.Writer) { fmt.Fprint(w, usageText) }
+
+// applyFlags are the options of "apply".
+func applyFlags(errw io.Writer) (fs *flag.FlagSet, yes *bool, timeout *time.Duration) {
+	fs = flag.NewFlagSet("apply", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	yes = fs.Bool("yes", false, "ask nothing: no confirmation, and no password, so no account is made")
+	timeout = fs.Duration("confirm-timeout", confirm.DefaultTimeout, "time allowed to confirm a first conversion")
+	return fs, yes, timeout
 }
+
+// commandTree is what the shell completes (D337): the commands of the
+// usage text, with their options, which are those of the flags (the test
+// holds them to it; D355: the text lacked --confirm-timeout).
+func commandTree() (*complete.Node, error) {
+	return complete.ParseUsage(usageText, "", nil)
+}
+
+// isRoot: the tests run as somebody else.
+var isRoot = func() bool { return platform.NewLinux().IsRoot() }
 
 func run(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
@@ -53,6 +85,10 @@ func run(args []string, out, errw io.Writer) int {
 	lx := platform.NewLinux()
 	ctx := context.Background()
 	switch args[0] {
+	case complete.Arg:
+		tree, _ := commandTree()
+		complete.Print(out, tree.Complete(args[1:], nil))
+		return 0
 	case "version":
 		fmt.Fprintln(out, version)
 		return 0
@@ -68,10 +104,7 @@ func run(args []string, out, errw io.Writer) int {
 		}
 		return 0
 	case "apply":
-		fs := flag.NewFlagSet("apply", flag.ContinueOnError)
-		fs.SetOutput(errw)
-		yes := fs.Bool("yes", false, "do not ask for confirmation")
-		timeout := fs.Duration("confirm-timeout", confirm.DefaultTimeout, "time allowed to confirm a first conversion")
+		fs, yes, timeout := applyFlags(errw)
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -97,32 +130,84 @@ func run(args []string, out, errw io.Writer) int {
 			fmt.Fprintln(errw, "error:", err)
 			return 1
 		}
-		changed, err := lx.StartAtBoot(ctx, filepath.Join(filepath.Dir(self), "vgwd"))
-		if err != nil {
-			fmt.Fprintln(errw, "error:", err)
+		return unit(ctx, lx, lx.StateDir, filepath.Join(filepath.Dir(self), "vgwd"), out, errw)
+	case "confirm":
+		// What waits is kept where only root reads: without root it would
+		// look like a setup that can no longer be confirmed (D362).
+		if !isRoot() {
+			fmt.Fprintln(errw, "error: this needs root: sudo vgw-init confirm")
 			return 1
 		}
-		if changed {
-			fmt.Fprintln(out, "vgwd's service was written again.")
-		}
-		return 0
-	case "confirm":
 		// A confirmation after the deadline does not stop the undo: the
 		// marker is left for vgwd, which may already be rebooting.
 		deadline, pending, perr := confirm.Pending(lx.StateDir)
 		if pending && (perr != nil || !time.Now().Before(deadline)) {
-			fmt.Fprintln(errw, "Too late: the time ran out and the conversion is being undone.")
+			fmt.Fprintln(errw, "Too late: the time ran out and the setup is being undone.")
 			return 1
 		}
 		if err := confirm.Confirm(lx.StateDir); err != nil {
 			fmt.Fprintln(errw, "error:", err)
 			return 1
 		}
-		fmt.Fprintln(out, "Confirmed. The conversion stays.")
+		fmt.Fprintln(out, "Confirmed. The setup stays.")
 		return 0
 	}
 	usage(errw)
 	return 2
+}
+
+// unitMachine is the platform as unit uses it.
+type unitMachine interface {
+	StartAtBoot(ctx context.Context, program string) (bool, error)
+	KeysOnlySSH(ctx context.Context) ([]string, error)
+	EnsureSwap(ctx context.Context, r platform.SwapRecord) (bool, error)
+}
+
+// unit writes again what a converted gateway has of this release outside its
+// package. The parts do not depend on each other: one that fails is said,
+// and the rest goes on (D364).
+func unit(ctx context.Context, lx unitMachine, stateDir, vgwd string, out, errw io.Writer) (rc int) {
+	wrong := func(a ...any) {
+		fmt.Fprintln(errw, append([]any{"error:"}, a...)...)
+		rc = 1
+	}
+	if changed, err := lx.StartAtBoot(ctx, vgwd); err != nil {
+		wrong(err)
+	} else if changed {
+		fmt.Fprintln(out, "vgwd's service was written again.")
+	}
+	// SSH by key alone (D362).
+	notes, err := lx.KeysOnlySSH(ctx)
+	switch {
+	case errors.Is(err, platform.ErrSSHHalf):
+		wrong(err)
+		fmt.Fprintln(errw, "  Check that you can log in over SSH before you leave; the console always works.\n"+
+			"  Put right what is named above and run: vgw-init unit")
+	case err != nil:
+		wrong("SSH is as it was, and does not take keys alone yet:", err)
+		fmt.Fprintln(errw, "  Who logged in over SSH before this upgrade still does: the gateway's own\n"+
+			"  accounts with the password and the code.\n"+
+			"  Put right what is named above and run: vgw-init unit")
+	}
+	for _, n := range notes {
+		fmt.Fprintln(errw, "SSH:", n)
+	}
+	// Swap encrypted before D327 was opened by vgwd; from now on the
+	// init system opens it at boot. The swap in use stays as it is.
+	st, err := localstate.Load(stateDir)
+	if err != nil {
+		wrong(err)
+		return rc
+	}
+	for _, r := range st.Swap {
+		wrote, err := lx.EnsureSwap(ctx, r)
+		if err != nil {
+			wrong("swap:", err)
+		} else if wrote {
+			fmt.Fprintf(out, "Encrypted swap on %s: opened by systemd at boot from now on.\n", r.Device)
+		}
+	}
+	return rc
 }
 
 func printReport(out io.Writer, rep *preflight.Report) {
@@ -159,6 +244,8 @@ func apply(ctx context.Context, lx *platform.Linux, yes bool, timeout time.Durat
 		addrs = append(addrs, a.String())
 	}
 	fmt.Fprintf(out, "\n  addresses: %s\n", strings.Join(addrs, ", "))
+	fmt.Fprintln(out, "\nSSH will take a public key and no password any more, for every user of this machine."+
+		"\nThe console stays as it is.")
 	if len(c.Changes) == 0 {
 		fmt.Fprintln(out, "\nNothing to change: the interfaces are already placed.")
 	} else {
@@ -170,7 +257,25 @@ func apply(ctx context.Context, lx *platform.Linux, yes bool, timeout time.Durat
 			return errors.New("not confirmed; nothing was changed")
 		}
 	}
-	for _, st := range c.Steps() {
+	// The first account, before anything is changed (D362). Without a
+	// terminal, or with --yes, there is none, and the end says how to make
+	// it.
+	steps := c.Steps()
+	made := false
+	if tty, terr := os.OpenFile("/dev/tty", os.O_RDWR, 0); terr == nil && !yes {
+		password, err := askFirstPassword(tty)
+		tty.Close()
+		if err != nil {
+			return fmt.Errorf("%w; nothing was changed", err)
+		}
+		made = true
+		steps = append([]initflow.Step{{Name: "Create the first account, " + accounts.InitialName, Run: func(ctx context.Context) ([]string, error) {
+			return []string{"a superuser, for the web interface"}, setup.CreateAdmin(ctx, lx, password)
+		}}}, steps...)
+	} else if terr == nil {
+		tty.Close()
+	}
+	for _, st := range steps {
 		notes, err := st.Run(ctx)
 		if err != nil {
 			return fmt.Errorf("%s: %w", st.Name, err)
@@ -186,18 +291,77 @@ func apply(ctx context.Context, lx *platform.Linux, yes bool, timeout time.Durat
 		fmt.Fprintf(out, "ClusterCA fingerprint: %s\n", id.CAFingerprint())
 		fmt.Fprintf(out, "Web UI certificate, SHA-256 fingerprint (check it at first login):\n  %s\n", id.WebFingerprint())
 	}
-	if c.First {
-		fmt.Fprintf(out, `
-IMPORTANT: confirm within %s (before %s).
-  Open a NEW connection to this machine through its management interface
-  (%s) and run:   vgw-init confirm
-  or log in to the web interface. If neither happens, the conversion is
-  undone at that time and the machine reboots into the network
-  configuration it had before.
-`, initflow.Plain(timeout), c.Deadline.Format("15:04:05"), m.Name)
-	}
+	fmt.Fprint(out, closing(c, made))
 	fmt.Fprintln(out, "\nDone.")
 	return nil
+}
+
+// closing says how the gateway is logged in to, how the conversion is
+// confirmed, and, when no account was made, the command that makes one.
+func closing(c *initflow.Conversion, made bool) string {
+	url := "https://<address of " + c.Management.Name + ">/"
+	for _, a := range c.Management.Addrs {
+		if !a.Addr().IsLinkLocalUnicast() {
+			url = "https://" + netip.AddrPortFrom(a.Addr(), 443).String() + "/"
+			url = strings.Replace(url, ":443/", "/", 1)
+			break
+		}
+	}
+	var b strings.Builder
+	if made {
+		fmt.Fprintf(&b, "\nThe web interface: %s\n  Log in as %s with the password you chose.\n", url, accounts.InitialName)
+	} else {
+		fmt.Fprintf(&b, `
+No account was made, so nobody can log in to the web interface yet. Make
+the first one here, as root (it asks for a password):
+  vgw admin create %s
+Then log in with it at %s
+`, accounts.InitialName, url)
+	}
+	if c.First {
+		fmt.Fprintf(&b, `
+IMPORTANT: confirm within %s (before %s).
+  Log in to the web interface, or open a NEW SSH connection to this
+  machine through its management interface (%s; SSH takes a key now, no
+  password) and run, as root:
+    vgw-init confirm
+  If neither happens, the conversion is undone at that time and the
+  machine reboots into the network configuration it had before.
+`, initflow.Plain(c.Timeout), c.Deadline.Format("15:04:05"), c.Management.Name)
+	}
+	return b.String()
+}
+
+// askFirstPassword asks for the password of the first account on the
+// terminal itself, as askYes does, and shows nothing of what is typed.
+func askFirstPassword(tty *os.File) (string, error) {
+	fmt.Fprintf(tty, "\nThe gateway's first account is %s, a superuser. Choose its password: you\nlog in with it in the web browser. At least %d characters; a few words with\nspaces between them are easy to remember and hard to guess.\n",
+		accounts.InitialName, accounts.MinPassword)
+	return firstPassword(func(prompt string) (string, error) {
+		fmt.Fprint(tty, prompt)
+		b, err := term.ReadPassword(int(tty.Fd()))
+		fmt.Fprintln(tty)
+		return string(b), err
+	}, tty)
+}
+
+// firstPassword takes a password typed twice, by the wizard's rules.
+func firstPassword(read func(prompt string) (string, error), say io.Writer) (string, error) {
+	for try := 0; try < 3; try++ {
+		a, err := read("Password of " + accounts.InitialName + ": ")
+		if err != nil {
+			return "", fmt.Errorf("no password was given: %w", err)
+		}
+		b, err := read("The same again: ")
+		if err != nil {
+			return "", fmt.Errorf("no password was given: %w", err)
+		}
+		if err = setup.Password(a, b); err == nil {
+			return a, nil
+		}
+		fmt.Fprintf(say, "That will not do: %v.\n", err)
+	}
+	return "", errors.New("no password was chosen")
 }
 
 // askYes asks on the terminal itself: when the installer is piped into a

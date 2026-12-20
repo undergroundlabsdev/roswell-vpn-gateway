@@ -145,7 +145,7 @@ func (s *Server) systemPorts(w http.ResponseWriter, r *http.Request, sess *sessi
 	for _, p := range ports.Ports {
 		switch {
 		case localstate.IsMgmtMore(p.Label) && !want[p.Device]:
-			if s.ask(w, control.Request{By: sess.name, Op: control.OpLabel, Label: p.Label}) == nil {
+			if s.ask(w, control.Request{By: sess.name, Role: sess.role, Op: control.OpLabel, Label: p.Label}) == nil {
 				return
 			}
 			changed++
@@ -157,7 +157,7 @@ func (s *Server) systemPorts(w http.ResponseWriter, r *http.Request, sess *sessi
 				}
 			}
 			used[label] = true
-			if s.ask(w, control.Request{By: sess.name, Op: control.OpLabel, Label: label, Device: p.Device}) == nil {
+			if s.ask(w, control.Request{By: sess.name, Role: sess.role, Op: control.OpLabel, Label: label, Device: p.Device}) == nil {
 				return
 			}
 			changed++
@@ -266,10 +266,16 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 		fail(w, http.StatusBadRequest, "bad_request", "say which part is set: interface, routes or names")
 		return
 	}
+	// Where the gateway's requests go is a superuser's to change while
+	// logins are asked of RADIUS or TACACS+ (D361).
+	if c.AsksByMD5() && !isSuper(sess.role) && sys.Steering() != c.System.Steering() {
+		fail(w, http.StatusForbidden, "forbidden", "only a superuser can change "+config.SteeringPart+": they decide which host the logins are sent to")
+		return
+	}
 	if sys.Empty() {
 		c.System = nil
 	} else {
 		c.System = &sys
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }

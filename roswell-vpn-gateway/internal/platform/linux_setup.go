@@ -325,6 +325,21 @@ func (l *Linux) PowerOff(ctx context.Context) error {
 	return err
 }
 
+// HostNames returns the host name and the full name (empty without a
+// domain), as /etc/hosts gives it (D355).
+func (l *Linux) HostNames() (host, fqdn string) {
+	host, _ = os.Hostname()
+	if h, _, ok := strings.Cut(host, "."); ok {
+		fqdn, host = host, h
+	}
+	if b, err := os.ReadFile(l.path(filepath.Join("etc", "hosts"))); err == nil {
+		if f := FQDNFromHosts(string(b), host); f != "" {
+			fqdn = f
+		}
+	}
+	return host, fqdn
+}
+
 // SetHostName sets the host name, and the line of /etc/hosts that names
 // this machine.
 func (l *Linux) SetHostName(ctx context.Context, host, domain string) error {

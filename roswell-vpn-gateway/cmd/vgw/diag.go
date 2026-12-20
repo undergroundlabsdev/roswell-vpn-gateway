@@ -6,11 +6,13 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/plain"
 )
 
 // Troubleshooting from the console (D261).
@@ -22,13 +24,36 @@ const diagUsage = `  vgw ping [--instance NAME] [--source ADDRESS] [--count N] [
   vgw show arp                    the ARP and neighbor discovery table
   vgw show counters               the interfaces with their packet counters
   vgw show ike-log VPN [--all] [--lines N] [--contains TEXT]
-  vgw show ike-log --interface OUT-0001 [--lines N] [--contains TEXT]
+                                  the IKE log of a VPN Connection; --all: of every VPN Connection of its Outside interface
+  vgw show ike-log --interface OUT-nnnn [--lines N] [--contains TEXT]
+                                  the IKE log of an Outside interface
   vgw show audit-log [--lines N] [--contains TEXT]     logins and what admins did (D319)
   vgw show system-log [--lines N] [--contains TEXT]    the gateway's services
-                                  --all: every VPN Connection of its Outside interface
-                                  every tool takes --other: run it on the other member of the cluster
   vgw capture --interface LABEL [--filter TEXT] [--packets N] [--seconds N] [--write FILE]
 `
+
+// diagOptions are the options each tool has, besides --other, which all
+// have. Another tool's is refused: it would do nothing (D362).
+var diagOptions = map[string][]string{
+	"ping":         {"--instance", "--source", "--count", "--size", "--df"},
+	"traceroute":   {"--instance", "--source", "--icmp"},
+	"route-lookup": {"--instance", "--source"},
+	"arp":          {},
+	"counters":     {},
+	"ike-log":      {"--interface", "--all", "--lines", "--contains"},
+	"audit-log":    {"--lines", "--contains"},
+	"system-log":   {"--lines", "--contains"},
+	"capture":      {"--interface", "--filter", "--packets", "--seconds", "--write"},
+}
+
+// instanceName is a routing instance as vgwd knows it, however it was
+// typed: "vr-01" is VR-01, as for "vgw show routes" (D362).
+func instanceName(s string) string {
+	if strings.EqualFold(s, control.DiagManagement) {
+		return control.DiagManagement
+	}
+	return strings.ToUpper(s)
+}
 
 // diagCmd runs one troubleshooting tool; args[0] names it.
 func diagCmd(args []string) int {
@@ -65,9 +90,13 @@ func diagCmd(args []string) int {
 			return ok
 		}
 		ok := true
+		if known, tool := diagOptions[args[0]]; tool && strings.HasPrefix(a, "--") && a != "--other" && !slices.Contains(known, a) {
+			return bad(args[0] + " has no option " + a)
+		}
 		switch a {
 		case "--instance":
 			ok = text(&q.Instance)
+			q.Instance = instanceName(q.Instance)
 		case "--source":
 			ok = text(&q.Source)
 		case "--count":
@@ -120,6 +149,9 @@ func diagCmd(args []string) int {
 		}
 		q.Tool = map[string]string{"arp": control.DiagNeighbors, "counters": control.DiagCounters}[args[0]]
 	case "ike-log":
+		if q.Interface != "" && q.All {
+			return bad("--all goes with the name of a VPN Connection; --interface shows all of them already")
+		}
 		if q.Interface != "" && len(rest) == 0 {
 			q.Tool = control.DiagIKELog
 			break
@@ -161,7 +193,7 @@ func diagCmd(args []string) int {
 	}
 	switch q.Tool {
 	case control.DiagPing, control.DiagTraceroute, control.DiagIKELog, control.DiagAuditLog, control.DiagSystemLog:
-		fmt.Println(d.Output)
+		fmt.Println(plain.Text(d.Output))
 	case control.DiagRoute:
 		if d.Output != "" {
 			fmt.Printf("No route to %s in %s: %s\n", d.Route.Destination, d.Route.Instance, d.Output)
@@ -196,7 +228,7 @@ func diagCmd(args []string) int {
 			return 1
 		}
 		if d.Capture.Text != "" {
-			fmt.Println(d.Capture.Text)
+			fmt.Println(plain.Text(d.Capture.Text))
 		}
 		if d.Capture.More {
 			fmt.Printf("(the first %d packets; the file has them all)\n", control.DiagTextShown)

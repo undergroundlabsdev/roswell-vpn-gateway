@@ -23,11 +23,11 @@ import (
 // vgwd starts every other service itself.
 const (
 	unitName      = "roswell-vgwd.service"
-	watchUnitName = "roswell-watch.service"
+	watchUnitName = "roswell-watchdog.service"
 	unitDir       = "etc/systemd/system"
 )
 
-// watchUnitText is the watch's service (D315). It runs as root: it reads
+// watchUnitText is the watchdog's service (D315). It runs as root: it reads
 // every process's mapped files, starts services and runs the SNMP and LLDP
 // daemons, which drop to their own users. What it may do is bounded by
 // its AppArmor profile and the capabilities below, which are its own and
@@ -35,10 +35,10 @@ const (
 func watchUnitText(program string) []byte {
 	return []byte(`# Roswell VPN Gateway. Written by vgw-init; do not edit.
 [Unit]
-Description=Roswell VPN Gateway watch (vgw-watch)
+Description=Roswell VPN Gateway watchdog (vgw-watchdog)
 # After vgwd, which makes /run/roswell and says what it wants watched: one
 # started before it found vgwd not running yet (found on an install from
-# the ISO).
+# the ISO). vgwd says when it answers (D332), so the watchdog starts then.
 After=local-fs.target roswell-vgwd.service
 ConditionPathExists=` + program + `
 
@@ -51,7 +51,7 @@ RestartSec=5
 # A restart of a service it waits for may take minutes.
 WatchdogSec=300
 # Its directory, made by systemd before it starts: /run/roswell may not be
-# there yet, as vgwd makes it once running. Kept when the watch restarts,
+# there yet, as vgwd makes it once running. Kept when the watchdog restarts,
 # since vgwd writes what it wants only when that changes.
 RuntimeDirectory=roswell/watch
 RuntimeDirectoryMode=0700
@@ -92,7 +92,12 @@ After=local-fs.target networking.service
 ConditionPathExists=` + program + `
 
 [Service]
-Type=simple
+# vgwd says when its control socket answers (D332): until then it is
+# starting, which the watchdog, started after it, leaves alone. A start that
+# has not ended in 5 minutes hangs: systemd stops it and starts it again.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=300
 ExecStart=` + program + `
 Restart=on-failure
 RestartSec=5
@@ -147,13 +152,13 @@ func (l *Linux) StartAtBoot(ctx context.Context, program string) (bool, error) {
 		return false, fmt.Errorf("program path %q is not absolute", program)
 	}
 	changed := false
-	// The watch's first: vgwd's enabled is what counts the machine as
+	// The watchdog's first: vgwd's enabled is what counts the machine as
 	// converted (D306).
 	for _, u := range []struct {
 		name string
 		text []byte
 	}{
-		{watchUnitName, watchUnitText(filepath.Join(filepath.Dir(program), "vgw-watch"))},
+		{watchUnitName, watchUnitText(filepath.Join(filepath.Dir(program), "vgw-watchdog"))},
 		{unitName, unitText(program)},
 	} {
 		path := filepath.Join(l.SysRoot, unitDir, u.name)
@@ -188,9 +193,9 @@ func (l *Linux) EnabledAtBoot() bool {
 // service runs only while it is missing.
 const BootLink = "etc/systemd/system/multi-user.target.wants/" + unitName
 
-// StartNow implements System: the watch, then vgwd.
+// StartNow implements System: the watchdog, then vgwd.
 func (l *Linux) StartNow(ctx context.Context) error {
-	// vgwd first: the watch looks at it as soon as it starts.
+	// vgwd first: the watchdog looks at it as soon as it starts.
 	for _, u := range []string{unitName, watchUnitName} {
 		if out, err := exec.CommandContext(ctx, "systemctl", "start", u).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl start %s: %v: %s", u, err, bytes.TrimSpace(out))
@@ -209,7 +214,7 @@ func (l *Linux) NoStartAtBoot(ctx context.Context) error {
 	if out, err := exec.CommandContext(ctx, "systemctl", "disable", unitName).CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl disable: %v: %s", err, bytes.TrimSpace(out))
 	}
-	// The watch then stops watching vgwd; it is not started at the next boot.
+	// The watchdog then stops watching vgwd; it is not started at the next boot.
 	_ = exec.CommandContext(ctx, "systemctl", "disable", watchUnitName).Run()
 	// vgwd, which calls this when a conversion is not confirmed, may not
 	// change its own service file under its AppArmor profile (D297): that

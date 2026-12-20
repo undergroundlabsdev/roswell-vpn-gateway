@@ -2,6 +2,10 @@
 <div class="pagehead"><div class="titles"><h1>Changes</h1>
   <p class="lead">Changes since the last commit. None takes effect until you commit.</p></div></div>
 {{template "notes" .}}
+{{if .AskPassword}}<form method="post" action="{{.AskPassword}}" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="password">Password of your account</label>
+  <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" autofocus>
+  <div class="actions"><button type="submit">Load the revision</button></div></form>{{end}}
 {{if .Pending}}
 {{range .Over.Warnings}}<p class="note warn" role="alert">{{.}}</p>{{end}}
 <div class="card flush">
@@ -11,6 +15,7 @@
     <form method="post" action="/commit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Commit</button></form>{{end}}
   </div>
   <p class="muted small empty">Lines in green are added, lines in red removed. Pre-shared keys are never shown.</p>
+  {{if not .Changed}}<p class="note">No line of the text differs. What changed is not in it: a key or password was typed, which is never shown{{if ne .Role "superuser"}}, or a superuser changed where admins are known (LDAP, RADIUS, TACACS+){{end}}.</p>{{end}}
   <pre class="diff">{{range .Diff}}<span class="{{.Class}}">{{.Mark}} {{.Text}}</span>{{end}}</pre>
 </div>
 {{else}}

@@ -31,6 +31,11 @@ const (
 	vpnBase       = 10000 // VR-<n> uses 10000 + n
 	isolateMetric = 4278198272
 	linuxAlias    = "roswell"
+	// keptAlias marked the device of a routing instance that left the
+	// configuration in releases 1.9.2 to 1.10.0: empty and down until the
+	// next boot (D343). Such a device is deleted at the next commit since
+	// D347, or taken again when its instance comes back.
+	keptAlias = "roswell: removed, kept until the next boot"
 )
 
 // LinuxPaths is the path table for Linux (SPEC §2.1 rule 5).
@@ -43,6 +48,10 @@ type Linux struct {
 	StateDir string
 	// run executes a system program; tests replace it.
 	run func(ctx context.Context, name string, args ...string) ([]byte, error)
+	// kill sends a signal; nil is the kernel's. Tests replace it.
+	kill func(pid int, sig unix.Signal) error
+	// owner stands in for the owner of a file in tests; nil: the real one.
+	owner func(path string, uid uint32) uint32
 }
 
 // NewLinux returns the backend for the running system.
@@ -223,6 +232,30 @@ func (l *Linux) Ports(ctx context.Context) ([]Port, error) {
 	return out, nil
 }
 
+// StableAddrs returns the addresses of a device that name it for a while:
+// global ones, without IPv6's temporary (privacy) addresses, which change
+// every day, and without deprecated or tentative ones (D355). An address
+// from DHCP is one of them: it stays until the lease gives another.
+func (l *Linux) StableAddrs(device string) []netip.Addr {
+	lk, err := netlink.LinkByName(device)
+	if err != nil {
+		return nil
+	}
+	addrs, err := netlink.AddrList(lk, netlink.FAMILY_ALL)
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, ad := range addrs {
+		ip, ok := netip.AddrFromSlice(ad.IP)
+		if !ok || ad.Scope != unix.RT_SCOPE_UNIVERSE || ad.Flags&(unix.IFA_F_TEMPORARY|unix.IFA_F_DEPRECATED|unix.IFA_F_TENTATIVE|unix.IFA_F_DADFAILED) != 0 {
+			continue
+		}
+		out = append(out, ip.Unmap())
+	}
+	return out
+}
+
 // DefaultRoutes implements Net.
 func (l *Linux) DefaultRoutes(context.Context) ([]DefaultRoute, error) {
 	var out []DefaultRoute
@@ -251,7 +284,7 @@ func (l *Linux) DefaultRoutes(context.Context) ([]DefaultRoute, error) {
 			out = append(out, d)
 		}
 	}
-	return out, nil
+	return uniqueDefaultRoutes(out), nil
 }
 
 // Instances implements Net.
@@ -263,6 +296,9 @@ func (l *Linux) Instances(context.Context) ([]Instance, error) {
 	var out []Instance
 	for _, lk := range links {
 		if v, ok := lk.(*netlink.Vrf); ok {
+			// A device that an earlier release kept after its instance
+			// left the configuration (D343) is listed too, so that the
+			// next commit deletes it (D347).
 			if in, ok := instanceOf(v.Name, v.Table); ok {
 				out = append(out, in)
 			}
@@ -308,6 +344,14 @@ func (l *Linux) EnsureInstance(_ context.Context, in Instance) error {
 		if v.Table != table {
 			return fmt.Errorf("%s exists with table %d, expected %d", name, v.Table, table)
 		}
+		// A device that an earlier release kept after its instance left the
+		// configuration (D343) is the instance's again: its table is the
+		// one its name gives.
+		if v.Attrs().Alias != linuxAlias {
+			if err := netlink.LinkSetAlias(lk, linuxAlias); err != nil {
+				return fmt.Errorf("mark %s: %w", name, err)
+			}
+		}
 	}
 	// A lookup that finds nothing in the instance stops there instead of
 	// continuing in the default (management) instance.
@@ -328,7 +372,16 @@ func (l *Linux) EnsureInstance(_ context.Context, in Instance) error {
 	return nil
 }
 
-// RemoveInstance implements Net.
+// RemoveInstance implements Net. What the product put into the instance's
+// table (its own routes and the isolation routes) is taken out first: the
+// kernel keeps a table's routes when its VRF device goes, and they would
+// still be there if the instance came back. Then the VRF device is
+// deleted, and the routing daemon's routes go with it. Releases 1.9.2 to
+// 1.10.0 kept the device until the next boot instead (D343), as FRR 10.3's
+// zebra could crash when a VRF's device went while it still worked on the
+// VRF's routes; the FRR the product requires since D347 (10.7.1) has the
+// fix (commit 7395e399b, in 10.4 and later). A device such a release kept
+// is deleted here too.
 func (l *Linux) RemoveInstance(_ context.Context, in Instance) error {
 	name, table := deviceOf(in)
 	lk, err := netlink.LinkByName(name)
@@ -352,7 +405,32 @@ func (l *Linux) RemoveInstance(_ context.Context, in Instance) error {
 			return fmt.Errorf("%s still holds %s", name, m.Attrs().Name)
 		}
 	}
+	for _, fam := range []int{unix.AF_INET, unix.AF_INET6} {
+		routes, err := netlink.RouteListFiltered(fam, &netlink.Route{Table: int(table)}, netlink.RT_FILTER_TABLE)
+		if err != nil {
+			return fmt.Errorf("routes of %s: %w", name, err)
+		}
+		for _, r := range productRoutes(routes) {
+			if err := netlink.RouteDel(&r); err != nil && !errors.Is(err, unix.ESRCH) {
+				return fmt.Errorf("remove a route of %s: %w", name, err)
+			}
+		}
+	}
 	return netlink.LinkDel(lk)
+}
+
+// productRoutes are the routes of a removed instance's table that the
+// product put there (D343): its own (SyncRoutes) and the isolation routes
+// (EnsureInstance). The routing daemon's go when it is told the instance
+// is gone, or with the device.
+func productRoutes(routes []netlink.Route) []netlink.Route {
+	var out []netlink.Route
+	for _, r := range routes {
+		if r.Protocol == routeProtocol || (r.Type == unix.RTN_UNREACHABLE && r.Priority == isolateMetric) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // HoldPort implements Net.
@@ -489,29 +567,70 @@ func (l *Linux) FreeDiskBytes() (uint64, error) {
 // IsRoot implements Host.
 func (l *Linux) IsRoot() bool { return os.Geteuid() == 0 }
 
-// SessionStart returns when the login session of this process began, in
-// nanoseconds since 1970, or 0 when it cannot be told. It is the start
-// time of the session's first process, which the kernel keeps.
-func (l *Linux) SessionStart() int64 {
-	sid, err := unix.Getsid(0)
+// LoginStart says since when whoever runs this process is connected, for
+// what only a new connection can show: over SSH the start of the
+// connection, in nanoseconds since 1970; on the console 0; and 1, before
+// everything, when it cannot be told (a tmux that outlived its connection).
+//
+// It looks at the processes this one comes from and not at the environment
+// or the session: sudo takes SSH_CONNECTION out of the one and starts a
+// new one of the other, and both said "the console", or "just now", for
+// every "sudo vgw confirm" (D362).
+func (l *Linux) LoginStart() int64 { return l.loginStart(os.Getpid()) }
+
+func (l *Linux) loginStart(pid int) int64 {
+	// No more steps than a login can have, whatever the kernel says.
+	for step := 0; step < 64 && pid > 1; step++ {
+		name, f := l.procStat(pid)
+		if len(f) < 20 {
+			return 1
+		}
+		if name == "sshd-session" || name == "sshd" {
+			// The connection is as old as the process that took it, which
+			// waits for the login and is the parent of this one.
+			if parent, _ := strconv.Atoi(f[1]); name == "sshd-session" && parent > 1 {
+				if n, pf := l.procStat(parent); n == name && len(pf) >= 20 {
+					f = pf
+				}
+			}
+			if t := l.startTime(f[19]); t != 0 {
+				return t
+			}
+			return 1
+		}
+		// A terminal that is the machine's own: the screen's, a serial
+		// port's, a hypervisor's. Those of SSH, sudo and tmux are pseudo
+		// terminals (major 136 to 143).
+		if tty, err := strconv.Atoi(f[4]); err == nil && tty != 0 {
+			if major := tty >> 8 & 0xfff; major < 136 || major > 143 {
+				return 0
+			}
+		}
+		pid, _ = strconv.Atoi(f[1])
+	}
+	return 1
+}
+
+// procStat is a process's name and the fields of its stat file that follow
+// it: the state, the parent, the group, the session, the terminal, ...
+func (l *Linux) procStat(pid int) (name string, fields []string) {
+	b, err := os.ReadFile(l.proc(fmt.Sprint(pid), "stat"))
 	if err != nil {
-		return 0
+		return "", nil
 	}
-	stat, err := os.ReadFile(l.proc(fmt.Sprint(sid), "stat"))
-	if err != nil {
-		return 0
+	// The name may itself hold spaces and brackets.
+	text := string(b)
+	i, j := strings.IndexByte(text, '('), strings.LastIndexByte(text, ')')
+	if i < 0 || j < i {
+		return "", nil
 	}
-	// The fields after the program name, which may itself hold spaces
-	// and brackets: the start time is the 22nd field of the line.
-	rest := string(stat)
-	if i := strings.LastIndex(rest, ")"); i >= 0 {
-		rest = rest[i+1:]
-	}
-	f := strings.Fields(rest)
-	if len(f) < 20 {
-		return 0
-	}
-	ticks, err := strconv.ParseInt(f[19], 10, 64)
+	return text[i+1 : j], strings.Fields(text[j+1:])
+}
+
+// startTime is a process's start (the 22nd field of its stat line), in
+// nanoseconds since 1970; 0 when it cannot be told.
+func (l *Linux) startTime(field string) int64 {
+	ticks, err := strconv.ParseInt(field, 10, 64)
 	if err != nil {
 		return 0
 	}
@@ -526,7 +645,8 @@ func (l *Linux) SessionStart() int64 {
 		return 0
 	}
 	const ticksPerSecond = 100 // USER_HZ, the same on every Linux architecture
-	// The boot time is known to the second only; a session is taken to be
-	// a second older than computed, so that it never looks newer than it is.
+	// The boot time is known to the second only; a connection is taken to
+	// be a second older than computed, so that it never looks newer than it
+	// is.
 	return (boot-1)*1e9 + ticks*(1e9/ticksPerSecond)
 }

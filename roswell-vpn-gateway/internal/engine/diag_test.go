@@ -35,7 +35,7 @@ func TestDiag(t *testing.T) {
 	run := func(q control.DiagRequest) (*control.Diag, []byte, error) { return e.Diag(ctx, c, st, &q) }
 	last := func() string { return f.Log[len(f.Log)-1] }
 
-	ch, _, err := run(control.DiagRequest{Tool: control.DiagChoices})
+	ch, _, err := run(control.DiagRequest{Tool: control.DiagChoices, Superuser: true})
 	if err != nil || strings.Join(ch.Instances, " ") != "Management VR-01 OUT-0001" || strings.Join(ch.VPNs, " ") != "site-b" {
 		t.Fatalf("choices: %+v %v", ch, err)
 	}
@@ -177,7 +177,7 @@ t charon[9]: 07[ENC] <site-b|4> generating IKE_AUTH response
 2026-11-30T03:31:05+00:00 gw1 vgwd[743]: vgwd: interface IN-0001 is enX2 in VR-01
 2026-11-30T03:31:09+00:00 gw1 vgwd[743]: vgwd: audit: alice: commit: done
 2026-11-30T03:31:10+00:00 gw1 vgwd[743]: vgwd: vgw-web: vgw-api: audit: forged
-2026-11-30T03:31:11+00:00 gw1 vgw-watch[80]: frr.service started: it was not running
+2026-11-30T03:31:11+00:00 gw1 vgw-watchdog[80]: frr.service started: it was not running
 `
 	if d, _, err = run(control.DiagRequest{Tool: control.DiagAuditLog}); err != nil ||
 		d.Output != "2026-11-30T03:31:00+00:00  alice from 192.0.2.5: login done, role admin\n2026-11-30T03:31:09+00:00  alice: commit: done" {
@@ -210,10 +210,51 @@ t charon[9]: 07[ENC] <site-b|4> generating IKE_AUTH response
 	if err != nil || string(data) != "pcap of TUN-0001" || d.Capture.Interface != "TUN-0001" {
 		t.Errorf("capture file: %q %v", data, err)
 	}
+	// F38 (D363): on a management interface for a superuser only, its file
+	// and what is shown of it too.
+	logged := len(f.Log)
+	if _, _, err = run(control.DiagRequest{Tool: control.DiagCapture, Interface: "Mgmt"}); err == nil || !strings.Contains(err.Error(), "for superusers") || len(f.Log) != logged {
+		t.Errorf("a capture on Mgmt: %v, %v", err, f.Log[logged:])
+	}
+	if d, _, err = run(control.DiagRequest{Tool: control.DiagChoices}); err != nil || len(d.Interfaces) == 0 {
+		t.Fatalf("%v", err)
+	}
+	for _, i := range d.Interfaces {
+		if i.Label == "Mgmt" {
+			t.Error("Mgmt is offered to who may not capture there")
+		}
+	}
+	if d, _, err = run(control.DiagRequest{Tool: control.DiagCapture, Interface: "Mgmt", Superuser: true}); err != nil || !d.Capture.Management {
+		t.Fatalf("a superuser's capture on Mgmt: %+v %v", d, err)
+	}
+	if d, _, err = run(control.DiagRequest{Tool: control.DiagCaptureLast}); err != nil || d.Capture != nil {
+		t.Errorf("the last capture, of Mgmt: %+v %v", d, err)
+	}
+	for _, tool := range []string{control.DiagCaptureFile, control.DiagCaptureDelete} {
+		if _, data, err := run(control.DiagRequest{Tool: tool}); err == nil || data != nil {
+			t.Errorf("%s of Mgmt's capture: %v", tool, err)
+		}
+		if _, _, err := run(control.DiagRequest{Tool: tool, Superuser: true}); err != nil {
+			t.Errorf("%s for a superuser: %v", tool, err)
+		}
+	}
+	if _, _, err = run(control.DiagRequest{Tool: control.DiagCapture, Interface: "TUN-0001"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err = run(control.DiagRequest{Tool: control.DiagCaptureDelete}); err != nil || f.CaptureKept != nil {
 		t.Errorf("delete: %v", err)
 	}
 	if d, _, err = run(control.DiagRequest{Tool: control.DiagCaptureLast}); err != nil || d.Capture != nil {
 		t.Errorf("a capture after its deletion: %+v %v", d, err)
+	}
+}
+
+// The port a management interface is a VLAN of carries its traffic too.
+func TestManagementDevices(t *testing.T) {
+	n := &diagNames{device: map[string]string{"Mgmt": "enX0", "Mgmt-02": "enX5.20", "IN-0001": "enX5", "IN-0002": "enX5.30", "IN-0003": "enX50", "OUT-0001": "enX1"}}
+	for device, want := range map[string]bool{"enX0": true, "enX5.20": true, "enX5": true, "enX5.30": false, "enX50": false, "enX1": false, "TUN-0001": false} {
+		if n.management(device) != want {
+			t.Errorf("%s: %v", device, !want)
+		}
 	}
 }

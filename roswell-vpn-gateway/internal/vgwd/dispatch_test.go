@@ -174,6 +174,23 @@ func TestTheCAKeyOnlyInTheHourAfterAJoin(t *testing.T) {
 	}
 }
 
+// vgw restart ike is root's (D340): the API server, which asks for every
+// role of the web interface, is refused, and nothing is restarted.
+func TestRestartIKEIsRootsOnly(t *testing.T) {
+	d := &daemon{lx: &platform.Linux{StateDir: t.TempDir()}}
+	r := d.opRestart(control.Request{Op: control.OpRestart, Sub: control.RestartIKE, By: "alice"}, nil)
+	if r.OK || !strings.Contains(r.Error, "only root on the gateway") {
+		t.Errorf("by vgw-api: %+v", r)
+	}
+	r = d.opRestart(control.Request{Op: control.OpRestart, Sub: "routing", Root: true}, nil)
+	if r.OK || !strings.Contains(r.Error, "nothing to restart") {
+		t.Errorf("%+v", r)
+	}
+	if lockedOps[control.OpRestart] == nil {
+		t.Error("not an operation of vgwd")
+	}
+}
+
 // A bundle by its file on the gateway is root's on the console: vgw-api
 // cannot name a file for root to read or write (M7, D293).
 func TestABundleByItsFileIsRootsOnly(t *testing.T) {

@@ -14,7 +14,9 @@ import (
 )
 
 // Requirements. MinMemory is a little under 2 GB because a machine with
-// 2 GB installed reports less than that to the operating system.
+// 2 GB installed reports less than that to the operating system (the
+// kernel's own memory is not counted): a 2 GB virtual machine shows about
+// 1.9 GB. The finding says so, whether it passes or not (D355).
 const (
 	MinPorts  = 3
 	MinMemory = 1800 << 20
@@ -87,7 +89,7 @@ func state(p platform.Port) string {
 // the admin sees everything that has to be fixed at once.
 func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) {
 	r := &Report{}
-	r.add("Run as root", h.IsRoot(), "the installer changes system settings")
+	r.add("Run as root", h.IsRoot(), "needed to change the system's settings")
 
 	id, ver, err := h.OSRelease()
 	switch {
@@ -103,12 +105,21 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 	if mem, err := h.MemoryBytes(); err != nil {
 		r.add("Memory", false, "cannot read: %v", err)
 	} else {
-		r.add("Memory", mem >= MinMemory, "found %.1f GB, required 2 GB", float64(mem)/(1<<30))
+		r.add("Memory", mem >= MinMemory, "found %.1f GB usable; required 2 GB installed, which shows as %.1f GB usable or more",
+			float64(mem)/(1<<30), float64(MinMemory)/(1<<30))
 	}
 	if disk, err := h.FreeDiskBytes(); err != nil {
 		r.add("Disk space", false, "cannot read: %v", err)
 	} else {
 		r.add("Disk space", disk >= MinDisk, "found %.1f GB free, required %d GB", float64(disk)/(1<<30), MinDisk>>30)
+	}
+
+	// The conversion has SSH take keys alone, in the middle of its steps:
+	// what would stop it there is said before the first (D364).
+	if err := h.SSHReady(ctx); err != nil {
+		r.add("SSH server", false, "%v", err)
+	} else {
+		r.add("SSH server", true, "its settings are in order; the setup makes it take keys alone")
 	}
 
 	if r.Ports, err = n.Ports(ctx); err != nil {
@@ -142,7 +153,7 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 		r.net("Management interface", false, false, "no interface has link up; one is needed, with an address")
 	default:
 		r.net("Management interface", false, false, "A maximum of one interface with link up is allowed. Found: %s. "+
-			"Take the others down or remove their configuration, and run the installer again", strings.Join(list, ", "))
+			"Take the others down or remove their configuration, and check again", strings.Join(list, ", "))
 	}
 
 	if r.Management != nil {

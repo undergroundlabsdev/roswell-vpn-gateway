@@ -17,7 +17,7 @@ Implements `../SPEC.md`. Adapted from swanctl-tui's Go profile. All compiled cod
 | Netlink | `github.com/vishvananda/netlink` (pure Go) |
 | YAML | `gopkg.in/yaml.v3` |
 | Local account store (D71) | SQLite through a pure-Go driver (`modernc.org/sqlite`, no cgo) **[VERIFY]** maintained and acceptable under `fips140=only` (it does no cryptography itself) |
-| SSH login bridge (D71) | A small helper run by `pam_exec` that asks `vgw-api` over its Unix socket; no PAM library linked into Go code |
+| SSH and sudo (D71, D321, D362) | A PAM module of the product's own in C, `pam_roswell.so`, that runs the helper `vgw-auth`, which asks `vgw-api` over its Unix socket; no PAM library linked into Go code. Public keys are read by the product's own `internal/sshkey`, on the standard library |
 | Tests | `go test -race`; `internal/render/conformance_test.go` runs `conformance/` (`UPDATE_CONFORMANCE=1` regenerates); integration tests load every case into a real charon |
 | Lint, supply chain | `golangci-lint`, `go vet`, `govulncheck`; `go.sum` committed; dependencies vendored for release builds |
 | Setup wizard (D305, D306) | The product's own text interface (`internal/tui`) on `golang.org/x/term`, which the product used already: no library added. Debian's Bubble Tea packages were tried and could not be used from the module (D306). `vgw-setup` and `vgw-init` share `internal/initflow`, which carries out the conversion; `vgw-setup` is built with cgo, as it writes the account store |

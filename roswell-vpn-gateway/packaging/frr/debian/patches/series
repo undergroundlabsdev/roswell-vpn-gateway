@@ -1,0 +1,6 @@
+debian/0002-CVE-2026-119776.patch
+debian/0003-CVE-2026-119776.patch
+debian/0004-CVE-2026-120221.patch
+debian/0005-CVE-2026-120033.patch
+upstream/0001-zebra-don-t-log-expected-ethtool-EOPNOTSUPP-ENODEV-as-errors.patch
+upstream/0002-zebra-don-t-send-a-second-interface-delete-for-VRF-devices.patch

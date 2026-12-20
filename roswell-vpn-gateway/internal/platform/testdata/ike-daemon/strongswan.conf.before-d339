@@ -1,0 +1,33 @@
+# Written by the Roswell VPN Gateway. Do not edit.
+charon-systemd {
+  load = openssl nonce pem x509 revocation constraints pubkey pkcs1 pkcs8 kernel-netlink socket-default vici
+  install_routes = no
+  routing_table = 0
+  interfaces_use = enX1,enX1.300
+  user = vgw-ike-out-01
+  group = vgw-ike-out-01
+  plugins {
+    vici {
+      socket = unix:///run/roswell/ike/VR-OUT-0001/charon.vici
+    }
+  }
+  # Each line of the log names its VPN Connection (D264); the journal's own
+  # logger cannot, so the lines go through syslog.
+  journal {
+    default = -1
+  }
+  syslog {
+    daemon {
+      ike_name = yes
+    }
+    auth {
+      default = 0
+      ike_name = yes
+    }
+  }
+}
+# swanctl reads this file too: only the plugins that read keys and
+# certificates.
+swanctl {
+  load = openssl pem x509 revocation constraints pubkey pkcs1 pkcs8
+}

@@ -60,6 +60,9 @@ func URI(issuer, account string, secret []byte) string {
 // Step is the time step a moment falls in.
 func Step(t time.Time) int64 { return t.Unix() / int64(Period/time.Second) }
 
+// Start is when a time step begins.
+func Start(step int64) time.Time { return time.Unix(step*int64(Period/time.Second), 0) }
+
 // Code is the code for one time step.
 func Code(secret []byte, step int64) string {
 	var msg [8]byte

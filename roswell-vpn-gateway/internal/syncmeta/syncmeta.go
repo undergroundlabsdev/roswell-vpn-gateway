@@ -95,6 +95,18 @@ func (t *Tracker) Out(hash string, empty bool, atLeast int) (Meta, error) {
 	return m, nil
 }
 
+// Begin starts a record that is not there yet at another's revision, for
+// content that is the other's and something more: its numbers go on.
+func (t *Tracker) Begin(other *Tracker) error {
+	if _, err := os.Stat(t.Path); err == nil {
+		return nil
+	}
+	other.mu.Lock()
+	m := other.load()
+	other.mu.Unlock()
+	return t.change(func(mine *Meta) { mine.Revision = m.Revision })
+}
+
 func (t *Tracker) change(f func(m *Meta)) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -112,6 +124,20 @@ func (t *Tracker) SetSynced(hash string) error {
 // in step is forgotten either way.
 func (t *Tracker) SetAdopt(adopt bool) error {
 	return t.change(func(m *Meta) { m.Adopt, m.Synced, m.Force = adopt, "", false })
+}
+
+// Chosen forgets an admin's choice: it was carried out without this record.
+func (t *Tracker) Chosen() error {
+	if m := t.read(); !m.Adopt && !m.Force {
+		return nil
+	}
+	return t.change(func(m *Meta) { m.Adopt, m.Force = false, false })
+}
+
+func (t *Tracker) read() Meta {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.load()
 }
 
 // Raise makes the revision at least n+1 and marks this member's content

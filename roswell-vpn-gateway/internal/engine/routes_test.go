@@ -45,7 +45,7 @@ func TestRoutes(t *testing.T) {
 	out := f.InstanceName(platform.Instance{Kind: platform.Outside, Number: 1})
 	tun := f.TunnelDevice(1)
 	// As FRR 10.3 gave them in the lab, shortened.
-	f.RoutesJSON[0] = fmt.Sprintf(`{"default":{"10.30.103.0/24":[{"prefix":"10.30.103.0/24","protocol":"connected","selected":true,"installed":true,"nexthops":[{"interfaceName":"enX0"}]}]},
+	f.RoutesJSON[0] = fmt.Sprintf(`{"default":{"172.30.103.0/24":[{"prefix":"172.30.103.0/24","protocol":"connected","selected":true,"installed":true,"nexthops":[{"interfaceName":"enX0"}]}]},
 	%q:{"0.0.0.0/0":[{"prefix":"0.0.0.0/0","protocol":"kernel","selected":true,"installed":true,"distance":255,"metric":8192,"nexthops":[{"unreachable":true,"reject":true}]}],
 	 "10.203.10.0/24":[{"prefix":"10.203.10.0/24","protocol":"ospf","distance":110,"metric":20,"uptime":"00:01:00","nexthops":[{"ip":"169.254.1.2","interfaceName":%q,"active":true}]},
 	                   {"prefix":"10.203.10.0/24","protocol":"bgp","selected":true,"installed":true,"distance":20,"metric":77,"uptime":"00:13:17","nexthops":[{"ip":"169.254.1.2","interfaceName":%q,"active":true}]}],

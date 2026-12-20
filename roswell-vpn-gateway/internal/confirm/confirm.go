@@ -67,7 +67,7 @@ func Pending(dir string) (deadline time.Time, pending bool, err error) {
 }
 
 // ErrNothingPending means there was no conversion to confirm.
-var ErrNothingPending = errors.New("no conversion is waiting for confirmation")
+var ErrNothingPending = errors.New("no setup is waiting for confirmation")
 
 // Confirm ends the wait: the conversion stays.
 func Confirm(dir string) error {

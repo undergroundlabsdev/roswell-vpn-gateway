@@ -112,13 +112,25 @@ func (s *Server) addressPut(w http.ResponseWriter, r *http.Request, sess *sessio
 	if !ok {
 		return
 	}
+	before := c.KeyPeers()
 	n := config.Address{Name: in.Name, Value: in.Value, Comment: in.Comment, Tags: in.Tags}
 	if old := c.Address(n.Name); old != nil {
 		*old = n
 	} else {
 		c.Addresses = append(c.Addresses, n)
 	}
-	s.store(w, c)
+	s.storeMoved(w, r, sess, c, before)
+}
+
+// storeMoved is store after a change of an address object: a VPN Connection
+// whose peer is at another address for it does not keep its key (D363).
+func (s *Server) storeMoved(w http.ResponseWriter, r *http.Request, sess *session, c *config.Config, before map[string]map[string]bool) {
+	run, _, ok := s.load(w, sess, "running")
+	if !ok {
+		return
+	}
+	c.Lost = c.DropMovedKeys(before, run)
+	s.store(w, r, sess, c)
 }
 
 // addressDelete removes an address object. One that a VPN Connection still
@@ -132,6 +144,7 @@ func (s *Server) addressDelete(w http.ResponseWriter, r *http.Request, sess *ses
 	if !ok {
 		return
 	}
+	before := c.KeyPeers()
 	name, kept := r.PathValue("name"), c.Addresses[:0]
 	for _, a := range c.Addresses {
 		if a.Name != name {
@@ -143,7 +156,7 @@ func (s *Server) addressDelete(w http.ResponseWriter, r *http.Request, sess *ses
 		return
 	}
 	c.Addresses = kept
-	s.store(w, c)
+	s.storeMoved(w, r, sess, c, before)
 }
 
 // tagPut adds a tag or replaces its colour and comment.
@@ -169,7 +182,7 @@ func (s *Server) tagPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	} else {
 		c.Tags = append(c.Tags, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // tagDelete removes a tag and takes it off everything that carries it. A
@@ -220,7 +233,7 @@ func (s *Server) tagDelete(w http.ResponseWriter, r *http.Request, sess *session
 	for i := range c.VirtualRouters {
 		c.VirtualRouters[i].Tags = without(c.VirtualRouters[i].Tags)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // clusterGet returns this gateway's part in a cluster and whether the

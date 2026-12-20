@@ -90,7 +90,7 @@ type frrBGPPath struct {
 }
 
 func (p frrBGPPath) route(prefix string) BGPRoute {
-	r := BGPRoute{Prefix: prefix, ASPath: p.Path, LocalPref: -1, Metric: -1, Best: p.Best, NextHop: p.NextHop}
+	r := BGPRoute{Prefix: prefix, ASPath: shortPath(p.Path), LocalPref: -1, Metric: -1, Best: p.Best, NextHop: p.NextHop}
 	if r.NextHop == "" {
 		r.NextHop = p.NextHopV6
 	}

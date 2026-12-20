@@ -276,6 +276,28 @@ func SetupInterfaces(text, port string, m MgmtSetup) string {
 	return b.String()
 }
 
+// FQDNFromHosts finds this machine's full name in a hosts file: on the
+// line for 127.0.1.1, as Debian's installer and HostsFile write it, the
+// first name with a dot whose first part is the host name (D355). Empty
+// when the machine has no domain.
+func FQDNFromHosts(hosts, host string) string {
+	host, _, _ = strings.Cut(host, ".")
+	for _, l := range strings.Split(hosts, "\n") {
+		l, _, _ = strings.Cut(l, "#")
+		f := strings.Fields(l)
+		if len(f) < 2 || f[0] != "127.0.1.1" {
+			continue
+		}
+		for _, n := range f[1:] {
+			first, rest, dot := strings.Cut(n, ".")
+			if dot && rest != "" && strings.EqualFold(first, host) {
+				return strings.TrimSuffix(n, ".")
+			}
+		}
+	}
+	return ""
+}
+
 // HostsFile returns a hosts file whose line for 127.0.1.1 names this
 // machine, as Debian's installer writes it: the full name first when there
 // is a domain, then the host name. The line is added when there is none;

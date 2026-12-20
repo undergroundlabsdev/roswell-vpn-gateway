@@ -6,6 +6,7 @@
 {{else}}{{$d := .}}{{$t := .TACACS}}
 <form method="post" action="/authentication/tacacs" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button type="submit" name="action" value="save" hidden aria-hidden="true" tabindex="-1">Save</button>
   <fieldset><legend>Server</legend>
     <label for="enabled">Administrative State</label>
     <div class="row"><select id="enabled" name="enabled" data-seg>
@@ -15,8 +16,11 @@
     {{listbox "servers" "" $t.Servers true}}
     <p class="hint">Host name or IP address, tried in order. With a port after a colon when it is not 49.</p>
     <label for="secret">Shared Key</label>
-    <input id="secret" name="secret" type="password" autocomplete="new-password">
-    <p class="hint">Range: 8 to 128 characters. {{if $t.Secret}}A key is set; leave the field empty to keep it.{{end}} The server must know this gateway's management address as a client. TACACS+ hides what it sends with this key but does not protect it from being changed on the way: use it only on a network that the gateway and the servers alone are on.</p>
+    {{if $d.Made}}<input id="secret" name="secret" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" value="{{$d.Made}}">
+    <p class="note" role="status">Made by the gateway, not saved yet. Copy it to the server, then save: it is not shown again.</p>{{else}}<input id="secret" name="secret" type="password" autocomplete="new-password">{{end}}
+    {{if $d.Short}}<p class="note bad">The shared key set now is shorter than 16 characters. It keeps working, but whoever records one login can guess it: set a longer one here and on the server.</p>{{end}}
+    <div class="actions"><button class="quiet small" type="submit" name="action" value="generate">Make a random one</button></div>
+    <p class="hint">Range: 16 to 128 characters. {{if $t.Secret}}A key is set; leave the field empty to keep it.{{end}} The server must know this gateway's management address as a client. TACACS+ hides what it sends with this key but does not protect it from being changed on the way: use it only on a network that the gateway and the servers alone are on.</p>
     <label for="second_factor">Two-Step Login</label>
     <div class="row"><select id="second_factor" name="second_factor" data-seg>
       <option value="1"{{if $t.SecondFactor}} selected{{end}}>Enabled</option>

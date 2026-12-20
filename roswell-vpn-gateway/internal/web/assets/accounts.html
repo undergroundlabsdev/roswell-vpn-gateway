@@ -3,6 +3,13 @@
   <p class="lead">Who may log in, and your own password.</p></div></div>
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
 {{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
+{{with .Again}}{{if .Action}}<form method="post" action="/accounts" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="role" value="{{.Role}}">
+  <h2>{{.What}}</h2>
+  <label for="again-password">Your password</label>
+  <input class="narrow" id="again-password" name="own_password" type="password" autocomplete="current-password" required autofocus>
+  <p class="hint">The password you log in here with, again: a session alone cannot change who may log in.</p>
+  <div class="actions"><button type="submit" name="action" value="{{.Action}}">{{if eq .Action "role"}}Set the role{{else}}Reset two-step login{{end}}</button> <a class="button quiet" href="/accounts">Cancel</a></div>
+</form>{{end}}{{end}}
 
 {{if .Accounts}}
 <div class="card flush">
@@ -17,7 +24,8 @@
           <select name="role" aria-label="Role of {{.Name}}">{{$r := .Role}}{{range $.Roles}}<option{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
           <button class="quiet small" type="submit" name="action" value="role">Set</button></form>{{end}}</td>
         <td>{{if .MFA}}<span class="state up">set up</span>{{else}}<span class="muted">set up at the next login</span>{{end}}</td>
-        <td>{{if .Locked}}<span class="state down">locked</span>{{else}}ok{{end}}</td>
+        <td>{{if .NoPassword}}<span class="state down">no password yet: set one below</span><br>{{end}}{{range .Refused}}<span class="state down">logins from {{if .Address}}{{.Address}}{{else}}the gateway itself (sudo){{end}} refused until {{.Until.Local.Format "15:04"}}</span><br>{{end}}
+          {{if .HeldUntil}}<span class="state down">logins from new addresses wait until {{.HeldUntil.Local.Format "15:04"}}</span>{{else if not (or .Refused .NoPassword)}}ok{{end}}</td>
         <td class="act"><form class="inline" method="post" action="/accounts"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
           <button class="quiet small" type="submit" name="action" value="reset-mfa">Reset two-step login</button>
           {{if ne .Name $.User}}<button class="quiet small" type="submit" name="action" value="delete">Delete</button>{{end}}</form></td></tr>
@@ -30,12 +38,51 @@
   <div class="grid">
     <div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
     <div><label>Role (for a new account)<select name="role">{{range .Roles}}<option>{{.}}</option>{{end}}</select></label></div>
-    <div><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
+    <div><label>Password of the account<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
+    <div><label>Your own password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
   </div>
   <p class="hint">superuser: everything, accounts included · admin: configure and commit · operator and read-only: look, not change · auditor: logs only.
-    Setting a password unlocks the account and ends its sessions. An admin of LDAP, RADIUS or TACACS+ appears here after the first login; the password and the role are the server's.</p>
+    After five failed logins from one address, further ones to that account from there are refused for 15 minutes; after failed ones from several addresses, those it has not logged in from in the last 30 days wait too, 30 minutes at most. No account is locked for everybody. Setting a password ends these refusals, and the account's sessions. Your own password is changed further below, with the present one. An admin of LDAP, RADIUS or TACACS+ appears here after the first login; the password and the role are the server's. An admin of LDAP is known by the entry in the directory: another name of the same entry uses the same account. If the directory was replaced, reset the two-step login: the account then belongs to the entry that logs in next.</p>
   <div class="actions"><button type="submit" name="action" value="create">Add account</button>
     <button class="quiet" type="submit" name="action" value="password">Set password</button></div>
+</form></details>
+<div class="card flush">
+  <h2>SSH keys</h2>
+  <p class="muted pad">SSH is a command line on the gateway from another computer. It lets a superuser in with a key file and never with a password. This web interface and the gateway's own console work without it.</p>
+  {{if .SSHProblem}}<p class="note bad" role="alert">Nobody can log in over SSH with these keys now: {{.SSHProblem}}. Run that command on the gateway's console as root (with sudo).</p>{{end}}
+  <div class="scroll"><table>
+    <thead><tr><th>Account</th><th>Key</th><th>Kind</th><th>Fingerprint</th><th>Added</th><th></th></tr></thead>
+    <tbody>
+    {{range $a := .Accounts}}{{if eq .Role "superuser"}}{{range .SSHKeys}}
+      <tr><td><strong>{{$a.Name}}</strong></td><td>{{if .Name}}{{.Name}}{{else}}<span class="muted">no name</span>{{end}}</td><td>{{.Kind}}</td><td class="mono small">{{.Fingerprint}}</td><td>{{.Added.Local.Format "2006-01-02"}}</td>
+        <td class="act"><form class="inline" method="post" action="/accounts/keys"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$a.Name}}"><input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+          <button class="quiet small" type="submit" name="action" value="delete">Remove</button></form></td></tr>{{else}}
+      <tr><td><strong>{{.Name}}</strong></td><td colspan="5" class="muted">{{if .SSH}}no key, so no login over SSH{{else}}no login over SSH: a Linux account cannot have this name{{end}}</td></tr>{{end}}{{end}}
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+<details{{if .NewKey.Account}} open{{end}}><summary>Add an SSH key</summary>
+<form method="post" action="/accounts/keys" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="grid">
+    <div><label for="key-account">Account</label><select id="key-account" name="name">{{range .Accounts}}{{if .SSH}}<option value="{{.Name}}"{{if or (eq .Name $.NewKey.Account) (and (not $.NewKey.Account) (eq .Name $.User))}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select></div>
+    <div><label>Name of the key (optional)<input name="key_name" type="text" maxlength="100" value="{{.NewKey.Name}}" placeholder="my laptop"></label></div>
+  </div>
+  <label>Public key<textarea name="key" rows="4" spellcheck="false" autocapitalize="none" required>{{.NewKey.Key}}</textarea></label>
+  <p class="hint">One line, the content of the file whose name ends in .pub, such as id_ed25519.pub in the folder .ssh of your home folder. If you have none, <code>ssh-keygen -t ed25519</code> makes the pair on your own computer; the other file, without .pub, is the private key and stays there. Taken: Ed25519, ECDSA, RSA of 3072 bits or more, and keys on a security key.</p>
+  <label for="key-password">Your password</label>
+  <input class="narrow" id="key-password" name="password" type="password" autocomplete="current-password" required>
+  <p class="hint">The password you log in here with, again: a key opens a way in that lasts longer than this session.</p>
+  <div class="actions"><button type="submit" name="action" value="add">Add key</button></div>
+</form>
+<p class="hint">Removing a key ends the account's open SSH sessions. An account that is deleted, or is no superuser any more, loses its keys. Keys in a superuser's home folder on the gateway (~/.ssh) are not used.</p></details>
+<details><summary>Allow a name at a RADIUS or TACACS+ server</summary>
+<form method="post" action="/accounts" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name<input class="narrow" name="name" type="text" spellcheck="false" autocapitalize="none" required></label>
+  <p class="hint">Only for somebody whose name is another admin's but for the domain, such as rita and rita@branch.example: these servers do not say whether the two are one person, so the second name is refused until it is allowed here. Not for a second name of the same person, who would set up a second two-step login with it.</p>
+  <label for="allow-password">Your password</label>
+  <input class="narrow" id="allow-password" name="own_password" type="password" autocomplete="current-password" required>
+  <div class="actions"><button type="submit" name="action" value="allow">Allow</button></div>
 </form></details>
 {{end}}
 

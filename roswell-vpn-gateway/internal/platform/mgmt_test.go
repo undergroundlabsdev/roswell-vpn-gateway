@@ -4,9 +4,12 @@
 package platform
 
 import (
+	"context"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -22,18 +25,18 @@ iface lo inet loopback
 # The primary network interface
 allow-hotplug enX0
 iface enX0 inet static
-    address 10.30.103.11/24
-    gateway 10.30.103.1
+    address 172.30.103.11/24
+    gateway 172.30.103.1
     # dns-* options are implemented by the resolvconf package, if installed
-    dns-nameservers 10.20.10.31
+    dns-nameservers 172.31.10.31
 iface enX0 inet6 auto
 
 iface enX9 inet manual
 `
 	s := MgmtSettings{
-		Addrs:    []netip.Prefix{netip.MustParsePrefix("10.30.10.111/24"), netip.MustParsePrefix("10.30.10.211/24")},
-		Gateways: []netip.Addr{netip.MustParseAddr("10.30.10.1")},
-		Routes:   []MgmtRoute{{Dst: netip.MustParsePrefix("10.99.0.0/16"), Via: netip.MustParseAddr("10.30.10.9")}},
+		Addrs:    []netip.Prefix{netip.MustParsePrefix("172.30.10.111/24"), netip.MustParsePrefix("172.30.10.211/24")},
+		Gateways: []netip.Addr{netip.MustParseAddr("172.30.10.1")},
+		Routes:   []MgmtRoute{{Dst: netip.MustParsePrefix("10.99.0.0/16"), Via: netip.MustParseAddr("172.30.10.9")}},
 	}
 	got, ok := RewriteInterfaces(old, "enX0", s)
 	if !ok {
@@ -41,13 +44,13 @@ iface enX9 inet manual
 	}
 	for _, want := range []string{
 		"auto lo\niface lo inet loopback", "allow-hotplug enX0", "iface enX0 inet6 auto", "iface enX9 inet manual", "source /etc/network/interfaces.d/*",
-		"iface enX0 inet static\n    address 10.30.10.111/24\n    up ip addr add 10.30.10.211/24 dev enX0\n    gateway 10.30.10.1\n    up ip route replace 10.99.0.0/16 via 10.30.10.9 dev enX0\n",
+		"iface enX0 inet static\n    address 172.30.10.111/24\n    up ip addr add 172.30.10.211/24 dev enX0\n    gateway 172.30.10.1\n    up ip route replace 10.99.0.0/16 via 172.30.10.9 dev enX0\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the new file lacks %q:\n%s", want, got)
 		}
 	}
-	for _, gone := range []string{"10.30.103.11", "10.30.103.1\n", "dns-nameservers"} {
+	for _, gone := range []string{"172.30.103.11", "172.30.103.1\n", "dns-nameservers"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("the new file still holds %q:\n%s", gone, got)
 		}
@@ -73,13 +76,13 @@ iface enX9 inet manual
 }
 
 func TestNameServersAreWritten(t *testing.T) {
-	const old = "domain lab.example\nsearch lab.example\nnameserver 10.20.10.31\nnameserver 10.20.10.41\n"
+	const old = "domain lab.example\nsearch lab.example\nnameserver 172.31.10.31\nnameserver 172.31.10.41\n"
 	got := ResolvConf(old, MgmtSettings{DNS: []netip.Addr{netip.MustParseAddr("192.0.2.53")}})
-	if !strings.Contains(got, "nameserver 192.0.2.53\n") || strings.Contains(got, "10.20.10.31") || !strings.Contains(got, "search lab.example") {
+	if !strings.Contains(got, "nameserver 192.0.2.53\n") || strings.Contains(got, "172.31.10.31") || !strings.Contains(got, "search lab.example") {
 		t.Errorf("servers replaced, search kept:\n%s", got)
 	}
 	got = ResolvConf(old, MgmtSettings{Search: []string{"a.example", "b.example"}})
-	if !strings.Contains(got, "search a.example b.example\n") || !strings.Contains(got, "nameserver 10.20.10.31\nnameserver 10.20.10.41\n") {
+	if !strings.Contains(got, "search a.example b.example\n") || !strings.Contains(got, "nameserver 172.31.10.31\nnameserver 172.31.10.41\n") {
 		t.Errorf("search replaced, servers kept:\n%s", got)
 	}
 	if again := ResolvConf(got, MgmtSettings{Search: []string{"a.example", "b.example"}}); again != got {
@@ -191,5 +194,97 @@ func TestVtyshConf(t *testing.T) {
 	}
 	if !refused("vtysh_pam: Failure to initialize pam: System error(4)") || refused("Lines To Add\n") {
 		t.Fatal("refused")
+	}
+}
+
+// vtysh, and frr-reload, which passes its environment on to the vtysh it
+// runs, are run with an empty VTYSH_HISTFILE: vtysh keeps no history in
+// /root (D334). Every other command keeps the environment it had.
+func TestVtyshKeepsNoHistory(t *testing.T) {
+	t.Setenv("VTYSH_HISTFILE", "/root/.history_frr")
+	dir := t.TempDir()
+	const script = "#!/bin/sh\nif [ \"${VTYSH_HISTFILE+set}\" = set ]; then printf 'set:%s' \"$VTYSH_HISTFILE\"; else printf unset; fi\n"
+	for name, want := range map[string]string{
+		"vtysh":          "set:",
+		"frr-reload.py":  "set:",
+		"systemctl":      "set:/root/.history_frr",
+		"vtysh-for-test": "set:/root/.history_frr",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runCommand(t.Context(), path)
+		if err != nil || string(out) != want {
+			t.Errorf("%s: %q %v, want %q", name, out, err, want)
+		}
+	}
+}
+
+// The full name comes from the line for 127.0.1.1, as the setup wizard and
+// Debian's installer write it (D355).
+func TestFQDNFromHosts(t *testing.T) {
+	for _, c := range []struct{ hosts, host, want string }{
+		{"127.0.0.1\tlocalhost\n127.0.1.1\troswell-iso.lab.test\troswell-iso\n", "roswell-iso", "roswell-iso.lab.test"},
+		{"127.0.1.1 vpn1\n", "vpn1", ""},
+		{"127.0.1.1\tother.example.com other\n", "vpn1", ""},
+		{"# 127.0.1.1 vpn1.old.test\n127.0.1.1 VPN1.Example.COM. vpn1 # note\n", "vpn1", "VPN1.Example.COM"},
+		{"10.0.0.1 vpn1.example.com\n", "vpn1", ""},
+		{HostsFile("127.0.0.1 localhost\n", "gw1", "lab.test"), "gw1", "gw1.lab.test"},
+		{"127.0.1.1\tgw1.lab.test gw1\n", "gw1.lab.test", "gw1.lab.test"},
+	} {
+		if got := FQDNFromHosts(c.hosts, c.host); got != c.want {
+			t.Errorf("FQDNFromHosts(%q, %q) = %q, want %q", c.hosts, c.host, got, c.want)
+		}
+	}
+}
+
+// install-test-1 (D356, D357): Debian's "iface enX0 inet6 auto" leaves the
+// kernel taking the router's announcements, and dhcpcd takes them too, so
+// the default route by the router is there twice, at metrics 1002 and
+// 1024. The wizard listed its gateway twice.
+func TestManagementNowTakesADoubledDefaultRouteOnce(t *testing.T) {
+	const (
+		routes4 = `[{"dst":"default","gateway":"172.30.10.1","protocol":"dhcp","prefsrc":"172.30.10.240","metric":1002,"flags":[]},{"dst":"172.30.10.0/24","protocol":"dhcp","scope":"link","prefsrc":"172.30.10.240","metric":1002,"flags":[]}]`
+		routes6 = `[{"dst":"fd00:db8:cafe:300a::/64","protocol":"kernel","metric":256,"flags":[],"expires":2591936,"pref":"medium"},{"dst":"fd00:db8:cafe:300a::/64","protocol":"ra","metric":1002,"flags":[],"metrics":[{"mtu":1500}],"pref":"high"},{"dst":"fe80::/64","protocol":"kernel","metric":256,"flags":[],"pref":"medium"},{"dst":"default","gateway":"fe80::215:c6ff:fed7:9641","protocol":"ra","metric":1002,"flags":[],"metrics":[{"mtu":1500}],"pref":"high"},{"dst":"default","gateway":"fe80::215:c6ff:fed7:9641","protocol":"ra","metric":1024,"flags":[],"expires":1736,"metrics":[{"hoplimit":64}],"pref":"high"},{"dst":"fd00:99::/64","gateway":"fe80::215:c6ff:fed7:9641","protocol":"static","metric":1,"flags":[]},{"dst":"fd00:99::/64","gateway":"fe80::215:c6ff:fed7:9641","protocol":"static","metric":2,"flags":[]}]`
+		addrs   = `[{"ifindex":2,"ifname":"enX0","addr_info":[{"family":"inet","local":"172.30.10.240","prefixlen":24,"scope":"global","dynamic":true},{"family":"inet6","local":"fd00:db8:cafe:300a:948a:65ff:feee:f1c5","prefixlen":64,"scope":"global","dynamic":true,"mngtmpaddr":true},{"family":"inet6","local":"fe80::7eb2:2116:484f:5dee","prefixlen":64,"scope":"link"}]}]`
+	)
+	l := &Linux{SysRoot: t.TempDir(), run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		switch strings.Join(append([]string{name}, args...), " ") {
+		case "ip -j addr show dev enX0":
+			return []byte(addrs), nil
+		case "ip -j -4 route show dev enX0":
+			return []byte(routes4), nil
+		case "ip -j -6 route show dev enX0":
+			return []byte(routes6), nil
+		}
+		return nil, fmt.Errorf("unexpected %s %v", name, args)
+	}}
+	s, err := l.ManagementNow(context.Background(), "enX0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Addr{netip.MustParseAddr("172.30.10.1"), netip.MustParseAddr("fe80::215:c6ff:fed7:9641")}
+	if !slices.Equal(s.Gateways, want) {
+		t.Errorf("gateways %v, want %v", s.Gateways, want)
+	}
+	if len(s.Routes) != 1 {
+		t.Errorf("routes %v, want the one static route once", s.Routes)
+	}
+}
+
+func TestUniqueDefaultRoutes(t *testing.T) {
+	gw4, gw6 := netip.MustParseAddr("172.30.10.1"), netip.MustParseAddr("fe80::215:c6ff:fed7:9641")
+	in := []DefaultRoute{
+		{Port: "enX0", Gateway: gw4},
+		{Port: "enX0", Gateway: gw6, V6: true},
+		{Port: "enX0", Gateway: gw6, V6: true}, // the same, at another metric
+		{Port: "enX1", Gateway: gw6, V6: true}, // another port: another route
+		{Port: "enX2", V6: true},               // no gateway
+		{Port: "enX2", V6: true},
+	}
+	want := []DefaultRoute{in[0], in[1], in[3], in[4]}
+	if got := uniqueDefaultRoutes(in); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

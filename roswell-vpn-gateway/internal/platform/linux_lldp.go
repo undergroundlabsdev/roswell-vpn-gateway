@@ -35,7 +35,7 @@ func (l *Linux) linkSpeed(device string) (speed int, duplex string) {
 	return speed, duplex
 }
 
-// The LLDP daemon (D247) is the distribution's lldpd, run by the watch
+// The LLDP daemon (D247) is the distribution's lldpd, run by the watchdog
 // (D315), with one file of the gateway's in the directory it reads its
 // settings from. The distribution's service is masked when the package is
 // installed.
@@ -70,7 +70,7 @@ func (l *Linux) ApplyLLDP(ctx context.Context, conf string, on bool) (bool, erro
 	if err := writeIfChanged(path, []byte(conf), 0o644); err != nil {
 		return false, err
 	}
-	// It reads its settings at its start: the watch restarts it when they
+	// It reads its settings at its start: the watchdog restarts it when they
 	// change.
 	return l.wantDaemon(watch.Daemon{Name: "lldpd", Argv: lldpArgv, Stamp: stamp(conf)})
 }

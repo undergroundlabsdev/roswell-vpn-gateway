@@ -12,6 +12,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -28,6 +29,8 @@ import (
 	"time"
 
 	"software.sslmate.com/src/go-pkcs12"
+
+	"roswell-vpn-gateway/internal/plain"
 )
 
 // KeyType names a key algorithm and size.
@@ -40,10 +43,111 @@ const (
 	ECDSAP256 KeyType = "ecdsa-p256"
 	ECDSAP384 KeyType = "ecdsa-p384"
 	Ed25519   KeyType = "ed25519"
+	// ML-DSA (FIPS 204), post-quantum (D345). ML-DSA-87 is CNSA 2.0's.
+	MLDSA44 KeyType = "mldsa44"
+	MLDSA65 KeyType = "mldsa65"
+	MLDSA87 KeyType = "mldsa87"
 )
 
 // KeyTypes lists the supported key types, default first.
-var KeyTypes = []KeyType{ECDSAP256, ECDSAP384, RSA2048, RSA3072, RSA4096, Ed25519}
+var KeyTypes = []KeyType{ECDSAP256, ECDSAP384, RSA2048, RSA3072, RSA4096, Ed25519, MLDSA44, MLDSA65, MLDSA87}
+
+// Offered are the key types an admin chooses from when a CA or a
+// certificate of the gateway is made (D345, D346): ECDSA, and ML-DSA-65 and
+// -87. ML-DSA-44 is not made (the user, 2026-12-08: no security guidance
+// recommends it; CNSA 2.0 takes ML-DSA-87 only, BSI TR-02102-1 -65 or
+// -87). Every one of KeyTypes is accepted in what is imported or signed
+// from a request, ML-DSA-44 included.
+var Offered = []KeyType{ECDSAP256, ECDSAP384, MLDSA65, MLDSA87}
+
+// IsOffered reports whether k is one of Offered.
+func IsOffered(k KeyType) bool {
+	for _, o := range Offered {
+		if k == o {
+			return true
+		}
+	}
+	return false
+}
+
+// mldsaParams are the ML-DSA parameter sets by key type.
+var mldsaParams = map[KeyType]func() mldsa.Parameters{MLDSA44: mldsa.MLDSA44, MLDSA65: mldsa.MLDSA65, MLDSA87: mldsa.MLDSA87}
+
+// PostQuantum reports whether a public key is an ML-DSA key (D345).
+func PostQuantum(pub crypto.PublicKey) bool {
+	_, ok := pub.(*mldsa.PublicKey)
+	return ok
+}
+
+// IsMLDSA reports whether a certificate has an ML-DSA key or was signed
+// with one.
+func IsMLDSA(c *x509.Certificate) bool {
+	switch c.SignatureAlgorithm {
+	case x509.MLDSA44, x509.MLDSA65, x509.MLDSA87:
+		return true
+	}
+	return PostQuantum(c.PublicKey)
+}
+
+// IssuedKeyType is the key type of what a CA issues when none is asked
+// for (D346): an ML-DSA CA's own level, ML-DSA-65 from an ML-DSA-44 CA
+// (one imported: ML-DSA-44 is not made), ECDSA P-256 otherwise.
+func IssuedKeyType(caPub crypto.PublicKey) KeyType {
+	switch MLDSALevel(caPub) {
+	case 87:
+		return MLDSA87
+	case 65, 44:
+		return MLDSA65
+	}
+	return ECDSAP256
+}
+
+// MLDSALevel is an ML-DSA key's level, 44, 65 or 87; 0 for any other key.
+func MLDSALevel(pub crypto.PublicKey) int {
+	k, ok := pub.(*mldsa.PublicKey)
+	if !ok {
+		return 0
+	}
+	switch k.Parameters() {
+	case mldsa.MLDSA44():
+		return 44
+	case mldsa.MLDSA65():
+		return 65
+	case mldsa.MLDSA87():
+		return 87
+	}
+	return 0
+}
+
+// IsP256 reports whether a public key is an ECDSA P-256 key (D346: Chrome
+// and Edge plan to stop trusting CA keys of that curve).
+func IsP256(pub crypto.PublicKey) bool {
+	k, ok := pub.(*ecdsa.PublicKey)
+	return ok && k.Curve == elliptic.P256()
+}
+
+// KeyText is a key's name as the lists show it (D345): an ML-DSA key's
+// level, said to be post-quantum ("ML-DSA-65 (post-quantum)").
+func KeyText(keyType string) string {
+	if strings.HasPrefix(keyType, "ML-DSA") {
+		return keyType + " (post-quantum)"
+	}
+	return keyType
+}
+
+// sameFamily: a CA of the gateway signs only keys of its own kind, ML-DSA
+// or classical (D345). A chain is as strong as its weakest signature, so a
+// mixed one is not post-quantum, whichever of its keys is. what names the
+// key to be signed.
+func sameFamily(parent *x509.Certificate, pq bool, what string) error {
+	switch {
+	case PostQuantum(parent.PublicKey) && !pq:
+		return fmt.Errorf("this CA has a post-quantum key (%s): it signs only ML-DSA keys, not %s", PublicKeyType(parent.PublicKey), what)
+	case !PostQuantum(parent.PublicKey) && pq:
+		return fmt.Errorf("this CA has an %s key: it signs no post-quantum key (%s); use a CA with an ML-DSA key", PublicKeyType(parent.PublicKey), what)
+	}
+	return nil
+}
 
 // Label is a human name for a key type.
 func (k KeyType) Label() string {
@@ -60,6 +164,12 @@ func (k KeyType) Label() string {
 		return "ECDSA P-384"
 	case Ed25519:
 		return "Ed25519"
+	case MLDSA44:
+		return "ML-DSA-44"
+	case MLDSA65:
+		return "ML-DSA-65"
+	case MLDSA87:
+		return "ML-DSA-87"
 	}
 	return string(k)
 }
@@ -80,6 +190,11 @@ func GenerateKey(k KeyType) (crypto.Signer, error) {
 	case Ed25519:
 		_, priv, err := ed25519.GenerateKey(rand.Reader)
 		return priv, err
+	case MLDSA65, MLDSA87:
+		return mldsa.GenerateKey(mldsaParams[k]())
+	case MLDSA44:
+		// Read where it comes from elsewhere, never made (D346).
+		return nil, errors.New("ML-DSA-44 keys are not made here: choose ML-DSA-65 or ML-DSA-87")
 	}
 	return nil, fmt.Errorf("unknown key type %q", k)
 }
@@ -107,6 +222,9 @@ func ParseKey(data []byte) (crypto.Signer, error) {
 			return s, nil
 		}
 	}
+	if k, isML, err := parseMLDSAKey(der); isML {
+		return k, err
+	}
 	if k, err := x509.ParsePKCS1PrivateKey(der); err == nil {
 		return k, nil
 	}
@@ -114,6 +232,51 @@ func ParseKey(data []byte) (crypto.Signer, error) {
 		return k, nil
 	}
 	return nil, errors.New("no usable private key found (PKCS#8, PKCS#1 or EC, PEM or DER)")
+}
+
+// An ML-DSA private key in PKCS#8 (RFC 9881) holds the seed alone
+// ([0] IMPLICIT, what Go and strongSwan write), the expanded key alone, or
+// both in a SEQUENCE (what OpenSSL 3.5 writes unless told otherwise).
+var mldsaOIDs = map[string]KeyType{"2.16.840.1.101.3.4.3.17": MLDSA44, "2.16.840.1.101.3.4.3.18": MLDSA65, "2.16.840.1.101.3.4.3.19": MLDSA87}
+
+type pkcs8Key struct {
+	Version    int
+	Algo       pkix.AlgorithmIdentifier
+	PrivateKey []byte
+}
+
+type mldsaBoth struct {
+	Seed     []byte
+	Expanded []byte
+}
+
+// parseMLDSAKey reads an ML-DSA key in PKCS#8 that Go's parser does not:
+// the seed with the expanded key. isML is false when der is not an ML-DSA
+// key. The gateway keeps the seed (D345): a key without one is refused.
+func parseMLDSAKey(der []byte) (key crypto.Signer, isML bool, err error) {
+	var p pkcs8Key
+	if rest, err := asn1.Unmarshal(der, &p); err != nil || len(rest) != 0 {
+		return nil, false, nil
+	}
+	kt, ok := mldsaOIDs[p.Algo.Algorithm.String()]
+	if !ok {
+		return nil, false, nil
+	}
+	var both mldsaBoth
+	if rest, err := asn1.Unmarshal(p.PrivateKey, &both); err == nil && len(rest) == 0 && len(both.Seed) == mldsa.PrivateKeySize {
+		k, err := mldsa.NewPrivateKey(mldsaParams[kt](), both.Seed)
+		if err != nil {
+			return nil, true, err
+		}
+		// The expanded key starts with rho, as the public key does: a seed
+		// and an expanded key of two keys are refused.
+		pub := k.PublicKey().Bytes()
+		if len(both.Expanded) < 32 || !bytes.Equal(both.Expanded[:32], pub[:32]) {
+			return nil, true, errors.New("the ML-DSA key's seed and its expanded form do not belong together")
+		}
+		return k, true, nil
+	}
+	return nil, true, errors.New("the ML-DSA key holds no seed (only its expanded form), which the gateway cannot use: save it with its seed (OpenSSL 3.5: openssl pkey -provparam ml-dsa.output_formats=seed-only)")
 }
 
 func firstPEM(data []byte, types ...string) *pem.Block {
@@ -325,6 +488,9 @@ func sign(tmpl, parent *x509.Certificate, parentKey crypto.Signer, pub crypto.Pu
 	if !parent.IsCA {
 		return nil, errors.New("the issuer is not a CA")
 	}
+	if err := sameFamily(parent, PostQuantum(pub), PublicKeyType(pub)); err != nil {
+		return nil, err
+	}
 	if now.After(parent.NotAfter) {
 		return nil, errors.New("the issuing CA has expired")
 	}
@@ -388,7 +554,14 @@ func addSANs(t *x509.Certificate, sans []string) error {
 }
 
 // Issue creates a key and a certificate signed by ca.
+// With no key type asked for, the key is of the CA's kind (IssuedKeyType).
 func Issue(ca *x509.Certificate, caKey crypto.Signer, o IssueOptions, serial *big.Int, now time.Time) (*x509.Certificate, crypto.Signer, error) {
+	if o.KeyType == "" {
+		o.KeyType = IssuedKeyType(ca.PublicKey)
+	}
+	if err := sameFamily(ca, mldsaParams[o.KeyType] != nil, o.KeyType.Label()); err != nil {
+		return nil, nil, err
+	}
 	key, err := GenerateKey(o.KeyType)
 	if err != nil {
 		return nil, nil, err
@@ -488,6 +661,22 @@ func ParseCRL(data []byte) (*x509.RevocationList, error) {
 	return x509.ParseRevocationList(der)
 }
 
+// CRLPEM writes a CRL as PEM.
+func CRLPEM(crl *x509.RevocationList) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: crl.Raw})
+}
+
+// IsDeltaCRL reports whether a CRL has a Delta CRL Indicator (RFC 5280
+// §5.2.4): it lists only what changed since a full one.
+func IsDeltaCRL(crl *x509.RevocationList) bool {
+	for _, e := range crl.Extensions {
+		if e.Id.Equal(asn1.ObjectIdentifier{2, 5, 29, 27}) {
+			return true
+		}
+	}
+	return false
+}
+
 // KeyMatches reports whether key is the private key of cert.
 func KeyMatches(cert *x509.Certificate, key crypto.Signer) bool {
 	type equaler interface{ Equal(crypto.PublicKey) bool }
@@ -571,8 +760,9 @@ func SANs(c *x509.Certificate) []string {
 	for _, ip := range c.IPAddresses {
 		out = append(out, ip.String())
 	}
-	out = append(out, c.DNSNames...)
-	out = append(out, c.EmailAddresses...)
+	for _, n := range append(append([]string(nil), c.DNSNames...), c.EmailAddresses...) {
+		out = append(out, plain.Line(n))
+	}
 	return out
 }
 
@@ -585,6 +775,8 @@ func PublicKeyType(pub crypto.PublicKey) string {
 		return "ECDSA " + k.Curve.Params().Name
 	case ed25519.PublicKey:
 		return "Ed25519"
+	case *mldsa.PublicKey:
+		return k.Parameters().String()
 	}
 	return "unknown"
 }
@@ -638,7 +830,9 @@ func DN(raw []byte) string {
 			if !ok {
 				k = atv.Type.String()
 			}
-			parts = append(parts, k+"="+fmt.Sprint(atv.Value))
+			// As text for a list, a page and a log: a certificate that was
+			// imported may have anything in its name (D363).
+			parts = append(parts, k+"="+plain.Line(fmt.Sprint(atv.Value)))
 		}
 	}
 	return strings.Join(parts, ", ")

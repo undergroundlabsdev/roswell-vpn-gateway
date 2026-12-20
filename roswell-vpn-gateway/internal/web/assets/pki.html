@@ -9,6 +9,7 @@
 </div></div>
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
 {{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
+{{if .Closed}}<ul class="note">{{range .Closed}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{if .PEM}}<div class="card" id="shown"><h2>{{.PEMName}}</h2><p class="muted">Give this to the peer's administrator. It holds no secret.</p><pre class="box">{{.PEM}}</pre>
   {{if .CAPEM}}<h3>The CA's certificate</h3><p class="muted">The peer trusts this CA, so that it accepts this gateway's certificate too. It holds no secret.</p><pre class="box">{{.CAPEM}}</pre>{{end}}
   <form method="post" action="{{.PKIPath}}" class="actions"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="name" value="{{.PEMName}}">
@@ -20,13 +21,14 @@
 {{$shown := 0}}
 <div class="card flush">
   <div class="scroll"><table>
-    <thead><tr><th>Name</th>{{if eq .PKIView "certs"}}<th>Owner</th>{{end}}<th>Subject</th>
+    <thead><tr><th>Name</th>{{if eq .PKIView "certs"}}<th>Owner</th>{{end}}<th>Subject</th><th>Key</th>
       <th>{{if eq .PKIView "cas"}}Certificates issued{{else if eq .PKIView "trusted"}}Revocation list{{else}}Names in it{{end}}</th><th>Valid until</th></tr></thead>
     <tbody>
     {{range .PKI}}{{if inView $.PKIView .Kind}}{{$shown = inc $shown}}
       <tr><td><a href="{{$here}}?show={{.Name}}#shown"><strong>{{.Name}}</strong></a></td>
         {{if eq $.PKIView "certs"}}<td>{{if eq .Kind "cert"}}this gateway's{{else}}a peer's{{end}}</td>{{end}}
-        <td class="small">{{.Subject}}</td>
+        <td class="small">{{.Subject}}{{if .Web}}<br><span class="muted">Serves the web interface of {{range $i, $w := .Web}}{{if $i}}, {{end}}{{$w}}{{end}}</span>{{if .WebWarning}}<br><span class="bad">Warning: {{.WebWarning}}.</span>{{end}}{{end}}</td>
+        <td class="small">{{.KeyType}}{{if hasPrefix .KeyType "ML-DSA"}} <span class="muted">(post-quantum)</span>{{end}}</td>
         <td>{{if eq $.PKIView "cas"}}{{.Issued}}{{else if eq $.PKIView "trusted"}}{{if .CRLUntil}}valid until {{.CRLUntil}}{{else}}<span class="muted">none</span>{{end}}
           {{else}}{{range .Names}}<code>{{.}}</code><br>{{end}}{{end}}</td>
         <td>{{.NotAfter}}</td></tr>
@@ -50,7 +52,7 @@
         {{if $.CanWrite}}<td>{{if not .Revoked}}<form method="post" action="{{$here}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ca" value="{{$ca}}"><input type="hidden" name="serial" value="{{.Serial}}">
           <button class="danger small" type="submit" name="action" value="revoke">Revoke</button></form>{{end}}</td>{{end}}</tr>
     {{end}}</tbody></table></div>
-  <p class="hint pad">A revoked certificate is on the CA's revocation list: a peer that shows it is refused at once. Signed from a request: the key is the peer's and never came here.</p>
+  <p class="hint pad">A revoked certificate is on the CA's revocation list: a peer that shows it is refused at once, and a tunnel it has up is closed. Signed from a request: the key is the peer's and never came here.</p>
   {{else}}<div class="empty">It has issued none.</div>{{end}}
 </div>{{end}}{{end}}{{end}}
 {{if .CanWrite}}
@@ -58,7 +60,13 @@
 <details><summary>Create a CA on this gateway</summary>
   <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="grid"><div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
-      <div><label>Common name (optional)<input name="cn" type="text"></label></div></div>
+      <div><label>Common name (optional)<input name="cn" type="text"></label></div>
+      <div><label>Key<select name="key_type">
+        <option value="ecdsa-p384" selected>ECDSA P-384: works with every peer</option>
+        <option value="ecdsa-p256">ECDSA P-256</option>
+        <option value="mldsa87">ML-DSA-87: post-quantum (CNSA 2.0)</option>
+        <option value="mldsa65">ML-DSA-65: post-quantum</option></select></label></div></div>
+    <p class="hint">A post-quantum CA issues post-quantum certificates only, ML-DSA-65 or -87; ML-DSA-87 is CNSA 2.0's, ML-DSA-65 makes smaller messages. Choose it when the peers support ML-DSA (strongSwan 6.2 or later, for one); the others need an ECDSA CA. A VPN Connection with such a certificate accepts only a peer that signs with ML-DSA too, ML-DSA-87 under a CNSA 2.0 profile. The first VPN Connection with such a certificate on an Outside interface restarts that interface's IKE daemon once, so that it takes the larger messages: its other tunnels are negotiated again.</p>
     <div class="actions"><button type="submit" name="action" value="ca-create">Create</button></div>
   </form></details>
 <details><summary>Sign a certificate request</summary>
@@ -69,7 +77,7 @@
         <p class="hint">What the certificate is called here, for instance the peer's name.</p></div></div>
     <label>The request: paste the PEM text<textarea name="pem" rows="8" spellcheck="false" required></textarea></label>
     <label>Names in the certificate, one per line (optional)<textarea name="sans" rows="3" spellcheck="false"></textarea></label>
-    <p class="hint">Empty: the names in the request. Fill them in when the request has a common name alone: the peer's IKE identity (its address or host name) must be one of them. Valid for two years.</p>
+    <p class="hint">Empty: the names in the request. Fill them in when the request has a common name alone: the peer's IKE identity (its address or host name) must be one of them. Valid for two years. A name or address of the gateways' web interface is for a superuser to sign.</p>
     <div class="actions"><button type="submit" name="action" value="sign">Sign</button></div>
   </form></details>
 {{else if eq .PKIView "trusted"}}
@@ -83,9 +91,9 @@
 <details><summary>Import a revocation list for a trusted CA</summary>
   <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="kind" value="import-crl">
-    <label>Trusted CA<select name="name">{{range .PKI}}{{if eq .Kind "trusted"}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
+    <label>Trusted CA<select name="name">{{range .PKI}}{{if and (eq .Kind "trusted") (not .Own)}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
     <label>Revocation list: paste the PEM text<textarea name="pem" rows="6" spellcheck="false" required></textarea></label>
-    <p class="hint">Certificates on the list are refused from then on.</p>
+    <p class="hint">Certificates on the list are refused from then on. The list does not say which peer has which certificate: when it has new entries, the tunnels of every VPN Connection that trusts this CA are closed, and the peers that are still accepted come back. A list older than the one here, or out of date, is not taken. The lists of this gateway's own CAs are signed here.</p>
     <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
   </form></details>
 {{else}}
@@ -94,9 +102,16 @@
     <div class="grid"><div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
       <div><label>CA<select name="ca">{{range .PKI}}{{if eq .Kind "ca"}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
         <p class="hint">One of this gateway's <a href="/objects/cas">Certificate Authorities</a>.</p></div>
-      <div><label>Common name (optional)<input name="cn" type="text"></label></div></div>
+      <div><label>Common name (optional)<input name="cn" type="text"></label></div>
+      <div><label>Key<select name="key_type">
+        <option value="" selected>Of the CA's kind</option>
+        <option value="ecdsa-p256">ECDSA P-256</option>
+        <option value="ecdsa-p384">ECDSA P-384</option>
+        <option value="mldsa87">ML-DSA-87: post-quantum</option>
+        <option value="mldsa65">ML-DSA-65: post-quantum</option></select></label>
+        <p class="hint">Of the CA's kind: ECDSA P-256 from an ECDSA CA; from a post-quantum one, its own level (ML-DSA-65 from an ML-DSA-44 CA). A post-quantum CA issues ML-DSA only, an ECDSA CA ECDSA only.</p></div></div>
     <label>Names in the certificate, one per line<textarea name="sans" rows="3" spellcheck="false"></textarea></label>
-    <p class="hint">Addresses and host names. A VPN Connection's local ID must be one of them.</p>
+    <p class="hint">Addresses and host names. A VPN Connection's local ID must be one of them. A name or address of the gateways' web interface is for a superuser to issue.</p>
     <div class="actions"><button type="submit" name="action" value="issue">Issue</button></div>
   </form></details>
 <details><summary>Import a certificate</summary>

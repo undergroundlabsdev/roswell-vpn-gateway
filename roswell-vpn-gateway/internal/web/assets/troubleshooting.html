@@ -172,7 +172,7 @@
   <fieldset>
     <label for="iface">Interface</label>
     <div class="row narrow"><select id="iface" name="interface" data-noseg>{{$cur := .Interface}}{{range .Interfaces}}<option value="{{.Label}}"{{if eq .Label $cur}} selected{{end}}>{{.Label}}{{if .Instance}} ({{.Instance}}){{end}}</option>{{end}}</select></div>
-    <p class="hint">On a Tunnel or Inside interface the traffic is seen in the clear; on an Outside interface, encrypted.</p>
+    <p class="hint">On a Tunnel or Inside interface the traffic is seen in the clear; on an Outside interface, encrypted. A management interface carries the logins of the admins, so a capture there is for superusers.</p>
     <label for="filter">Filter</label>
     <input class="narrow" id="filter" name="filter" type="text" spellcheck="false" autocapitalize="none" placeholder="all packets" value="{{.Filter}}">
     <p class="hint">A capture filter as tcpdump and Wireshark write it: host, net, port, icmp, tcp, udp, esp, with and, or, not.</p>

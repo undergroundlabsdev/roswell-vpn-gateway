@@ -14,16 +14,9 @@ import (
 // the options of the BGP and OSPF daemons and comes out again, and nothing
 // else of the file changes.
 func TestRoutingSNMPOption(t *testing.T) {
-	dir := t.TempDir()
-	l := &Linux{SysRoot: dir}
-	path := l.path(frrDaemons)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	const before = "bgpd=yes\nzebra_options=\"  -A 127.0.0.1 -s 90000000\"\nbgpd_options=\"   -A 127.0.0.1\"\nospfd_options=\"  -A 127.0.0.1\"\nospf6d_options=\" -A ::1\"\nbfdd_options=\"   -A 127.0.0.1\"\n"
-	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	l := daemonsRoot(t, before)
+	path := l.path(frrDaemons)
 	if l.RoutingSNMP() {
 		t.Error("the module is there before it is installed")
 	}

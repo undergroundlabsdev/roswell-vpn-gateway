@@ -24,12 +24,15 @@ profile roswell-vgw-cluster /usr/sbin/vgw-cluster {
   @{PROC}/@{pid}/cgroup r,
   @{PROC}/@{pid}/mountinfo r,
   @{sys}/kernel/mm/transparent_hugepage/hpage_pmd_size r,
-  @{sys}/fs/cgroup/system.slice/roswell-vgwd.service/{,**/}cpu.max r,
+  # The Go runtime reads its cgroup's CPU limit: under vgwd's service, or a
+  # login's when an admin runs the program, as the shell's completion does
+  # (D337: "vgw-api --<Tab>" was denied for a session's cpu.max).
+  @{sys}/fs/cgroup/{,**/}cpu.max r,
 
   signal (receive) set=(term kill) peer=roswell-vgwd,
-  # The watch asks it to end when it runs replaced files (D315); vgwd
+  # The watchdog asks it to end when it runs replaced files (D315); vgwd
   # starts it again.
-  signal (receive) set=(term) peer=roswell-vgw-watch,
+  signal (receive) set=(term) peer=roswell-vgw-watchdog,
 
   include if exists <local/roswell-vgw-cluster>
 }

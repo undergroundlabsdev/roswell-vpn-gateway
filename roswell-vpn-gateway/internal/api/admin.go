@@ -6,6 +6,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"roswell-vpn-gateway/internal/accounts"
 	"roswell-vpn-gateway/internal/control"
@@ -24,6 +26,20 @@ func (s *Server) endSessions(name string) {
 	defer s.mu.Unlock()
 	for k, v := range s.sessions {
 		if v.name == name {
+			delete(s.sessions, k)
+			s.ended(v)
+		}
+	}
+}
+
+// endOthers ends every session of an account but the one a request came
+// with.
+func (s *Server) endOthers(r *http.Request, sess *session) {
+	_, tok := s.find(r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, v := range s.sessions {
+		if v.name == sess.name && k != tok {
 			delete(s.sessions, k)
 			s.ended(v)
 		}
@@ -58,6 +74,9 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 		SANs   []string `json:"sans"`
 		PEM    string   `json:"pem"`
 		KeyPEM string   `json:"key_pem"`
+		// KeyType: ca-create and issue, one of pki.Offered; empty for the
+		// default (D345).
+		KeyType string `json:"key_type"`
 	}
 	if !read(w, r, &req) {
 		return
@@ -68,6 +87,8 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 		"show": control.PKIShow, "delete": control.PKIDelete,
 		// A peer's request signed by a CA of the gateway, and revoked (D323).
 		"sign": control.PKISign, "revoke": control.PKIRevoke,
+		// A CA's revocation list signed again now (D342).
+		"renew-crl": control.PKIRenewCRL,
 	}[req.Action]
 	if sub == "" {
 		fail(w, http.StatusBadRequest, "bad_request", "unknown action")
@@ -82,6 +103,14 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 	}
 	if len(req.PEM) > maxPEM || len(req.KeyPEM) > maxPEM {
 		fail(w, http.StatusRequestEntityTooLarge, "too_large", "that is too large to be a certificate or a key")
+		return
+	}
+	if req.KeyType != "" && (sub != control.PKICACreate && sub != control.PKIIssue || !pki.IsOffered(pki.KeyType(req.KeyType))) {
+		var names []string
+		for _, k := range pki.Offered {
+			names = append(names, string(k))
+		}
+		fail(w, http.StatusBadRequest, "refused", "the key type is one of "+strings.Join(names, ", ")+", for a CA or a certificate the gateway makes")
 		return
 	}
 	// What claims to be a certificate, a key or a revocation list must
@@ -113,29 +142,63 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 	if sub == control.PKIDelete {
 		which = req.Kind
 	}
-	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpPKI, Sub: sub, Which: which, Name: req.Name, CA: req.CA, CN: req.CN,
-		SANs: req.SANs, PEM: req.PEM, KeyPEM: req.KeyPEM})
+	resp, err := s.Backend(control.Request{By: sess.name, Role: sess.role, Op: control.OpPKI, Sub: sub, Which: which, Name: req.Name, CA: req.CA, CN: req.CN,
+		SANs: req.SANs, PEM: req.PEM, KeyPEM: req.KeyPEM, KeyType: req.KeyType})
 	if err != nil {
 		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
 		return
 	}
 	if resp.Error != "" {
-		fail(w, http.StatusBadRequest, "refused", resp.Error)
+		reply(w, http.StatusBadRequest, map[string]any{"error": "refused", "message": resp.Error, "report": list(resp.Report)})
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"ok": true, "pem": resp.Text})
+	// The report names the tunnels a revocation closed (D361).
+	reply(w, http.StatusOK, map[string]any{"ok": true, "pem": resp.Text, "report": list(resp.Report)})
 }
 
 // ---- admin accounts ----
 
 type accountRow struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	MFA    bool   `json:"mfa"`
-	Locked bool   `json:"locked"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+	MFA  bool   `json:"mfa"`
+	// Refused are the addresses logins to the account are refused from now;
+	// HeldUntil, when set, is for every address it has not logged in from
+	// before (D361).
+	// Locked says that there is one of either; it was a lock for everybody
+	// until 1.11, and stays for who reads it.
+	Locked    bool          `json:"locked"`
+	Refused   []refusedFrom `json:"refused"`
+	HeldUntil *time.Time    `json:"held_until,omitempty"`
 	// Source: "" for an account of the gateway's own, "ldap" for an admin
 	// the directory knows (D279).
 	Source string `json:"source"`
+	// NoPassword: nobody has set a password yet, so nobody can log in (D362).
+	NoPassword bool `json:"no_password,omitempty"`
+	// SSH: the account may log in over SSH, with one of these keys (D362):
+	// a superuser whose name a Linux account can have.
+	SSH     bool     `json:"ssh"`
+	SSHKeys []keyRow `json:"ssh_keys"`
+}
+
+// refusedFrom is an address, or an IPv6 /64 whose addresses failed too often
+// together, and until when logins to an account are refused from there.
+type refusedFrom struct {
+	Address string    `json:"address"` // "": the gateway itself (sudo)
+	Until   time.Time `json:"until"`
+}
+
+func (s *Server) accountRow(a accounts.Account) accountRow {
+	row := accountRow{Name: a.Name, Role: a.Role, MFA: a.MFA, Refused: []refusedFrom{}, Source: a.Source, NoPassword: a.NoPassword}
+	for _, r := range s.Accounts.Refusals(a.Name) {
+		row.Refused = append(row.Refused, refusedFrom{r.Address, r.Until})
+	}
+	if !a.Held.IsZero() {
+		row.HeldUntil = &a.Held
+	}
+	row.SSHKeys, row.SSH = s.keyRows(a)
+	row.Locked = len(row.Refused) > 0 || row.HeldUntil != nil
+	return row
 }
 
 func accountError(w http.ResponseWriter, err error) {
@@ -159,9 +222,12 @@ func (s *Server) accountsGet(w http.ResponseWriter, _ *http.Request, sess *sessi
 	}
 	out := []accountRow{}
 	for _, a := range list {
-		out = append(out, accountRow{a.Name, a.Role, a.MFA, !a.Locked.IsZero(), a.Source})
+		out = append(out, s.accountRow(a))
 	}
-	reply(w, http.StatusOK, map[string]any{"accounts": out, "roles": accounts.Roles, "you": sess.name})
+	s.mu.Lock()
+	unread := s.keysUnread
+	s.mu.Unlock()
+	reply(w, http.StatusOK, map[string]any{"accounts": out, "roles": accounts.Roles, "you": sess.name, "ssh_problem": unread})
 }
 
 // accountsPost creates or changes an account.
@@ -169,9 +235,33 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request, sess *sess
 	if !s.need(w, sess, isSuper) {
 		return
 	}
-	var req struct{ Action, Name, Role, Password string }
+	var req struct {
+		Action, Name, Role, Password string
+		// OwnPassword is that of who asks, again (D363).
+		OwnPassword string `json:"own_password"`
+	}
 	if !read(w, r, &req) {
 		return
+	}
+	// What opens a way in, or takes over somebody's, is not a session's
+	// alone to do (D363): whoever holds a stolen one could otherwise give
+	// its account a password they know, or make themselves another, and
+	// pass every check that asks the password again.
+	why := map[string]string{"create": "an account is added", "password": "an account gets another password", "role": "an account gets another role",
+		"reset-mfa": "the two-step login of an account is taken away", "allow": "an admin of a server outside the gateway is allowed"}[req.Action]
+	if req.Action == "password" && req.Name == sess.name && sess.source == "" {
+		fail(w, http.StatusBadRequest, "refused", "your own password is changed with your present one, under \"Your password\" (POST /api/v1/password)")
+		return
+	}
+	if why != "" && !s.proven(w, sess, req.OwnPassword, why) {
+		return
+	}
+	if req.Action == "create" || req.Action == "password" {
+		done, ok := s.hashTurn(w, sess.limitKey)
+		if !ok {
+			return
+		}
+		defer done()
 	}
 	var err error
 	switch req.Action {
@@ -189,6 +279,8 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request, sess *sess
 			return
 		}
 		err = s.Accounts.Delete(req.Name)
+	case "allow":
+		err = s.allow(req.Name)
 	default:
 		fail(w, http.StatusBadRequest, "bad_request", "unknown action")
 		return
@@ -198,11 +290,36 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request, sess *sess
 		return
 	}
 	audit(sess.name, sess.from, "account %s: %s", req.Name, accountChange(req.Action, req.Role))
-	// A changed account ends its sessions; one's own goes on.
-	if req.Action != "create" && req.Name != sess.name {
+	s.accountsChanged()
+	// A changed account ends its sessions. Of one's own, the one this was
+	// asked with goes on, and every other one ends (D363): somebody else may
+	// hold it, and be the reason for the change. Not after another role,
+	// which a session has from its login.
+	switch {
+	case req.Action == "create" || req.Action == "allow":
+	case req.Name == sess.name && req.Action != "role":
+		s.endOthers(r, sess)
+	default:
 		s.endSessions(req.Name)
 	}
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// allow makes the account of an admin of a RADIUS or TACACS+ server whose
+// name differs from another's by its domain alone (D361).
+func (s *Server) allow(name string) error {
+	a, err := s.adminAuth("running")
+	switch {
+	case err != nil:
+		return err
+	case a.RADIUS != nil:
+		return s.Accounts.Allow(name, accounts.SourceRADIUS)
+	case a.TACACS != nil:
+		return s.Accounts.Allow(name, accounts.SourceTACACS)
+	case a.LDAP != nil:
+		return s.Accounts.Allow(name, accounts.SourceLDAP)
+	}
+	return errors.New("no server outside the gateway is asked about admins")
 }
 
 // ownPassword lets any admin change their own password, on proof of the
@@ -219,29 +336,27 @@ func (s *Server) ownPassword(w http.ResponseWriter, r *http.Request, sess *sessi
 		accountError(w, accounts.ErrExternal)
 		return
 	}
-	if _, err := s.Accounts.CheckPasswordOf(sess.name, req.Old); err != nil {
-		if errors.Is(err, accounts.ErrLocked) {
-			fail(w, http.StatusTooManyRequests, "locked", err.Error())
-			return
-		}
-		fail(w, http.StatusUnauthorized, "refused", "the present password is not right")
+	// What is wrong with the new one is said before anything is hashed.
+	if err := accounts.CheckPassword(req.New); err != nil {
+		accountError(w, err)
 		return
 	}
-	if err := s.Accounts.SetPassword(sess.name, req.New); err != nil {
+	if !s.ownProven(w, sess, req.Old, "a new password of their own", http.StatusUnauthorized, "refused", "the present password is not right") {
+		return
+	}
+	done, ok := s.hashTurn(w, sess.limitKey)
+	if !ok {
+		return
+	}
+	err := s.Accounts.SetPassword(sess.name, req.New)
+	done()
+	if err != nil {
 		accountError(w, err)
 		return
 	}
 	audit(sess.name, sess.from, "changed their own password")
 	// Every other session of the account ends: one opened with the old
 	// password must not outlive it.
-	_, tok := s.find(r)
-	s.mu.Lock()
-	for k, v := range s.sessions {
-		if v.name == sess.name && k != tok {
-			delete(s.sessions, k)
-			s.ended(v)
-		}
-	}
-	s.mu.Unlock()
+	s.endOthers(r, sess)
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }

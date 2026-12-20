@@ -1,10 +1,10 @@
 ==== interfaces ====
 enX0 in default []
-enX1 in VR-OUT-0001 [10.30.104.12/24 fd00:7ac0:face:3104::12/64]
+enX1 in VR-OUT-0001 [172.30.104.12/24 fd00:db8:cafe:3104::12/64]
 enX2 in VR-01 [10.201.21.2/24 fd00:201:21::2/64]
-enX3 in VR-OUT-0002 [31.5.0.12/24 3105::12/64]
-enX4 in VR-OUT-0003 [31.6.0.12/24 3106::12/64]
-enX5 in VR-OUT-0004 [31.7.0.12/24 3107::12/64]
+enX3 in VR-OUT-0002 [198.18.5.12/24 3105::12/64]
+enX4 in VR-OUT-0003 [198.18.6.12/24 3106::12/64]
+enX5 in VR-OUT-0004 [198.18.7.12/24 3107::12/64]
 enX6 in VR-02 [10.202.21.2/24 fd00:202:21::2/64]
 enX7 in VR-01 [10.204.21.2/24]
 enX8 in default []
@@ -34,22 +34,22 @@ vrf VR-01
 exit-vrf
 !
 vrf VR-OUT-0001
- ip route 0.0.0.0/0 10.30.104.1 enX1
- ipv6 route ::/0 fd00:7ac0:face:3104::1 enX1
+ ip route 0.0.0.0/0 172.30.104.1 enX1
+ ipv6 route ::/0 fd00:db8:cafe:3104::1 enX1
 exit-vrf
 !
 vrf VR-OUT-0002
- ip route 0.0.0.0/0 31.5.0.1 enX3
+ ip route 0.0.0.0/0 198.18.5.1 enX3
  ipv6 route ::/0 3105::1 enX3
 exit-vrf
 !
 vrf VR-OUT-0003
- ip route 0.0.0.0/0 31.6.0.1 enX4
+ ip route 0.0.0.0/0 198.18.6.1 enX4
  ipv6 route ::/0 3106::1 enX4
 exit-vrf
 !
 vrf VR-OUT-0004
- ip route 0.0.0.0/0 31.7.0.1 enX5
+ ip route 0.0.0.0/0 198.18.7.1 enX5
  ipv6 route ::/0 3107::1 enX5
 exit-vrf
 !
@@ -101,10 +101,10 @@ table inet roswell {
   }
   chain outside_1 {
     comment "Outside interface OUT-0001"
-    ip saddr { 10.30.102.102, 10.30.103.103, 31.8.0.21 } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv4)"
-    ip saddr { 10.30.102.102, 10.30.103.103, 31.8.0.21 } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv4)"
-    ip6 saddr { fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv6)"
-    ip6 saddr { fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv6)"
+    ip saddr { 172.30.102.102, 172.30.103.103, 198.18.8.21 } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv4)"
+    ip saddr { 172.30.102.102, 172.30.103.103, 198.18.8.21 } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv4)"
+    ip6 saddr { fd00:db8:cafe:3101:b8c2:e9ff:fef2:764c } udp dport { 500, 4500 } counter accept comment "IKE from the VPN peers (IPv6)"
+    ip6 saddr { fd00:db8:cafe:3101:b8c2:e9ff:fef2:764c } meta l4proto esp counter accept comment "ESP from the VPN peers (IPv6)"
     icmp type { destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Error messages, IPv4 (path MTU discovery)"
     icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } counter accept comment "Error messages and neighbour discovery, IPv6"
     icmp type echo-reply counter accept comment "Answers to the gateway's own ping, IPv4"
@@ -160,8 +160,8 @@ VR-OUT-0001:
 connections {
     checkpoint {
         version = 2
-        local_addrs = 10.30.104.12
-        remote_addrs = 10.30.103.103
+        local_addrs = 172.30.104.12
+        remote_addrs = 172.30.103.103
         proposals = aes256-sha256-modp2048
         mobike = no
         keyingtries = 0
@@ -172,12 +172,12 @@ connections {
         local {
             auth = pubkey
             certs = cp-gw2.pem
-            id = 10.30.104.12
+            id = 172.30.104.12
         }
         remote {
             auth = pubkey
             cacerts = cp-ica.pem
-            id = 10.30.103.103
+            id = 172.30.103.103
         }
         children {
             checkpoint {
@@ -194,14 +194,14 @@ connections {
                 copy_dscp = no
                 dpd_action = restart
                 start_action = trap|start
-                close_action = start
+                close_action = trap
             }
         }
     }
     p1-site2-v1 {
         version = 1
-        local_addrs = 10.30.104.12
-        remote_addrs = 10.30.102.102
+        local_addrs = 172.30.104.12
+        remote_addrs = 172.30.102.102
         proposals = aes256-sha256-modp2048
         mobike = no
         keyingtries = 0
@@ -210,11 +210,11 @@ connections {
         reauth_time = 8h
         local {
             auth = psk
-            id = 10.30.104.12
+            id = 172.30.104.12
         }
         remote {
             auth = psk
-            id = 10.30.102.102
+            id = 172.30.102.102
         }
         children {
             p1-site2-v1 {
@@ -231,14 +231,14 @@ connections {
                 copy_dscp = no
                 dpd_action = restart
                 start_action = trap|start
-                close_action = start
+                close_action = trap
             }
         }
     }
     p1-lab-v6 {
         version = 2
-        local_addrs = fd00:7ac0:face:3104::12
-        remote_addrs = fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c
+        local_addrs = fd00:db8:cafe:3104::12
+        remote_addrs = fd00:db8:cafe:3101:b8c2:e9ff:fef2:764c
         proposals = aes128gcm16-prfsha256-ecp256-modp2048,aes128-sha256-ecp256-modp2048
         mobike = no
         keyingtries = 0
@@ -247,11 +247,11 @@ connections {
         rekey_time = 8h
         local {
             auth = psk
-            id = fd00:7ac0:face:3104::12
+            id = fd00:db8:cafe:3104::12
         }
         remote {
             auth = psk
-            id = fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c
+            id = fd00:db8:cafe:3101:b8c2:e9ff:fef2:764c
         }
         children {
             p1-lab-v6 {
@@ -268,14 +268,14 @@ connections {
                 copy_dscp = out
                 dpd_action = restart
                 start_action = trap|start
-                close_action = start
+                close_action = trap
             }
         }
     }
     libreswan-cert {
         version = 2
-        local_addrs = 10.30.104.12
-        remote_addrs = 31.8.0.21
+        local_addrs = 172.30.104.12
+        remote_addrs = 198.18.8.21
         proposals = aes256-sha256-ecp256-modp2048
         mobike = no
         fragmentation = yes
@@ -313,13 +313,13 @@ connections {
 }
 secrets {
     ike-p1-site2-v1 {
-        id-local = 10.30.104.12
-        id-peer = 10.30.102.102
+        id-local = 172.30.104.12
+        id-peer = 172.30.102.102
         secret = "fixture-secret-02-not-a-real-one"
     }
     ike-p1-lab-v6 {
-        id-local = fd00:7ac0:face:3104::12
-        id-peer = fd00:7ac0:face:3101:b8c2:e9ff:fef2:764c
+        id-local = fd00:db8:cafe:3104::12
+        id-peer = fd00:db8:cafe:3101:b8c2:e9ff:fef2:764c
         secret = "fixture-secret-03-not-a-real-one"
     }
 }

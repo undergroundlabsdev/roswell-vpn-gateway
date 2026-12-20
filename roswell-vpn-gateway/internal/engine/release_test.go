@@ -16,6 +16,7 @@ import (
 
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/localstate"
+	"roswell-vpn-gateway/internal/model"
 	"roswell-vpn-gateway/internal/platform"
 	"roswell-vpn-gateway/internal/vpnrender"
 )
@@ -96,7 +97,18 @@ func TestReleasesGiveTheSameOutput(t *testing.T) {
 func releaseOutput(t *testing.T, shared *config.Shared, g config.Gateway, dir string, peers map[string]string) string {
 	t.Helper()
 	c := shared.View(g.UUID, g.Name)
-	if ps := c.Validate(); len(ps) != 0 {
+	var ps []config.Problem
+	for _, p := range c.Validate() {
+		// IKEv1 is refused at a commit from D328 on, but a running
+		// configuration that has it is still applied at the start that
+		// follows an upgrade (vgwd does not validate it): what it gives the
+		// operating system must not change.
+		if strings.Contains(p.Text, model.IKEv1Gone) {
+			continue
+		}
+		ps = append(ps, p)
+	}
+	if len(ps) != 0 {
 		t.Fatalf("gateway %s: this program refuses the configuration: %v", g.Name, ps)
 	}
 	out, err := commitOutput(t, c, g.Name, dir, peers)

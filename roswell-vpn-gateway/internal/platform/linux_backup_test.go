@@ -76,11 +76,11 @@ func TestBackupSSH(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 	// An IPv6 server in brackets, or sftp reads its first part as the host.
-	s.Server = "fd00:7ac0:face:3104::13"
+	s.Server = "fd00:db8:cafe:3104::13"
 	if err := l.BackupTest(context.Background(), s, "/srv"); err != nil {
 		t.Fatal(err)
 	}
-	if last := ran[len(ran)-1]; !strings.HasSuffix(last, " roswell@[fd00:7ac0:face:3104::13]") {
+	if last := ran[len(ran)-1]; !strings.HasSuffix(last, " roswell@[fd00:db8:cafe:3104::13]") {
 		t.Errorf("%q", last)
 	}
 }

@@ -31,8 +31,8 @@ vpn_connections:
     local_address: 192.0.2.1
     peer_address: 192.0.2.3
     auth: {local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
 `
 
@@ -121,7 +121,7 @@ func TestProblems(t *testing.T) {
 		"peer host name":                     {"peer_address: 192.0.2.3", "peer_address: vpn.example.com", ""},
 		"peer neither address nor name":      {"peer_address: 192.0.2.3", "peer_address: 192.0.2", "neither an IP address, a host name nor an address object"},
 		"peer single label":                  {"peer_address: 192.0.2.3", "peer_address: gateway", "neither an IP address, a host name nor an address object"},
-		"unknown profile":                    {"p1-swanctl-tui-Default", "nope", "IKE Crypto Profile"},
+		"unknown profile":                    {"p1-Roswell-Default", "nope", "IKE Crypto Profile"},
 		"short key":                          {"correct-horse-battery", "short", "at least 8 characters"},
 		"certificate without a name":         {"local: {method: psk}", "local: {method: certificate}", "needs the name of this gateway's certificate"},
 		"peer certificate without a CA":      {"peer: {method: psk}", "peer: {method: certificate}", "needs a trusted CA or the peer's own certificate"},
@@ -159,8 +159,8 @@ const second = `
     local_address: 192.0.2.1
     peer_address: 192.0.2.3
     auth: {local: {method: psk}, peer: {method: psk}, psk: another-long-secret}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0002
 `
 
@@ -290,7 +290,7 @@ func TestPreSharedKeysAreNeverShown(t *testing.T) {
 		t.Fatal("redacting changed the real configuration")
 	}
 	// The admin edits what was shown and sends it back: the keys return.
-	edited := parse(t, strings.Replace(string(out), "peer_address: 192.0.2.3", "peer_address: 192.0.2.33", 1))
+	edited := parse(t, strings.Replace(string(out), "peer_address: 192.0.2.3", "comment: edited\n    peer_address: 192.0.2.3", 1))
 	if missing := edited.RestoreSecrets(c); len(missing) != 0 {
 		t.Fatalf("missing %v", missing)
 	}
@@ -311,10 +311,10 @@ func TestPreSharedKeysAreNeverShown(t *testing.T) {
 }
 
 func TestAdminNetworks(t *testing.T) {
-	if ps := parse(t, good+"management:\n  admin_networks: [10.30.0.0/16, \"fd00::/8\"]\n").Validate(); len(ps) != 0 {
+	if ps := parse(t, good+"management:\n  admin_networks: [172.30.0.0/16, \"fd00::/8\"]\n").Validate(); len(ps) != 0 {
 		t.Fatalf("problems:\n%s", text(ps))
 	}
-	if ps := parse(t, good+"management:\n  admin_networks: [10.30.103.5/16]\n").Validate(); !strings.Contains(text(ps), "did you mean 10.30.0.0/16") {
+	if ps := parse(t, good+"management:\n  admin_networks: [172.30.103.5/16]\n").Validate(); !strings.Contains(text(ps), "did you mean 172.30.0.0/16") {
 		t.Fatalf("problems:\n%s", text(ps))
 	}
 	if ps := parse(t, good+"management:\n  admin_networks: [everyone]\n").Validate(); !strings.Contains(text(ps), "is not a network") {
@@ -821,12 +821,12 @@ ipsec_profiles:
 		t.Fatalf("good profiles are refused: %v", ps)
 	}
 	for change, want := range map[string]string{
-		"name: p1-own|name: p1-swanctl-tui-Default":                                     "the name of a built-in profile",
+		"name: p1-own|name: p1-NIST-SP800-77r1":                                         "the name of a built-in profile",
 		"name: p1-own|name: \"two words\"":                                              "the name must begin with",
 		"encryption: [aes256], integrity: [sha256]|encryption: [aes256], integrity: []": "choose an authentication hash for the CBC ciphers",
 		"dh: [ecp256]|dh: [modp1024]":                                                   "is not offered",
 		"lifetime: 8h, dpd|lifetime: 0s, dpd":                                           "a lifetime is required",
-		"window: 128|window: 5000":                                                      "window must be 32-1024",
+		"window: 128|window: 5000":                                                      "window must be 32-4096",
 		"encryption: [aes256gcm16]|encryption: []":                                      "at least one encryption algorithm is required",
 		"name: p2-own, protocol: esp|name: p2-own, protocol: ah":                        "only ESP is supported",
 	} {
@@ -869,8 +869,8 @@ vpn_connections:
     local_address: 192.0.2.1
     peer_address: site-b-gw
     auth: {local: {method: psk}, peer: {method: psk}, psk: first-secret-key}
-    ike_profile: p1-swanctl-tui-Default
-    ipsec_profile: p2-swanctl-tui-Default
+    ike_profile: p1-Roswell-Default
+    ipsec_profile: p2-Roswell-Default
     tunnel_interface: TUN-0001
     proxy_id_local: [our-lan]
     proxy_id_remote: [10.9.0.0/16]

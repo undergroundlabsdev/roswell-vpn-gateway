@@ -1,0 +1,112 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/pkg-info.mk
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+# package-specific build profiles
+ifeq ($(filter pkg.frr.nortrlib,$(DEB_BUILD_PROFILES)),)
+	CONF_RPKI=--enable-rpki
+else
+	CONF_RPKI=--disable-rpki
+endif
+
+ifeq ($(filter pkg.frr.nolua,$(DEB_BUILD_PROFILES)),)
+	CONF_LUA=--enable-scripting
+else
+	CONF_LUA=--disable-scripting
+endif
+
+ifeq ($(filter pkg.frr.nopim6d,$(DEB_BUILD_PROFILES)),)
+	CONF_PIM6=--enable-pim6d
+else
+	CONF_PIM6=--disable-pim6d
+endif
+
+export PYTHON=python3
+
+%:
+	dh ${@} -Bbuild --with=sphinxdoc
+
+override_dh_auto_configure:
+	$(shell dpkg-buildflags --export=sh); \
+	export LIBS="$${LIBS} -latomic"; \
+	dh_auto_configure -- \
+		--sbindir=/usr/lib/frr \
+		--with-vtysh-pager=/usr/bin/pager \
+		--libdir=/usr/lib/$(DEB_HOST_MULTIARCH)/frr \
+		--with-moduledir=/usr/lib/$(DEB_HOST_MULTIARCH)/frr/modules \
+		--with-pkgconfigdir=/usr/lib/$(DEB_HOST_MULTIARCH)/pkgconfig \
+		LIBTOOLFLAGS="-rpath /usr/lib/$(DEB_HOST_MULTIARCH)/frr" \
+		--disable-dependency-tracking \
+		\
+		$(CONF_RPKI) \
+		$(CONF_LUA) \
+		$(CONF_PIM6) \
+		--with-libpam \
+		--enable-doc \
+		--enable-doc-html \
+		--enable-snmp \
+		--enable-fpm \
+		--disable-protobuf \
+		--disable-zeromq \
+		--enable-ospfapi \
+		--enable-bgp-vnc \
+		--enable-multipath=256 \
+		\
+		--enable-user=frr \
+		--enable-group=frr \
+		--enable-vty-group=frrvty \
+		--enable-configfile-mask=0640 \
+		--enable-logfile-mask=0640
+
+execute_after_dh_auto_install:
+	sed -e '1c #!/usr/bin/python3' -i debian/tmp/usr/lib/frr/frr-reload.py
+	sed -e '1c #!/usr/bin/python3' -i debian/tmp/usr/lib/frr/generate_support_bundle.py
+	sed -e '1c #!/usr/bin/python3' -i debian/tmp/usr/lib/frr/frr_babeltrace.py
+	sed -e '1c #!/usr/bin/python3' -i debian/tmp/usr/lib/frr/ospfclient.py
+
+	# let dh_systemd do their thing automatically
+	cp build/tools/frr.service debian/frr.service
+	cp build/tools/frr@.service debian/frr@.service
+	rm -f debian/tmp/usr/lib/frr/frr
+
+	# install config files
+	mkdir -p debian/tmp/etc
+	cp -r tools/etc/* debian/tmp/etc/
+	rm -f debian/tmp/etc/frr/daemons.conf
+
+	# drop dev-only files
+	find debian/tmp -name '*.la' -o -name '*.a' -o -name 'lib*.so' | xargs rm -f
+	rm -f debian/tmp/usr/lib/frr/ssd
+
+	# drop test-tools files
+	rm -f debian/tmp/usr/lib/frr/fpm_listener
+
+override_dh_installsystemd:
+	dh_installsystemd -r
+
+override_dh_makeshlibs:
+	# Our version (10.7.1-0~~roswell13+N) sorts below 10.7.1, so the
+	# default shlibs dependency "(>= 10.7.1)" could not be met by our own
+	# packages (frr would depend on a later frr, frr-snmp on a later
+	# frr-snmp): use "(>= 10.7.1~)" instead.
+	for p in $$(dh_listpackages); do \
+		dh_makeshlibs -p$$p -n -V"$$p (>= $(DEB_VERSION_UPSTREAM)~)" || exit 1; \
+	done
+
+override_dh_missing:
+	dh_missing --fail-missing
+
+# The test suite runs, as in trixie's 10.3 (Debian skips it since its
+# libyang 6, which this build does not use).
+ifneq (,$(filter nocheck,$(DEB_BUILD_PROFILES) $(DEB_BUILD_OPTIONS)))
+override_dh_auto_test:
+	true
+endif
+
+execute_after_dh_auto_clean:
+	rm -rf tests/.pytest_cache
+	rm -f debian/frr.service
+	rm -f debian/frr@.service

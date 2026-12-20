@@ -70,7 +70,7 @@ func (l *Linux) HasAddress(_ context.Context, device string, addr netip.Addr) bo
 
 // ApplyFailover implements Routing. vgwd starts and stops the daemon and
 // never enables or disables it (D315): it starts it at every boot when
-// cluster addresses are configured, and the watch starts it again when it
+// cluster addresses are configured, and the watchdog starts it again when it
 // is not running.
 func (l *Linux) ApplyFailover(ctx context.Context, conf string, on bool) (bool, error) {
 	_, inactive := l.run(ctx, "systemctl", "is-active", "--quiet", failoverService)
@@ -78,7 +78,7 @@ func (l *Linux) ApplyFailover(ctx context.Context, conf string, on bool) (bool, 
 	svc := watch.Service{Unit: failoverService + ".service"}
 	if !on {
 		changed := false
-		// Watched no longer first, so that the watch does not start it again.
+		// Watched no longer first, so that the watchdog does not start it again.
 		if err := l.wantService(svc, false); err != nil {
 			return false, err
 		}

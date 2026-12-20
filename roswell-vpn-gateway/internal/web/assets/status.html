@@ -9,7 +9,7 @@
 {{with .Over.Backup}}{{if .Error}}<p class="note warn" role="status"><strong>The last backup failed</strong> ({{.Attempt.Local.Format "2006-01-02 15:04"}}): {{.Error}} See <a href="/system/backups">Backups</a>.</p>{{end}}{{end}}
 {{range .Over.Expiry}}<p class="note warn" role="status"><strong>{{.Text}}</strong> (on {{.At.Local.Format "2006-01-02"}}). See <a href="/objects/certificates">Certificates</a>.</p>
 {{end}}
-{{with .Over.Watch}}{{if not .Running}}<p class="note warn" role="status"><strong>The watch is not running.</strong> Nothing restarts a service that stops or hangs. On the gateway: <code>journalctl -u roswell-watch.service</code>.</p>{{end}}
+{{with .Over.Watch}}{{if not .Running}}<p class="note warn" role="status"><strong>The watchdog is not running.</strong> Nothing restarts a service that stops or hangs. On the gateway: <code>journalctl -u roswell-watchdog.service</code>.</p>{{end}}
 {{range .Problems}}<p class="note warn" role="status"><strong>{{.What}}</strong> {{.Text}}.</p>{{end}}{{end}}
 
 {{if not .Over.Committed}}
@@ -119,7 +119,7 @@
 
 {{with .Over.Watch}}{{if .Events}}
 <div class="card flush">
-  <div class="cardhead"><h2>Watch</h2><span class="muted small">what it started or restarted in the last day</span></div>
+  <div class="cardhead"><h2>Watchdog</h2><span class="muted small">what it started or restarted in the last day</span></div>
   <div class="scroll"><table>
     <thead><tr><th>When</th><th>Service</th><th>Action</th><th>Reason</th></tr></thead>
     <tbody>{{range .Events}}

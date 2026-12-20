@@ -72,13 +72,22 @@ const (
 	// member's when they are to replace them (SPEC §8.2). Text holds an
 	// AccountsReport; the answer's Text an AccountsReply.
 	OpAccounts = "accounts"
-	// OpPing is the watch asking whether vgwd answers (D315): Text is
+	// OpPing is the watchdog asking whether vgwd answers (D315): Text is
 	// PingOK, or PingBusy while a commit or start-up holds vgwd longer
-	// than the watch waits.
+	// than the watchdog waits.
 	OpPing = "ping"
-	// OpWatch is what the watch saw and did: Text is its status as JSON.
+	// OpWatch is what the watchdog saw and did: Text is its status as JSON.
 	OpWatch = "watch"
+	// OpRestart restarts a daemon on an admin's request, at once and not
+	// through the candidate (D340). Sub RestartIKE: the IKE daemons of
+	// the Outside interfaces in Name ("OUT-0001 OUT-0003"), or all of
+	// them when Name is empty; vgwd then loads their VPN Connections
+	// again. From root only.
+	OpRestart = "restart"
 )
+
+// What OpRestart restarts.
+const RestartIKE = "ike"
 
 // Answers to OpPing.
 const (
@@ -89,8 +98,8 @@ const (
 // PKI operations (Request.Sub).
 const (
 	PKIList        = "list"
-	PKICACreate    = "ca-create"    // Name, CN
-	PKIIssue       = "issue"        // Name, CA, CN, SANs
+	PKICACreate    = "ca-create"    // Name, CN, KeyType (D345)
+	PKIIssue       = "issue"        // Name, CA, CN, SANs, KeyType (D345)
 	PKIImportCert  = "import-cert"  // Name, PEM (certificate), KeyPEM
 	PKIImportPeer  = "import-peer"  // Name, PEM: a peer's own certificate, to pin
 	PKIShow        = "show"         // Name: the certificate as PEM; with CA, Name is the serial of a certificate it signed (D323)
@@ -98,6 +107,7 @@ const (
 	PKIRevoke      = "revoke"       // CA, Name (the serial of a certificate it issued): on its revocation list (D323)
 	PKIImportTrust = "import-trust" // Name, PEM: a CA whose certificates are accepted
 	PKIImportCRL   = "import-crl"   // Name (trusted CA), PEM
+	PKIRenewCRL    = "renew-crl"    // Name (a CA of this gateway): its revocation list signed again now (D342)
 	PKIDelete      = "delete"       // Name, and Which: PKIKindCA, PKIKindCert (also a peer's) or PKIKindTrusted (D262)
 )
 
@@ -113,7 +123,19 @@ type Request struct {
 	Port int `json:"port,omitempty"`
 	// By is who asks, for the history of the configuration (D318): the
 	// admin's account, as the API server says, or the user of "vgw".
-	By     string `json:"by,omitempty"`
+	By string `json:"by,omitempty"`
+	// Role is the role of the admin who asks through the API server, for
+	// what depends on more than the API server knows (D361). Root, with
+	// "vgw", has none.
+	Role string `json:"role,omitempty"`
+	// Base is the revision of the candidate that a request which replaces it
+	// was made from: it is refused when the candidate has another. Seen is
+	// the one that was on the page of who asks: refused when somebody else
+	// changed the candidate since. Typed: the change holds a secret that was
+	// typed (D363).
+	Base   int    `json:"base,omitempty"`
+	Seen   int    `json:"seen,omitempty"`
+	Typed  bool   `json:"typed,omitempty"`
 	Which  string `json:"which,omitempty"`
 	Text   string `json:"text,omitempty"`
 	Label  string `json:"label,omitempty"`
@@ -137,6 +159,9 @@ type Request struct {
 	SANs   []string `json:"sans,omitempty"`
 	PEM    string   `json:"pem,omitempty"`
 	KeyPEM string   `json:"key_pem,omitempty"`
+	// KeyType: with PKICACreate and PKIIssue, the key's type, one of
+	// pki.Offered; empty for the default (D345).
+	KeyType string `json:"key_type,omitempty"`
 }
 
 // Response is what vgwd answers.
@@ -150,11 +175,15 @@ type Response struct {
 	Backup  *BackupInfo `json:"backup,omitempty"`
 	Running *Revision   `json:"running,omitempty"`
 	// Expiry: on OpStatus, what expires soon or has expired (D317).
-	Expiry   []Expiry `json:"expiry,omitempty"`
-	Error    string   `json:"error,omitempty"`
-	Text     string   `json:"text,omitempty"`
-	Device   string   `json:"device,omitempty"` // the device OpVLAN made
-	Problems []string `json:"problems,omitempty"`
+	Expiry []Expiry `json:"expiry,omitempty"`
+	Error  string   `json:"error,omitempty"`
+	// Changed: refused as the candidate is not the one the request was made
+	// from. CandidateRevision is the one it has now (D363).
+	Changed           bool     `json:"changed,omitempty"`
+	CandidateRevision int      `json:"candidate_revision,omitempty"`
+	Text              string   `json:"text,omitempty"`
+	Device            string   `json:"device,omitempty"` // the device OpVLAN made
+	Problems          []string `json:"problems,omitempty"`
 	// Data is a file that goes with the answer: a gateway bundle (D236).
 	Data    []byte   `json:"data,omitempty"`
 	Report  []string `json:"report,omitempty"`
@@ -262,8 +291,11 @@ type BGPStatus struct {
 	RouterID      string          `json:"router_id"`
 	Peers         []BGPPeerStatus `json:"peers"`
 	Routes        []BGPTableRoute `json:"routes"`
-	Peer          *BGPPeerDetail  `json:"peer,omitempty"`
-	PeerRoutes    *BGPRoutes      `json:"peer_routes,omitempty"`
+	// RoutesMore is how many paths are left out, as the table is too large
+	// to list (D363).
+	RoutesMore int            `json:"routes_more,omitempty"`
+	Peer       *BGPPeerDetail `json:"peer,omitempty"`
+	PeerRoutes *BGPRoutes     `json:"peer_routes,omitempty"`
 }
 
 // BGPDetail is what OpBGPDetail reports (D256): every path of every
@@ -467,6 +499,8 @@ type Hop struct {
 // committed, and how far the gateway's first set-up has come.
 type Overview struct {
 	Pending bool `json:"pending"`
+	// CandidateRevision: every form of the web interface carries it (D363).
+	CandidateRevision int `json:"candidate_revision,omitempty"`
 	// Mismatch: the configuration belongs to another gateway (SPEC §8.8).
 	Mismatch bool `json:"mismatch"`
 	// Counted in the candidate configuration, which is what the admin is
@@ -489,7 +523,7 @@ type Overview struct {
 	// Members are the gateways of the cluster, this one first; empty on a
 	// gateway by itself.
 	Members []Member `json:"members,omitempty"`
-	// Watch is what the watch did lately and what it could not put
+	// Watch is what the watchdog did lately and what it could not put
 	// right (D315).
 	Watch *WatchReport `json:"watch,omitempty"`
 	// Backup: the scheduled backups, when they are on (D320).
@@ -541,16 +575,16 @@ type Expiry struct {
 	Expired bool      `json:"expired,omitempty"`
 }
 
-// WatchReport is the watch's report for the Overview.
+// WatchReport is the watchdog's report for the Overview.
 type WatchReport struct {
-	// Running: the watch wrote its status in the last two minutes.
+	// Running: the watchdog wrote its status in the last two minutes.
 	Running bool `json:"running"`
 	// Events of the last day, the newest first, at most ten.
 	Events   []WatchEvent   `json:"events,omitempty"`
 	Problems []WatchProblem `json:"problems,omitempty"`
 }
 
-// WatchEvent is one thing the watch did.
+// WatchEvent is one thing the watchdog did.
 type WatchEvent struct {
 	At   time.Time `json:"at"`
 	What string    `json:"what"`
@@ -558,7 +592,7 @@ type WatchEvent struct {
 	Why  string    `json:"why"`
 }
 
-// WatchProblem is something the watch found and left to an admin.
+// WatchProblem is something the watchdog found and left to an admin.
 type WatchProblem struct {
 	What  string    `json:"what"`
 	Text  string    `json:"text"`
@@ -582,13 +616,24 @@ const (
 
 // PKIItem is one entry of the PKI as OpPKI's list reports it.
 type PKIItem struct {
-	Kind     string   `json:"kind"`
-	Name     string   `json:"name"`
-	Subject  string   `json:"subject"`
-	NotAfter string   `json:"not_after"` // YYYY-MM-DD
-	Names    []string `json:"names,omitempty"`
-	Issued   int      `json:"issued,omitempty"`
-	CRLUntil string   `json:"crl_until,omitempty"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Subject  string `json:"subject"`
+	NotAfter string `json:"not_after"` // YYYY-MM-DD
+	// KeyType names the certificate's key: "ECDSA P-384", "ML-DSA-87" (D345).
+	KeyType string `json:"key_type,omitempty"`
+	// Web names the web interfaces this certificate serves, each with
+	// which of its two ("roswell-gw1 (ML-DSA)"); WebWarning is the
+	// warning for a certificate chosen there: a CA on ECDSA P-256 above
+	// it (D346).
+	Web        []string `json:"web,omitempty"`
+	WebWarning string   `json:"web_warning,omitempty"`
+	Names      []string `json:"names,omitempty"`
+	Issued     int      `json:"issued,omitempty"`
+	CRLUntil   string   `json:"crl_until,omitempty"`
+	// Own: a trusted CA that is the trusted copy of one of the gateway's
+	// own, whose revocation list the gateway signs itself (D361).
+	Own bool `json:"own,omitempty"`
 	// Certs are the certificates a CA of this gateway issued (D323).
 	Certs []PKIIssued `json:"certs,omitempty"`
 }
@@ -705,6 +750,9 @@ type DiagRequest struct {
 	Contains   string `json:"contains,omitempty"`
 	// All: the IKE log of the whole Outside interface, not only the lines of the VPN Connection.
 	All bool `json:"all,omitempty"`
+	// Superuser: a superuser asks, or root. Only they capture on a
+	// management interface (D363): set by the API server and by vgwd.
+	Superuser bool `json:"superuser,omitempty"`
 }
 
 // Diag is what a troubleshooting tool answers.
@@ -781,6 +829,9 @@ type DiagCaptureNote struct {
 	Bytes     int    `json:"bytes"`
 	// Said is what the tool reported (packets captured, dropped).
 	Said string `json:"said"`
+	// Management: it was made on a management interface, and is for
+	// superusers (D363).
+	Management bool `json:"management,omitempty"`
 	// Text is the first packets, decoded; More says there are further ones in the file.
 	Text string `json:"text"`
 	More bool   `json:"more"`
@@ -788,12 +839,32 @@ type DiagCaptureNote struct {
 
 // Call sends one request to the socket and returns the answer.
 func Call(socket string, req Request, timeout time.Duration) (*Response, error) {
-	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
+	// The whole call is bounded by timeout: the shell's completion waits
+	// a second at most (D337).
+	conn, err := net.DialTimeout("unix", socket, min(5*time.Second, timeout))
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach vgwd (is it running, and are you root?): %w", err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(timeout))
+	return exchange(conn, req)
+}
+
+// CallWithin is Call ended when the time is up, the connection included:
+// the watchdog's question to vgwd ends when the watchdog is to decide (D335).
+func CallWithin(socket string, req Request, timeout time.Duration) (*Response, error) {
+	deadline := time.Now().Add(timeout)
+	conn, err := net.DialTimeout("unix", socket, timeout)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach vgwd (is it running, and are you root?): %w", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(deadline)
+	return exchange(conn, req)
+}
+
+// exchange sends one request on a connection and reads the answer.
+func exchange(conn net.Conn, req Request) (*Response, error) {
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return nil, err
 	}
@@ -899,17 +970,56 @@ type AccountsReport struct {
 	// Data is every account as the other member takes it; Count how many.
 	Data  []byte `json:"data"`
 	Count int    `json:"count"`
+	// Keys is the SSH keys of the accounts (D362), beside Data, whose form
+	// a member of a release before 1.12 must be able to take.
+	Keys []byte `json:"keys,omitempty"`
+	// Adopted names the accounts whose AccountsReply.HomeKeys were stored.
+	Adopted []string `json:"adopted,omitempty"`
 	// Took answers an AccountsReply.Take: the revision that was handed
 	// over, and why it was not taken, if it was not.
 	Took      int    `json:"took,omitempty"`
 	TookError string `json:"took_error,omitempty"`
+	// UsedCodes are the codes of second factors used lately, for the other
+	// member (D363).
+	UsedCodes []UsedCode `json:"used_codes,omitempty"`
 }
+
+// UsedCode says that the codes of an account's second factor are used up to
+// a time step. OpAccounts with Sub UsedCodes answers with those that were
+// used on the other member, as JSON in Text, and waits for nothing: the API
+// server asks before it checks a code.
+//
+// With As it is no code: the directory let the admin of the account in by
+// that name, in that time step (D364). It goes the same way.
+type UsedCode struct {
+	Name string `json:"name"`
+	As   string `json:"as,omitempty"`
+	Step int64  `json:"step"`
+}
+
+const UsedCodes = "used-codes"
 
 // AccountsReply is the answer: accounts to take in place of its own, if
 // the other member sent some.
 type AccountsReply struct {
 	Take     []byte `json:"take,omitempty"`
 	Revision int    `json:"revision,omitempty"`
+	// WithKeys: TakeKeys are the SSH keys of those accounts, in place of
+	// all that are here, or, with Merge, beside them. Without it the
+	// accounts come from a member that knows no keys.
+	WithKeys bool   `json:"with_keys,omitempty"`
+	TakeKeys []byte `json:"take_keys,omitempty"`
+	Merge    bool   `json:"merge,omitempty"`
+	// HomeKeys are keys found in the home directories of Linux accounts
+	// that come under the gateway's rules now, by account: to be stored as
+	// keys of the gateway's accounts of those names (D362).
+	HomeKeys map[string][]string `json:"home_keys,omitempty"`
+	// LoginsReady: what the accounts and their keys allow over SSH is in
+	// force, as of the last report.
+	LoginsReady bool `json:"logins_ready,omitempty"`
+	// KeysUnread is why sshd takes none of the gateway's keys now, though
+	// they are in force (D366); "" when nothing keeps it from them.
+	KeysUnread string `json:"keys_unread,omitempty"`
 	// Clustered tells the API server whether anybody listens.
 	Clustered bool `json:"clustered"`
 }

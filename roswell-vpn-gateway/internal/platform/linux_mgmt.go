@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"roswell-vpn-gateway/internal/safefile"
@@ -95,12 +96,22 @@ func (l *Linux) ManagementNow(ctx context.Context, port string) (MgmtSettings, e
 			if err != nil {
 				continue
 			}
+			// The same route can be there twice, at two metrics: a DHCP
+			// client that takes the router's announcements itself (dhcpcd)
+			// and the kernel's own handling of them each add the default
+			// route by the router (D357). It is one gateway.
 			if r.Dst == "default" {
-				s.Gateways = append(s.Gateways, gw)
+				if !slices.Contains(s.Gateways, gw) {
+					s.Gateways = append(s.Gateways, gw)
+				}
 			} else if dst, err := netip.ParsePrefix(r.Dst); err == nil && (r.Protocol == "static" || r.Protocol == "boot" || r.Protocol == "") {
-				s.Routes = append(s.Routes, MgmtRoute{Dst: dst, Via: gw})
+				if rt := (MgmtRoute{Dst: dst, Via: gw}); !slices.Contains(s.Routes, rt) {
+					s.Routes = append(s.Routes, rt)
+				}
 			} else if ip, err := netip.ParseAddr(r.Dst); err == nil && (r.Protocol == "static" || r.Protocol == "boot" || r.Protocol == "") {
-				s.Routes = append(s.Routes, MgmtRoute{Dst: netip.PrefixFrom(ip, ip.BitLen()), Via: gw})
+				if rt := (MgmtRoute{Dst: netip.PrefixFrom(ip, ip.BitLen()), Via: gw}); !slices.Contains(s.Routes, rt) {
+					s.Routes = append(s.Routes, rt)
+				}
 			}
 		}
 	}

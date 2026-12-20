@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
@@ -131,21 +132,45 @@ func (c VPNConn) toConfig() config.VPNConnection {
 }
 
 // store sends a changed candidate to vgwd and answers with its problems.
-func (s *Server) store(w http.ResponseWriter, c *config.Config) {
+// store makes c the candidate and answers with what is wrong with it. It is
+// refused when the candidate is not the one c was read from, or somebody
+// else changed it since the page was made that the change comes from (D363).
+func (s *Server) store(w http.ResponseWriter, r *http.Request, sess *session, c *config.Config) {
 	text, err := c.Marshal()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "error", err.Error())
 		return
 	}
-	resp := s.ask(w, control.Request{Op: control.OpLoad, Text: string(text)})
+	if err := config.Fits(text); err != nil {
+		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{err.Error()}})
+		return
+	}
+	resp := s.ask(w, control.Request{Op: control.OpLoad, Text: string(text), By: sess.name, Role: sess.role, Base: c.Base, Seen: seen(r), Typed: c.Typed})
 	if resp == nil {
 		return
 	}
-	problems := resp.Problems
-	if problems == nil {
-		problems = []string{}
+	reply(w, http.StatusOK, map[string]any{"saved": true, "problems": list(append(c.Lost, resp.Problems...)), "pending": resp.Pending, "revision": resp.CandidateRevision})
+}
+
+// seen is the revision of the candidate that a change was made from, as
+// the client says with If-Match: "12"; 0 when it says none.
+func seen(r *http.Request) int {
+	n, err := strconv.Atoi(strings.Trim(r.Header.Get("If-Match"), `" `))
+	if err != nil || n < 0 {
+		return 0
 	}
-	reply(w, http.StatusOK, map[string]any{"saved": true, "problems": problems})
+	return n
+}
+
+// typed reports whether one of the secrets of a change was typed: it is not
+// empty, and not the placeholder of one that is kept.
+func typed(secrets ...string) bool {
+	for _, s := range secrets {
+		if s != "" && s != config.Redacted {
+			return true
+		}
+	}
+	return false
 }
 
 // vpnGet returns the VPN Connections of the candidate and everything a
@@ -286,17 +311,25 @@ func (s *Server) vpnPut(w http.ResponseWriter, r *http.Request, sess *session) {
 		return
 	}
 	v := in.toConfig()
+	c.Typed = typed(v.Auth.PSK, v.Auth.PeerPSK)
+	if same := (&config.Config{VPNConnections: []config.VPNConnection{v}}).SameTypedSecrets(); len(same) > 0 {
+		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": same})
+		return
+	}
 	// No word about the peer's key: it stays as it is (D301).
 	if in.PeerPSK == nil {
 		for i := range c.VPNConnections {
 			if c.VPNConnections[i].Name == v.Name {
-				v.Auth.PeerPSK = c.VPNConnections[i].Auth.PeerPSK
+				if c.VPNConnections[i].Auth.PeerPSK != "" {
+					v.Auth.PeerPSK = config.Redacted // and kept as one is
+				}
 			}
 		}
 	}
-	// A key left as the placeholder keeps its present value.
+	// A key left as the placeholder keeps its present value, for the peer
+	// addresses and the identities it was entered for (D363).
 	if v.Auth.PSK == config.Redacted || v.Auth.PeerPSK == config.Redacted {
-		one := &config.Config{VPNConnections: []config.VPNConnection{v}}
+		one := &config.Config{VPNConnections: []config.VPNConnection{v}, Addresses: c.Addresses}
 		run, _, ok := s.load(w, sess, "running")
 		if !ok {
 			return
@@ -305,6 +338,16 @@ func (s *Server) vpnPut(w http.ResponseWriter, r *http.Request, sess *session) {
 			reply(w, http.StatusOK, map[string]any{"saved": false, "problems": missing})
 			return
 		}
+		v = one.VPNConnections[0]
+	} else if v.Auth.Local.Method == "psk" && v.Auth.PSK == "" && v.Auth.PeerPSK == "" {
+		// The candidate has no key, so the page asks for none to be kept: the
+		// one that runs, if it fits again (D365).
+		one := &config.Config{VPNConnections: []config.VPNConnection{v}, Addresses: c.Addresses}
+		run, _, ok := s.load(w, sess, "running")
+		if !ok {
+			return
+		}
+		one.ReturnKeys(run)
 		v = one.VPNConnections[0]
 	}
 	replaced := false
@@ -316,7 +359,7 @@ func (s *Server) vpnPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if !replaced {
 		c.VPNConnections = append(c.VPNConnections, v)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) vpnDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -338,7 +381,7 @@ func (s *Server) vpnDelete(w http.ResponseWriter, r *http.Request, sess *session
 		return
 	}
 	c.VPNConnections = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // tunnelPut adds a Tunnel Interface to the candidate or replaces it.
@@ -379,7 +422,7 @@ func (s *Server) tunnelPut(w http.ResponseWriter, r *http.Request, sess *session
 	if !replaced {
 		c.TunnelInterfaces = append(c.TunnelInterfaces, t)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) tunnelDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -406,5 +449,5 @@ func (s *Server) tunnelDelete(w http.ResponseWriter, r *http.Request, sess *sess
 		return
 	}
 	c.TunnelInterfaces = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }

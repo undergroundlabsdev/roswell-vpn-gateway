@@ -18,6 +18,12 @@ import (
 
 const pw = "correct horse battery"
 
+// here is the address a test logs in from, there another.
+const (
+	here  = "198.51.100.1"
+	there = "198.51.100.2"
+)
+
 func open(t *testing.T) (*Store, *time.Time, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "accounts.db")
@@ -38,7 +44,7 @@ func enrol(t *testing.T, s *Store, name string, now time.Time) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmEnrolment(name, totp.Code(secret, totp.Step(now))); err != nil {
+	if err := s.ConfirmEnrolment(name, totp.Code(secret, totp.Step(now)), here, secret); err != nil {
 		t.Fatal(err)
 	}
 	return secret
@@ -49,23 +55,23 @@ func TestLoginWithBothFactors(t *testing.T) {
 	if err := s.Create("alice", RoleSuperuser, pw); err != nil {
 		t.Fatal(err)
 	}
-	a, err := s.CheckPasswordOf("alice", pw)
+	a, err := s.CheckPasswordOf("alice", pw, here)
 	if err != nil || a.MFA {
 		t.Fatalf("%+v %v: a new account has no second factor yet", a, err)
 	}
-	if err := s.CheckCode("alice", "123456"); err == nil {
+	if err := s.CheckCode("alice", "123456", here); err == nil {
 		t.Fatal("a code was accepted before enrolment")
 	}
 	secret := enrol(t, s, "alice", *now)
 	*now = now.Add(2 * totp.Period)
-	if a, err = s.CheckPasswordOf("alice", pw); err != nil || !a.MFA {
+	if a, err = s.CheckPasswordOf("alice", pw, here); err != nil || !a.MFA {
 		t.Fatalf("%+v %v", a, err)
 	}
 	code := totp.Code(secret, totp.Step(*now))
-	if err := s.CheckCode("alice", code); err != nil {
+	if err := s.CheckCode("alice", code, here); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CheckCode("alice", code); !errors.Is(err, ErrLogin) {
+	if err := s.CheckCode("alice", code, here); !errors.Is(err, ErrLogin) {
 		t.Fatalf("a code was accepted twice: %v", err)
 	}
 	// Nothing in the file is the password.
@@ -79,8 +85,8 @@ func TestLoginWithBothFactors(t *testing.T) {
 func TestWrongNameAndWrongPasswordLookTheSame(t *testing.T) {
 	s, _, _ := open(t)
 	_ = s.Create("alice", RoleAdmin, pw)
-	_, e1 := s.CheckPasswordOf("alice", "wrong password here")
-	_, e2 := s.CheckPasswordOf("nobody", pw)
+	_, e1 := s.CheckPasswordOf("alice", "wrong password here", here)
+	_, e2 := s.CheckPasswordOf("nobody", pw, here)
 	if !errors.Is(e1, ErrLogin) || !errors.Is(e2, ErrLogin) || e1.Error() != e2.Error() {
 		t.Fatalf("%v / %v", e1, e2)
 	}
@@ -90,35 +96,35 @@ func TestLockout(t *testing.T) {
 	s, now, _ := open(t)
 	_ = s.Create("alice", RoleAdmin, pw)
 	for i := 0; i < MaxFailures; i++ {
-		if _, err := s.CheckPasswordOf("alice", "wrong password here"); !errors.Is(err, ErrLogin) {
+		if _, err := s.CheckPasswordOf("alice", "wrong password here", here); !errors.Is(err, ErrLogin) {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 	}
-	// Locked: even the right password is refused.
-	if _, err := s.CheckPasswordOf("alice", pw); !errors.Is(err, ErrLocked) {
+	// Even the right password is not checked now, from there.
+	if _, err := s.CheckPasswordOf("alice", pw, here); !errors.Is(err, ErrLocked) {
 		t.Fatalf("err = %v", err)
 	}
 	*now = now.Add(LockoutPeriod + time.Second)
-	if _, err := s.CheckPasswordOf("alice", pw); err != nil {
-		t.Fatalf("still locked after the lockout period: %v", err)
+	if _, err := s.CheckPasswordOf("alice", pw, here); err != nil {
+		t.Fatalf("still refused after the lockout period: %v", err)
 	}
 	// Wrong codes count as well.
 	secret := enrol(t, s, "alice", *now)
 	_ = secret
 	for i := 0; i < MaxFailures; i++ {
-		_ = s.CheckCode("alice", "000000")
+		_ = s.CheckCode("alice", "000000", here)
 	}
-	if _, err := s.CheckPasswordOf("alice", pw); !errors.Is(err, ErrLocked) {
-		t.Fatalf("wrong codes did not lock the account: %v", err)
+	if _, err := s.CheckPasswordOf("alice", pw, here); !errors.Is(err, ErrLocked) {
+		t.Fatalf("wrong codes do not count: %v", err)
 	}
-	// A new password from an administrator unlocks.
+	// A new password from an administrator ends it.
 	if err := s.SetPassword("alice", "another long password"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CheckPasswordOf("alice", "another long password"); err != nil {
+	if _, err := s.CheckPasswordOf("alice", "another long password", here); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CheckPasswordOf("alice", pw); !errors.Is(err, ErrLogin) {
+	if _, err := s.CheckPasswordOf("alice", pw, here); !errors.Is(err, ErrLogin) {
 		t.Fatal("the old password still works")
 	}
 }
@@ -135,7 +141,7 @@ func TestParallelGuessesAreCounted(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := s.CheckPasswordOf("alice", "wrong password here")
+			_, err := s.CheckPasswordOf("alice", "wrong password here", here)
 			errs <- err
 		}()
 	}
@@ -150,8 +156,8 @@ func TestParallelGuessesAreCounted(t *testing.T) {
 	if checked > MaxFailures {
 		t.Fatalf("%d guesses were checked; at most %d may be", checked, MaxFailures)
 	}
-	if a, _ := s.Get("alice"); a.Locked.IsZero() {
-		t.Fatal("not locked")
+	if err := s.Refused("alice", here); !errors.Is(err, ErrLocked) {
+		t.Fatalf("logins from there go on: %v", err)
 	}
 }
 
@@ -161,38 +167,41 @@ func TestARightPasswordLeavesTheCount(t *testing.T) {
 	s, now, _ := open(t)
 	_ = s.Create("alice", RoleAdmin, pw)
 	secret := enrol(t, s, "alice", *now)
-	_, _ = s.CheckPasswordOf("alice", "wrong password here")
+	_, _ = s.CheckPasswordOf("alice", "wrong password here", here)
 	for i := 0; i < 3; i++ {
-		if _, err := s.CheckPasswordOf("alice", pw); err != nil {
+		if _, err := s.CheckPasswordOf("alice", pw, here); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if a, _ := s.Get("alice"); a.Failures != 1 {
-		t.Fatalf("failures = %d, want 1", a.Failures)
+	// Four more make five.
+	for i := 0; i < MaxFailures-2; i++ {
+		_, _ = s.CheckPasswordOf("alice", "wrong password here", here)
+	}
+	if err := s.Refused("alice", here); err != nil {
+		t.Fatalf("after %d failures: %v", MaxFailures-1, err)
 	}
 	*now = now.Add(2 * totp.Period)
-	if err := s.CheckCode("alice", totp.Code(secret, totp.Step(*now))); err != nil {
+	if err := s.CheckCode("alice", totp.Code(secret, totp.Step(*now)), here); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := s.Get("alice"); a.Failures != 0 {
-		t.Fatalf("failures = %d after a full login", a.Failures)
+	if _, _ = s.CheckPasswordOf("alice", "wrong password here", here); s.Refused("alice", here) != nil {
+		t.Fatal("the failures of before a full login still count")
 	}
 }
 
-// After the lockout period, the right password and code still log in,
-// although the count is at the limit.
+// After the lockout period, the right password and code log in again.
 func TestLoginAfterTheLockExpires(t *testing.T) {
 	s, now, _ := open(t)
 	_ = s.Create("alice", RoleAdmin, pw)
 	secret := enrol(t, s, "alice", *now)
 	for i := 0; i < MaxFailures; i++ {
-		_, _ = s.CheckPasswordOf("alice", "wrong password here")
+		_, _ = s.CheckPasswordOf("alice", "wrong password here", here)
 	}
 	*now = now.Add(LockoutPeriod + time.Minute)
-	if _, err := s.CheckPasswordOf("alice", pw); err != nil {
+	if _, err := s.CheckPasswordOf("alice", pw, here); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CheckCode("alice", totp.Code(secret, totp.Step(*now))); err != nil {
+	if err := s.CheckCode("alice", totp.Code(secret, totp.Step(*now)), here); err != nil {
 		t.Fatalf("the right code after the lock expired: %v", err)
 	}
 }
@@ -256,10 +265,10 @@ func TestEnrolmentNeedsConfirmation(t *testing.T) {
 	if a, _ := s.Get("alice"); a.MFA {
 		t.Fatal("in force before it was confirmed")
 	}
-	if err := s.ConfirmEnrolment("alice", "000000"); err == nil && totp.Code(secret, totp.Step(*now)) != "000000" {
+	if err := s.ConfirmEnrolment("alice", "000000", here, secret); err == nil && totp.Code(secret, totp.Step(*now)) != "000000" {
 		t.Fatal("a wrong code confirmed the enrolment")
 	}
-	if err := s.ConfirmEnrolment("alice", totp.Code(secret, totp.Step(*now))); err != nil {
+	if err := s.ConfirmEnrolment("alice", totp.Code(secret, totp.Step(*now)), here, secret); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := s.Get("alice"); !a.MFA {
@@ -290,7 +299,7 @@ func TestTheOtherMembersAccountsReplaceTheseOnes(t *testing.T) {
 	_ = b.Create("bob", RoleSuperuser, "another long password")
 	_ = b.Create("carol", RoleAdmin, "another long password")
 	// A failed login on this member is this member's own.
-	_, _ = b.CheckPasswordOf("bob", "wrong")
+	_, _ = b.CheckPasswordOf("bob", "wrong", here)
 	data, n, err := a.Export()
 	if err != nil || n != 2 {
 		t.Fatalf("%d %v", n, err)
@@ -309,10 +318,10 @@ func TestTheOtherMembersAccountsReplaceTheseOnes(t *testing.T) {
 	if got, _, _ := b.Export(); string(got) != string(data) {
 		t.Fatalf("after the import:\n%s\n%s", got, data)
 	}
-	if acc, err := b.CheckPasswordOf("alice", "correct horse battery"); err != nil || acc.Role != RoleSuperuser {
+	if acc, err := b.CheckPasswordOf("alice", "correct horse battery", here); err != nil || acc.Role != RoleSuperuser {
 		t.Fatalf("%+v %v", acc, err)
 	}
-	if acc, err := b.CheckPasswordOf("bob", "correct horse battery"); err != nil || acc.Role != RoleOperator || acc.Failures != 0 {
+	if acc, err := b.CheckPasswordOf("bob", "correct horse battery", here); err != nil || acc.Role != RoleOperator || acc.Failures != 0 {
 		t.Fatalf("%+v %v", acc, err)
 	}
 	if _, err := b.Get("carol"); !errors.Is(err, ErrNotFound) {
@@ -417,7 +426,7 @@ func TestAccountsOfADirectory(t *testing.T) {
 		t.Fatalf("a local account became a directory's: %v", err)
 	}
 	for _, guess := range []string{"", "correct horse battery"} {
-		if _, err := s.CheckPasswordOf("dora", guess); !errors.Is(err, ErrLogin) {
+		if _, err := s.CheckPasswordOf("dora", guess, here); !errors.Is(err, ErrLogin) {
 			t.Fatalf("%q: %v", guess, err)
 		}
 	}

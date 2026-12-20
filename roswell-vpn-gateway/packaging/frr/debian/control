@@ -1,0 +1,162 @@
+Source: frr
+Section: net
+Priority: optional
+Maintainer: Daniel Baumann <daniel@debian.org>
+Uploaders:
+ David Lamparter <equinox-debian@diac24.net>,
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-installsysusers,
+ bison,
+ chrpath,
+ flex,
+ gawk,
+ install-info,
+ libc-ares-dev,
+ libcap-dev,
+ libcrypt-dev,
+ libelf-dev:native,
+ libjson-c-dev,
+ liblua5.4-dev <!pkg.frr.nolua>,
+ libpam0g-dev,
+ libpcre2-dev,
+ libprotobuf-c-dev,
+ libpython3-dev:native,
+ libreadline-dev,
+ librtr-dev <!pkg.frr.nortrlib>,
+ libsnmp-dev,
+ libssh-dev <!pkg.frr.nortrlib>,
+ libunwind-dev [!alpha !m68k !sparc64 !x32],
+ libyang-dev (>= 3.0.3),
+ libyang-dev (<< 4~),
+ lua5.4 <!pkg.frr.nolua>,
+ pkgconf,
+ protobuf-c-compiler,
+ python3-dev:native,
+ python3-pytest:native <!nocheck>,
+ python3-sphinx:native,
+ python3:native,
+ texinfo,
+Build-Conflicts:
+ libunwind-14-dev,
+ libunwind-19-dev,
+ libunwind-20-dev,
+Standards-Version: 4.7.4
+Homepage: https://github.com/FRRouting/frr
+Vcs-Browser: https://forgejo.debian.net/frr/frr
+Vcs-Git: https://forgejo.debian.net/frr/frr
+
+Package: frr
+Section: net
+Architecture: linux-any
+Depends:
+ iproute2,
+ logrotate,
+ lsof,
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ frr-pythontools,
+Suggests:
+ frr-doc,
+Conflicts:
+ pimd,
+Breaks:
+ opensysusers (<< 0.7.3-5.1~),
+ systemd-standalone-sysusers (<< 257),
+Description: FRRouting Internet routing protocol suite
+ FRRouting (FRR) is a Internet routing protocol suite implementing BGP, OSPF,
+ RIP, IS-IS, PIM, LDP, BFD, Babel, PBR, OpenFabric, VRRP, EIGRP and NHRP.
+ .
+ FRR's integration in Linux IP networking stacks makes it a general purpose
+ routing stack for a wide variety of use cases including connecting
+ hosts/VMs/containers to the network, advertising network services, LAN
+ switching and routing, Internet access routers, and Internet peering.
+
+Package: frr-dev
+Section: devel
+Architecture: linux-any
+Depends:
+ libjson-c-dev,
+ libyang-dev,
+ ${misc:Depends},
+Breaks:
+ frr (<< ${source:Version}~),
+Description: FRRouting Internet routing protocol suite (development files)
+ FRRouting (FRR) is a Internet routing protocol suite implementing BGP, OSPF,
+ RIP, IS-IS, PIM, LDP, BFD, Babel, PBR, OpenFabric, VRRP, EIGRP and NHRP.
+ .
+ This package adds C headers needed to build out of tree dataplane plugins.
+
+Package: frr-doc
+Section: doc
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${sphinxdoc:Depends},
+Built-Using:
+ ${sphinxdoc:Built-Using},
+Suggests:
+ frr,
+Description: FRRouting Internet routing protocol suite (documentation)
+ FRRouting (FRR) is a Internet routing protocol suite implementing BGP, OSPF,
+ RIP, IS-IS, PIM, LDP, BFD, Babel, PBR, OpenFabric, VRRP, EIGRP and NHRP.
+ .
+ This package contains the HTML user guide (https://frrouting.readthedocs.io).
+
+Package: frr-pythontools
+Section: net
+Architecture: all
+Depends:
+ frr (<< ${source:Upstream-Version}.0-~),
+ frr (>= ${source:Version}~),
+ python3:any,
+ ${misc:Depends},
+Description: FRRouting Internet routing protocol suite (reload support)
+ FRRouting (FRR) is a Internet routing protocol suite implementing BGP, OSPF,
+ RIP, IS-IS, PIM, LDP, BFD, Babel, PBR, OpenFabric, VRRP, EIGRP and NHRP.
+ .
+ This package contains a small Python tool to provide configuration reload
+ functionality.
+ .
+ This is useful when the interactive configuration shell is not used. Without
+ this package installed, "reload" will not work for the FRR daemons.
+
+Package: frr-rpki-rtrlib
+Section: net
+Architecture: linux-any
+Build-Profiles: <!pkg.frr.nortrlib>
+Depends:
+ frr (= ${binary:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: FRRouting Internet routing protocol suite (BGP RPKI support)
+ FRRouting (FRR) is a Internet routing protocol suite implementing BGP, OSPF,
+ RIP, IS-IS, PIM, LDP, BFD, Babel, PBR, OpenFabric, VRRP, EIGRP and NHRP.
+ .
+ This package adds RPKI support to FRR's bgpd, allowing validation of BGP
+ routes against cryptographic information stored in WHOIS databases.
+ .
+ This is used to prevent hijacking of networks on the wider internet and is
+ only relevant to internet service providers using their own autonomous system
+ number.
+
+Package: frr-snmp
+Section: net
+Architecture: linux-any
+Depends:
+ frr (= ${binary:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ snmpd,
+Description: FRRouting Internet routing protocol suite (SNMP support)
+ FRRouting (FRR) is a Internet routing protocol suite implementing BGP, OSPF,
+ RIP, IS-IS, PIM, LDP, BFD, Babel, PBR, OpenFabric, VRRP, EIGRP and NHRP.
+ .
+ This package adds SNMP support to FRR's daemons by attaching to net-snmp's
+ snmpd through the AgentX protocol.
+ .
+ This allows read-only access to current routing state through standard SNMP
+ MIBs.

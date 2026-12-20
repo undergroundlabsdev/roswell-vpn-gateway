@@ -32,14 +32,14 @@
     <select id="trusted_ca" name="trusted_ca">
       <option value=""{{if not $l.TrustedCA}} selected{{end}}>Operating system's certificate authorities</option>
       {{range .TrustedCAs}}<option value="{{.}}"{{if eq . $l.TrustedCA}} selected{{end}}>{{.}}</option>{{end}}</select>
-    <p class="hint">The CA that signed the servers' certificates. The certificate is always verified.</p>
+    <p class="hint">The CA that signed the servers' certificates. The certificate is always verified. While a CA of this gateway is chosen here, only a superuser signs or issues certificates with it; one that admins have signed with before is better not chosen.</p>
   </fieldset>
   <fieldset><legend>Search</legend>
     <label for="bind_dn">Bind DN</label>
     <input id="bind_dn" name="bind_dn" type="text" value="{{$l.BindDN}}" spellcheck="false" autocapitalize="none">
     <label for="bind_password">Bind Password</label>
     <input id="bind_password" name="bind_password" type="password" autocomplete="new-password">
-    <p class="hint">The account the gateway searches with; it needs to read admins and groups only. {{if $l.BindPassword}}A password is set; leave the field empty to keep it.{{else}}Both empty: search without an account.{{end}}</p>
+    <p class="hint">The account the gateway searches with; it needs to read admins and groups only, also whether an admin's account is disabled, locked or expired (Active Directory, OpenLDAP with ppolicy, 389 and FreeIPA): an admin whose account is, is refused, and logged out within about five minutes. What it may not read, the gateway does not notice before the next login. {{if $l.BindPassword}}A password is set; leave the field empty to keep it.{{else}}Both empty: search without an account.{{end}}</p>
     <label for="base_dn">Base DN</label>
     <input id="base_dn" name="base_dn" type="text" value="{{$l.BaseDN}}" spellcheck="false" autocapitalize="none">
     <label for="login_attribute">Login Attribute</label>

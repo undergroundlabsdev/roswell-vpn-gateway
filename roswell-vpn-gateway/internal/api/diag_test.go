@@ -4,7 +4,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"roswell-vpn-gateway/internal/accounts"
@@ -73,5 +75,45 @@ func TestTroubleshootingRoles(t *testing.T) {
 	}
 	if code, _ := e.call(webUID, "POST", "/api/v1/troubleshooting/ping", "", map[string]any{}); code != http.StatusUnauthorized {
 		t.Errorf("without a login: %d", code)
+	}
+}
+
+// F38 (D363): a capture on a management interface holds other admins'
+// logins at RADIUS and TACACS+ servers: it is for superusers, whatever the
+// body says, and also when the other member of the cluster, on an earlier
+// release, would hand it out.
+func TestCapturesOnManagementAreForSuperusers(t *testing.T) {
+	e := setup(t)
+	var asked []control.DiagRequest
+	e.s.Backend = func(r control.Request) (*control.Response, error) {
+		if r.Op == control.OpDiag {
+			asked = append(asked, *r.Diag)
+			return &control.Response{OK: true, Diag: &control.Diag{Capture: &control.DiagCaptureNote{Interface: "Mgmt-02", Text: "packets"}}, Data: []byte("pcap")}, nil
+		}
+		return &control.Response{OK: true}, nil
+	}
+	for name, role := range map[string]string{"su": accounts.RoleSuperuser, "adm": accounts.RoleAdmin, "op": accounts.RoleOperator} {
+		super := role == accounts.RoleSuperuser
+		e.create(name, role)
+		tok, _ := e.loginFully(name)
+		for _, label := range []string{"Mgmt", "Mgmt-02"} {
+			asked = nil
+			code, out := e.call(webUID, "POST", "/api/v1/troubleshooting/capture", tok, map[string]any{"interface": label, "superuser": true})
+			if (code == http.StatusOK) != super || (len(asked) == 1) != super || super && !asked[0].Superuser {
+				t.Errorf("%s captures on %s: %d %v, asked %+v", role, label, code, out, asked)
+			}
+		}
+		code, out := e.call(webUID, "POST", "/api/v1/troubleshooting/capture-last", tok, map[string]any{})
+		if text := fmt.Sprint(out); code != http.StatusOK || strings.Contains(text, "packets") != super {
+			t.Errorf("%s, the last one: %d %s", role, code, text)
+		}
+		if code, _ := e.call(webUID, "POST", "/api/v1/troubleshooting/capture-file", tok, map[string]any{}); (code == http.StatusOK) != super {
+			t.Errorf("%s, its file: %d", role, code)
+		}
+		asked = nil
+		e.call(webUID, "POST", "/api/v1/troubleshooting/capture", tok, map[string]any{"interface": "IN-0001", "superuser": true})
+		if len(asked) != 1 || asked[0].Superuser != super {
+			t.Errorf("%s on IN-0001: %+v", role, asked)
+		}
 	}
 }

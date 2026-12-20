@@ -10,7 +10,7 @@ import (
 	"roswell-vpn-gateway/internal/watch"
 )
 
-// watchOverview is the watch's report for the Overview (D315): what it
+// watchOverview is the watchdog's report for the Overview (D315): what it
 // did in the last day and what it left to an admin.
 func watchOverview(root string, now time.Time) *control.WatchReport {
 	st, err := watch.ReadStatus(root)

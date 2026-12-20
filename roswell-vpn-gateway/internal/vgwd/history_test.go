@@ -4,7 +4,6 @@
 package vgwd
 
 import (
-	"strings"
 	"testing"
 
 	"roswell-vpn-gateway/internal/control"
@@ -67,6 +66,9 @@ func TestAuditWhat(t *testing.T) {
 		{control.Request{Op: control.OpLoad}, ""},
 		// The API server says at every login that one happened: no line.
 		{control.Request{Op: control.OpConfirm, Sub: control.ConfirmConversion}, ""},
+		// vgw restart ike (D340).
+		{control.Request{Op: control.OpRestart, Sub: control.RestartIKE}, "restart ike: every Outside interface"},
+		{control.Request{Op: control.OpRestart, Sub: control.RestartIKE, Name: "OUT-0001 OUT-0003"}, "restart ike: OUT-0001, OUT-0003"},
 	} {
 		if got := auditWhat(c.req); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.req, got, c.want)
@@ -77,18 +79,5 @@ func TestAuditWhat(t *testing.T) {
 	}
 	if got := auditOutcome(control.Response{OK: true}); got != "done" {
 		t.Errorf("%q", got)
-	}
-}
-
-// The names that get a Linux account for SSH (D321, D322): superusers
-// whose names a Linux account can have; admins none.
-func TestLoginNames(t *testing.T) {
-	data := []byte(`[{"name":"alice","role":"admin"},{"name":"root2","role":"superuser"},{"name":"bob","role":"superuser"},{"name":"oscar","role":"operator"},{"name":"dora@lab.test","role":"superuser"},{"name":"ro","role":"read-only"}]`)
-	if got, ok := loginNames(data); !ok || strings.Join(got, ",") != "bob,root2" {
-		t.Errorf("%s %v", got, ok)
-	}
-	// A report that cannot be read changes nothing: no account is shut.
-	if _, ok := loginNames([]byte("not json")); ok {
-		t.Error("an unreadable report was taken as no accounts")
 	}
 }

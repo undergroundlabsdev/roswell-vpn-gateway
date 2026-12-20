@@ -14,7 +14,7 @@ import (
 	"roswell-vpn-gateway/internal/watch"
 )
 
-// The SNMP daemon (D244) is the distribution's snmpd, run by the watch
+// The SNMP daemon (D244) is the distribution's snmpd, run by the watchdog
 // (D315) with the gateway's own file and none of the distribution's. The
 // distribution's service is masked when the package is installed.
 const (
@@ -24,7 +24,7 @@ const (
 	snmpAgentXDir = "/var/agentx"
 )
 
-// snmpArgv is how the watch runs it: in the foreground, as the
+// snmpArgv is how the watchdog runs it: in the foreground, as the
 // distribution's service did, with the gateway's file alone.
 var snmpArgv = []string{snmpProgram, "-LOw", "-u", "Debian-snmp", "-g", "Debian-snmp", "-I", "-smux,mteTrigger,mteTriggerConf", "-f", "-C", "-c", snmpConf}
 
@@ -72,7 +72,7 @@ func (l *Linux) ApplySNMP(ctx context.Context, conf string, on bool) (bool, erro
 		}
 	}
 	// It reads the users only at its start, and keeps their keys by
-	// itself afterwards: the watch restarts it when the file changes and
+	// itself afterwards: the watchdog restarts it when the file changes and
 	// takes out what it kept of users first (a user that is no longer
 	// configured must not stay). Its engine ID and boot count stay.
 	return l.wantDaemon(watch.Daemon{Name: "snmpd", Argv: snmpArgv, Stamp: stamp(conf), Prepare: watch.PrepareSNMPUsers})

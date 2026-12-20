@@ -14,6 +14,31 @@ set -e
 
 UNIT=roswell-vgwd.service
 
+# The IKE daemons whose program or libraries an upgrade changed (their
+# content on disk is not what runs: strongSwan, OpenSSL) are restarted by
+# vgwd, which loads their VPN Connections again (D340): "vgw restart ike
+# --replaced" restarts those and no other. Only where vgwd runs: not in the installer's chroot, not on a
+# machine not converted yet. A failure is said, and never fails the
+# package: the watchdog restarts them then.
+restart_replaced_ike() {
+    command -v vgw >/dev/null 2>&1 || return 0
+    systemctl is-active --quiet "$UNIT" 2>/dev/null || return 0
+    if ! timeout 300 vgw restart ike --replaced --yes; then
+        echo "Roswell VPN Gateway: the IKE daemons that run replaced files could not be restarted now; the watchdog restarts them, or run: vgw restart ike" >&2
+    fi
+    return 0
+}
+
+# dpkg's file trigger (D340, the package's "triggers"): the IKE daemon's
+# program, strongSwan's libraries or plugins, or OpenSSL's libraries were
+# installed, upgraded or downgraded. dpkg runs this once, at the end of its
+# run, with the packages this one depends on configured, so the program
+# and its libraries match.
+if [ "$1" = "triggered" ]; then
+    restart_replaced_ike
+    exit 0
+fi
+
 # The operating system's strongSwan comes with a service of its own, which
 # would run an IKE daemon in the default routing instance, on the
 # management interface. A gateway runs one daemon per Outside interface
@@ -37,11 +62,16 @@ if [ "$1" = "configure" ] && [ -f "$AA" ] && [ -d /etc/apparmor.d/local ]; then
             echo "/run/roswell/ike/*/charon.vici rw,"
         } >> /etc/apparmor.d/local/usr.sbin.swanctl
     fi
-    # The watch ends a swanctl that gets no answer from an IKE daemon (D315).
-    if ! grep -qs roswell-vgw-watch /etc/apparmor.d/local/usr.sbin.swanctl; then
+    # The watchdog ends a swanctl that gets no answer from an IKE daemon (D315).
+    # Its profile's name before D341 (roswell-vgw-watch) becomes the new one.
+    if grep -qs 'peer=roswell-vgw-watch,' /etc/apparmor.d/local/usr.sbin.swanctl; then
+        sed -i -e 's/peer=roswell-vgw-watch,/peer=roswell-vgw-watchdog,/' \
+            -e 's/the watch ends a probe/the watchdog ends a probe/' /etc/apparmor.d/local/usr.sbin.swanctl
+    fi
+    if ! grep -qs 'peer=roswell-vgw-watchdog,' /etc/apparmor.d/local/usr.sbin.swanctl; then
         {
-            echo "# Roswell VPN Gateway: the watch ends a probe that gets no answer."
-            echo "signal (receive) set=(term kill) peer=roswell-vgw-watch,"
+            echo "# Roswell VPN Gateway: the watchdog ends a probe that gets no answer."
+            echo "signal (receive) set=(term kill) peer=roswell-vgw-watchdog,"
             echo "signal (receive) set=(term kill) peer=roswell-vgwd,"
         } >> /etc/apparmor.d/local/usr.sbin.swanctl
     fi
@@ -69,7 +99,7 @@ fi
 # them in the sandbox they put themselves in, which is the baseline.
 if [ "$1" = "configure" ] && command -v apparmor_parser >/dev/null 2>&1 && \
     [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = "Y" ]; then
-    for p in roswell-ike roswell-vgw-api roswell-vgw-web roswell-vgw-cluster roswell-vgw-watch roswell-vgw-auth roswell-vgwd; do
+    for p in roswell-ike roswell-vgw-api roswell-vgw-web roswell-vgw-cluster roswell-vgw-watchdog roswell-vgw-auth roswell-vgwd; do
         if ! apparmor_parser -r -W "/etc/apparmor.d/$p"; then
             echo "Roswell VPN Gateway: the AppArmor profile $p could not be loaded." >&2
         fi
@@ -84,17 +114,22 @@ if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
-# The group of the Linux accounts vgwd makes for SSH (D321), before vgwd's
-# restart below: vgwd makes them as soon as it runs (found at the upgrade
-# of gw1 and gw2 to 1.6.1, D322).
+# The groups of the Linux accounts vgwd makes for SSH (D321) and of all
+# whose SSH keys are the gateway's (D362), before vgwd's restart below:
+# vgwd uses them as soon as it runs (found at the upgrade of gw1 and gw2 to
+# 1.6.1, D322).
 if [ "$1" = "configure" ]; then
-    getent group roswell-admins >/dev/null 2>&1 || groupadd --system roswell-admins
+    for g in roswell-admins roswell-logins; do
+        getent group "$g" >/dev/null 2>&1 || groupadd --system "$g"
+    done
 fi
 
 # "configure" with a second argument is an upgrade; without one, a first install.
 if [ "$1" = "configure" ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
     # vgwd's service as this release writes it (D297), before the restart
-    # that puts it to work.
+    # that puts it to work; and SSH by key alone (D362), on a converted
+    # gateway only: a machine that is not one yet keeps the SSH it has. What
+    # fails there is said, and SSH then works as before the upgrade (D364).
     /usr/sbin/vgw-init unit || true
     if systemctl is-active --quiet "$UNIT"; then
         if systemctl restart "$UNIT"; then
@@ -108,7 +143,7 @@ if [ "$1" = "configure" ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
 fi
 # The minor daemons and the services vgwd starts (D315). The SNMP and LLDP
 # daemons come with the package, and the distribution starts them with its
-# own settings: on a gateway the watch runs them, with the gateway's
+# own settings: on a gateway the watchdog runs them, with the gateway's
 # settings, only when they are configured, so the distribution's services
 # are masked. The routing daemon and the daemon of the cluster addresses
 # are started by vgwd when it needs them and are never enabled: the
@@ -134,54 +169,88 @@ if [ "$1" = "configure" ]; then
         systemctl daemon-reload >/dev/null 2>&1 || true
     fi
 fi
-# SSH and sudo with the gateway's accounts (D321). The group sudo lets do
-# root's work is made above; sshd asks the gateway alone (password, then code), sudo the
-# gateway first and the system's own passwords then (the console's admin,
-# D311). The console's login is left as it is: the way in when the API
-# server cannot answer. Each file as it was is kept for the removal.
+# sudo with the gateway's accounts (D321): the password of the gateway
+# first, the system's own then (the console's admin, D311). The console's
+# login is left as it is: the way in when the API server cannot answer. Each
+# file as it was is kept for the removal. SSH is set by the conversion, and
+# at an upgrade by "vgw-init unit" above (D362).
 if [ "$1" = "configure" ]; then
-    # sshd: the gateway first; a name it has no account for, or a machine
-    # not converted yet, is left to the system's own passwords (the module
-    # says "ignore"). The form of the first builds of 1.6.0 is replaced.
-    if [ -f /etc/pam.d/sshd ]; then
-        if grep -qs '^auth \[success=done default=die\] pam_roswell.so code$' /etc/pam.d/sshd; then
-            sed -i 's|^auth \[success=done default=die\] pam_roswell.so code$|auth [success=done ignore=ignore default=die] pam_roswell.so code\n@include common-auth|' /etc/pam.d/sshd
-        elif ! grep -qs pam_roswell /etc/pam.d/sshd; then
-            cp -p /etc/pam.d/sshd /etc/pam.d/sshd.roswell-orig
-            sed -i 's|^@include common-auth$|# Roswell VPN Gateway (D321): the gateway checks the password and code of its own accounts.\nauth [success=done ignore=ignore default=die] pam_roswell.so code\n@include common-auth|' /etc/pam.d/sshd
-        fi
-    fi
-    # sudo and sudo -i: the password of the gateway first, the system's then.
     for f in sudo sudo-i; do
         if [ -f "/etc/pam.d/$f" ] && ! grep -qs pam_roswell "/etc/pam.d/$f"; then
             cp -p "/etc/pam.d/$f" "/etc/pam.d/$f.roswell-orig"
             sed -i 's|^@include common-auth$|# Roswell VPN Gateway (D321): the password of the gateway first.\nauth sufficient pam_roswell.so\n@include common-auth|' "/etc/pam.d/$f"
         fi
     done
-    mkdir -p /etc/ssh/sshd_config.d
-    cat > /etc/ssh/sshd_config.d/roswell-auth.conf <<'EOC'
-# Roswell VPN Gateway (D321): a password and then the 6-digit code, both
-# asked through PAM. Written by the package; do not edit.
-KbdInteractiveAuthentication yes
-PasswordAuthentication no
-UsePAM yes
-# The gateway's accounts log in with password and code alone: a key in
-# a home directory would pass by both, the role and the audit record.
-Match Group roswell-admins
-    AuthenticationMethods keyboard-interactive
-    AuthorizedKeysFile none
-EOC
-    if [ -d /run/systemd/system ]; then
-        systemctl reload ssh.service >/dev/null 2>&1 || true
+fi
+# The conffiles of earlier versions that this one no longer has (D344): the
+# preinst moved them aside, so that dpkg forgot them; they are deleted here,
+# or kept as .dpkg-bak where an admin changed them. As in the preinst.
+dpkg-maintscript-helper rm_conffile /etc/apparmor.d/roswell-vgw-watch 1.9.3-1~ roswell-vpn-gateway -- "$@"
+
+# The watchdog under its name before D341: the service roswell-watch.service
+# (written by vgw-init, running /usr/sbin/vgw-watch, which dpkg has removed
+# by now) and the AppArmor profile roswell-vgw-watch (a conffile, which the
+# preinst moved aside since 1.9.3 and which 1.9.2 deleted here, leaving dpkg
+# to keep it as obsolete, D344). vgw-init unit (above) wrote and enabled
+# roswell-watchdog.service. The old service is stopped and taken away
+# before the new one starts below, so that two watchdogs never run at once.
+OLD_WATCH=/etc/systemd/system/roswell-watch.service
+if [ "$1" = "configure" ] && [ -f "$OLD_WATCH" ]; then
+    LIVE=; [ -d /run/systemd/system ] && LIVE=--now
+    systemctl disable $LIVE roswell-watch.service >/dev/null 2>&1 || true
+    # Only the unit the product wrote; one an admin wrote is left (disabled).
+    if grep -qs '^# Roswell VPN Gateway. Written by vgw-init' "$OLD_WATCH"; then
+        rm -f "$OLD_WATCH"
+    fi
+    if [ -n "$LIVE" ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl reset-failed roswell-watch.service >/dev/null 2>&1 || true
     fi
 fi
-# The watch as this release has it, after vgwd's restart above wrote its
+if [ "$1" = "configure" ]; then
+    if [ -f /etc/apparmor.d/roswell-vgw-watch ]; then
+        if command -v apparmor_parser >/dev/null 2>&1; then
+            apparmor_parser -R /etc/apparmor.d/roswell-vgw-watch >/dev/null 2>&1 || true
+        fi
+        rm -f /etc/apparmor.d/roswell-vgw-watch
+    elif grep -qs '^roswell-vgw-watch ' /sys/kernel/security/apparmor/profiles; then
+        printf '%s' roswell-vgw-watch > /sys/kernel/security/apparmor/.remove 2>/dev/null || true
+    fi
+    # Site additions follow the profile to its new name.
+    if [ -f /etc/apparmor.d/local/roswell-vgw-watch ] && [ ! -e /etc/apparmor.d/local/roswell-vgw-watchdog ]; then
+        mv /etc/apparmor.d/local/roswell-vgw-watch /etc/apparmor.d/local/roswell-vgw-watchdog
+        if command -v apparmor_parser >/dev/null 2>&1 && \
+            [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = "Y" ]; then
+            apparmor_parser -r -W /etc/apparmor.d/roswell-vgw-watchdog >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+# The watchdog as this release has it, after vgwd's restart above wrote its
 # service again (vgw-init unit); it is started with the machine once the
 # machine is converted.
 if [ "$1" = "configure" ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
-    if systemctl is-enabled --quiet roswell-watch.service 2>/dev/null; then
-        systemctl restart roswell-watch.service || \
-            echo "Roswell VPN Gateway: the watch could not be started. Look at: journalctl -u roswell-watch.service" >&2
+    if systemctl is-enabled --quiet roswell-watchdog.service 2>/dev/null; then
+        systemctl restart roswell-watchdog.service || \
+            echo "Roswell VPN Gateway: the watchdog could not be started. Look at: journalctl -u roswell-watchdog.service" >&2
     fi
+fi
+# An upgrade of this package in the same dpkg run as strongSwan's or
+# OpenSSL's: dpkg may then run this configure in place of the trigger
+# above, whose work it is to do (D340). Nothing is restarted when no IKE
+# daemon runs a replaced file, and the second of the two finds none.
+if [ "$1" = "configure" ] && [ -n "$2" ]; then
+    restart_replaced_ike
+fi
+# Last, so that it is what the admin sees: who has no SSH key, and what to
+# do (D362). vgwd takes over the keys of the accounts' home directories
+# first, which takes a few seconds; the command waits for it. Not when the
+# step that has SSH take keys failed: SSH is as it was then, which vgw-init
+# said (D364).
+if [ "$1" = "configure" ] && [ -n "$2" ] && systemctl is-active --quiet "$UNIT" 2>/dev/null && \
+    grep -qs '^Match Group roswell-logins' /etc/ssh/sshd_config.d/roswell-auth.conf; then
+    if dpkg --compare-versions "$2" lt "1.12.0~"; then
+        echo "Roswell VPN Gateway: SSH takes a public key from this version on, and no password any more."
+    fi
+    timeout 90 vgw admin key check || true
 fi
 exit 0

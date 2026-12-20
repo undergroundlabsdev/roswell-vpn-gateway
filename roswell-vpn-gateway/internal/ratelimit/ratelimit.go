@@ -8,7 +8,8 @@
 package ratelimit
 
 import (
-	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -54,7 +55,8 @@ func (w *Window) recent(key string, now time.Time) []time.Time {
 	}
 	var keep []time.Time
 	for _, t := range w.m[key] {
-		if now.Sub(t) < w.Per {
+		// One of the future is of a clock that was ahead (D364).
+		if now.Sub(t) < w.Per && !t.After(now) {
 			keep = append(keep, t)
 		}
 	}
@@ -95,28 +97,55 @@ type Lockout struct {
 	Period time.Duration
 	Size   int // keys kept at most; 0: 10,000
 
-	mu sync.Mutex
-	m  map[string]*lockEntry
+	mu  sync.Mutex
+	m   map[string]*lockEntry
+	seq int // numbers the failures, for undo
 }
 
+// lockEntry is what one key did. An attempt that turned out right leaves
+// nothing behind: the failures of before are as old as they are (D364).
 type lockEntry struct {
-	failures int
+	failures []failure // those in a row, the oldest first
 	until    time.Time // locked until
-	last     time.Time // last failure
+}
+
+type failure struct {
+	at time.Time
+	id int
+}
+
+// locked: not for longer than a lock is, which is one that was set while the
+// clock was ahead (D364).
+func (l *Lockout) locked(e *lockEntry, now time.Time) bool {
+	return e != nil && now.Before(e.until) && !e.until.After(now.Add(l.Period))
+}
+
+// last is when the last failure was.
+func (e *lockEntry) last() (at time.Time) {
+	if n := len(e.failures); n > 0 {
+		at = e.failures[n-1].at
+	}
+	return at
 }
 
 // Locked reports whether key is locked out at now.
 func (l *Lockout) Locked(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := l.m[key]
-	return e != nil && now.Before(e.until)
+	return l.locked(l.m[key], now)
 }
 
-// Failed counts a failure of key.
+// Failed counts a failure of key; not one made while it is locked out, which
+// was not checked.
 func (l *Lockout) Failed(key string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if !l.locked(l.m[key], now) {
+		l.failed(key, now)
+	}
+}
+
+func (l *Lockout) failed(key string, now time.Time) (id int) {
 	if l.m == nil {
 		l.m = map[string]*lockEntry{}
 	}
@@ -126,9 +155,85 @@ func (l *Lockout) Failed(key string, now time.Time) {
 		e = &lockEntry{}
 		l.m[key] = e
 	}
-	e.last = now
-	if e.failures++; e.failures >= l.Max {
-		e.failures, e.until = 0, now.Add(l.Period)
+	// A lock that is over cleared the count, and so does a Period without a
+	// failure.
+	if !e.until.IsZero() || now.Sub(e.last()) >= l.Period {
+		e.failures, e.until = nil, time.Time{}
+	}
+	for i := range e.failures {
+		if e.failures[i].at.After(now) {
+			e.failures[i].at = now // the clock was ahead
+		}
+	}
+	l.seq++
+	if e.failures = append(e.failures, failure{now, l.seq}); len(e.failures) >= l.Max {
+		e.until = now.Add(l.Period)
+	}
+	return l.seq
+}
+
+// Try counts a failure of key before the attempt is checked, so that
+// attempts made at the same moment are each counted; false when key is
+// locked out, and then nothing is counted. undo takes it back for one that
+// turns out right, and with it the lock it was counted for.
+func (l *Lockout) Try(key string, now time.Time) (undo func(), ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.locked(l.m[key], now) {
+		return nil, false
+	}
+	id := l.failed(key, now)
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		e := l.m[key]
+		if e == nil {
+			return
+		}
+		i := slices.IndexFunc(e.failures, func(f failure) bool { return f.id == id })
+		if i < 0 {
+			return
+		}
+		if e.failures = slices.Delete(e.failures, i, i+1); len(e.failures) == 0 {
+			delete(l.m, key)
+		} else if len(e.failures) < l.Max {
+			e.until = time.Time{}
+		}
+	}, true
+}
+
+// Until is when the lock of key ends; zero when it is not locked out.
+func (l *Lockout) Until(key string, now time.Time) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if e := l.m[key]; l.locked(e, now) {
+		return e.until
+	}
+	return time.Time{}
+}
+
+// LockedWith lists the keys with a prefix that are locked out, without it,
+// and until when.
+func (l *Lockout) LockedWith(prefix string, now time.Time) map[string]time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string]time.Time{}
+	for k, e := range l.m {
+		if rest, ok := strings.CutPrefix(k, prefix); ok && l.locked(e, now) {
+			out[rest] = e.until
+		}
+	}
+	return out
+}
+
+// ForgetWith ends the counts of every key with a prefix.
+func (l *Lockout) ForgetWith(prefix string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.m {
+		if strings.HasPrefix(k, prefix) {
+			delete(l.m, k)
+		}
 	}
 }
 
@@ -158,12 +263,12 @@ func (l *Lockout) makeRoom(now time.Time) {
 	var vLocked bool
 	var vAt time.Time
 	for k, e := range l.m {
-		locked := now.Before(e.until)
-		if !locked && now.Sub(e.last) >= l.Period {
+		locked := l.locked(e, now)
+		if !locked && now.Sub(e.last()) >= l.Period {
 			delete(l.m, k)
 			continue
 		}
-		at := e.last
+		at := e.last()
 		if locked {
 			at = e.until
 		}
@@ -174,20 +279,4 @@ func (l *Lockout) makeRoom(now time.Time) {
 	if len(l.m) >= l.size() {
 		delete(l.m, victim)
 	}
-}
-
-// Source is the key of a client address: an IPv4 address itself, an IPv6
-// address by its /64, the smallest network a site is given, so that one
-// site cannot take a new address for each try. Anything else is "?".
-func Source(addr string) string {
-	a, err := netip.ParseAddr(addr)
-	if err != nil {
-		return "?"
-	}
-	a = a.Unmap()
-	if a.Is4() {
-		return a.String()
-	}
-	p, _ := a.WithZone("").Prefix(64)
-	return p.String()
 }

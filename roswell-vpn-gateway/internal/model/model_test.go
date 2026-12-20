@@ -34,7 +34,7 @@ func TestParseConformanceExample(t *testing.T) {
 	if p == nil || p.Builtin || p.Lifetime.D() != 8*time.Hour || p.DPD.Interval.D() != 10*time.Second {
 		t.Fatalf("file's own 'default' profile = %+v", p)
 	}
-	if b := m.IKEProfile("p1-NSA-SuiteB-GCM-256"); b == nil || !b.Builtin {
+	if b := m.IKEProfile("p1-NSA-CNSA1-GCM-256"); b == nil || !b.Builtin {
 		t.Errorf("built-ins not added")
 	}
 	tu := m.Tunnel("aws-use1-1-t1")
@@ -54,7 +54,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "p1-NSA-SuiteB-GCM-256") {
+	if strings.Contains(string(data), "p1-NSA-CNSA1-GCM-256") {
 		t.Errorf("built-in profiles must not be written:\n%s", data)
 	}
 	back, err := Parse(data)
@@ -90,7 +90,7 @@ func TestCloneIsDeep(t *testing.T) {
 	if m.Gateways[0].Auth.PSK == "changed" || len(m.Tunnels[0].ProxyIDLocal) != 0 {
 		t.Errorf("clone shares data with the original")
 	}
-	if !c.IKEProfile("p1-swanctl-tui-PQ-Hybrid").Builtin {
+	if !c.IKEProfile("p1-Roswell-PQ-Hybrid").Builtin {
 		t.Errorf("clone lost built-in flags")
 	}
 }
@@ -181,7 +181,8 @@ func TestValidateProfiles(t *testing.T) {
 			t.Errorf("missing %q in %v", want, issuesFor(issues, odd))
 		}
 	}
-	if !has(issues, pqV1, Error, "needs IKEv2") {
+	// IKEv1 is refused as a whole (D328), with or without ML-KEM.
+	if !has(issues, pqV1, Error, IKEv1Gone) {
 		t.Errorf("ML-KEM with IKEv1 accepted")
 	}
 	if !has(issues, pqReq, Error, "no ML-KEM method") {
@@ -246,14 +247,42 @@ tunnels:
 	if err != nil {
 		t.Fatal(err)
 	}
-	for gw, want := range map[string]string{"a": "p1-NSA-CNSA1-GCM-256", "b": "default", "c": "p1-swanctl-tui-PQ-Hybrid"} {
+	for gw, want := range map[string]string{"a": "p1-NSA-CNSA1-GCM-256", "b": "default", "c": "p1-Roswell-PQ-Hybrid"} {
 		if got := m.Gateway(gw).IKEProfile; got != want {
 			t.Errorf("gateway %s: %s, want %s", gw, got, want)
 		}
 	}
-	for tu, want := range map[string]string{"t1": "p2-swanctl-tui-Default", "t2": "p2-NSA-SuiteB-GCM-256"} {
+	for tu, want := range map[string]string{"t1": "p2-Roswell-Default", "t2": "p2-NSA-SuiteB-GCM-256"} {
 		if got := m.Tunnel(tu).IPsecProfile; got != want {
 			t.Errorf("tunnel %s: %s, want %s", tu, got, want)
+		}
+	}
+	// Suite B is retired (D333): the old name ends at the model's own copy.
+	if p := m.IPsecProfile("p2-NSA-SuiteB-GCM-256"); p == nil || p.Builtin || p.PFSDH != "ecp384" {
+		t.Errorf("retired profile: %+v", p)
+	}
+	// Every legacy name leads to a built-in or to a retired profile.
+	known := map[string]bool{}
+	for _, p := range BuiltinIKEProfiles() {
+		known["ike "+p.Name] = true
+	}
+	for _, p := range RetiredIKEProfiles() {
+		known["ike "+p.Name] = true
+	}
+	for _, p := range BuiltinIPsecProfiles() {
+		known["esp "+p.Name] = true
+	}
+	for _, p := range RetiredIPsecProfiles() {
+		known["esp "+p.Name] = true
+	}
+	for old, n := range LegacyIKEProfiles {
+		if !known["ike "+n] {
+			t.Errorf("IKE %s leads to %s, which is neither built in nor retired", old, n)
+		}
+	}
+	for old, n := range LegacyIPsecProfiles {
+		if !known["esp "+n] {
+			t.Errorf("IPSec %s leads to %s, which is neither built in nor retired", old, n)
 		}
 	}
 	for _, b := range BuiltinIKEProfiles() {
@@ -310,4 +339,174 @@ func hasErrors(issues []Issue) bool {
 		}
 	}
 	return false
+}
+
+// IKEv1 is refused (D328): strongSwan has none from 6.1.0. So is "IKEv2
+// preferred", which lets a peer fall back to it, and aggressive mode,
+// which only IKEv1 has.
+func TestIKEv1IsRefused(t *testing.T) {
+	base := func() IKEProfile {
+		p := BuiltinIKEProfiles()[0]
+		p.Name = "p1-test"
+		return p
+	}
+	for _, tc := range []struct {
+		name  string
+		edit  func(*IKEProfile)
+		field string
+	}{
+		{"IKEv1", func(p *IKEProfile) { p.Version = 1 }, "IKE Version"},
+		{"IKEv2 preferred", func(p *IKEProfile) { p.Version = 0 }, "IKE Version"},
+		{"aggressive mode", func(p *IKEProfile) { p.Version = 1; p.Aggressive = true }, "Aggressive Mode"},
+	} {
+		p := base()
+		tc.edit(&p)
+		found := false
+		for _, i := range CheckIKEProfile(&p) {
+			if i.Level == Error && i.Field == tc.field && strings.Contains(i.Msg, IKEv1Gone) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: not refused: %+v", tc.name, CheckIKEProfile(&p))
+		}
+	}
+	p := base()
+	for _, i := range CheckIKEProfile(&p) {
+		if i.Level == Error {
+			t.Errorf("IKEv2 refused: %+v", i)
+		}
+	}
+}
+
+// D333: the built-ins are IKEv2 profiles without IKEv1's DPD timeout,
+// named after this product, and Suite B is no longer among them; no
+// comment speaks of IKEv1, of the baseline project or of a strongSwan
+// without ML-KEM.
+func TestBuiltinsOfNow(t *testing.T) {
+	names := map[string]bool{}
+	for _, p := range BuiltinIKEProfiles() {
+		names[p.Name] = true
+		if p.Version != 2 || p.DPD.Timeout != 0 || !p.DPD.Enabled || p.DPD.Interval.D() != 10*time.Second {
+			t.Errorf("%s: version %d, DPD %+v", p.Name, p.Version, p.DPD)
+		}
+		for _, w := range []string{"IKEv1", "swanctl-tui", "Needs a strongSwan", "Suite B", "SuiteB"} {
+			if strings.Contains(p.Comment, w) || strings.Contains(p.Name, w) {
+				t.Errorf("%s says %q: %s", p.Name, w, p.Comment)
+			}
+		}
+	}
+	for _, p := range BuiltinIPsecProfiles() {
+		names[p.Name] = true
+		for _, w := range []string{"IKEv1", "swanctl-tui", "not configurable", "Suite B", "SuiteB"} {
+			if strings.Contains(p.Comment, w) || strings.Contains(p.Name, w) {
+				t.Errorf("%s says %q: %s", p.Name, w, p.Comment)
+			}
+		}
+	}
+	for _, want := range []string{"p1-Roswell-Default", "p1-Roswell-PQ-Hybrid", "p2-Roswell-Default", "p1-NSA-CNSA2-GCM-256", "p2-NSA-CNSA2-GCM-256"} {
+		if !names[want] {
+			t.Errorf("no built-in %s", want)
+		}
+	}
+	for _, p := range RetiredIKEProfiles() {
+		if names[p.Name] || p.Builtin || !strings.Contains(p.Comment, "no longer offered") || p.DPD.Timeout != 0 {
+			t.Errorf("retired %s: %+v", p.Name, p)
+		}
+	}
+	for _, p := range RetiredIPsecProfiles() {
+		if names[p.Name] || p.Builtin || !strings.Contains(p.Comment, "no longer offered") {
+			t.Errorf("retired %s: %+v", p.Name, p)
+		}
+	}
+	// CNSA 2.0's rekeys redo the hybrid key exchange, ML-KEM-1024 required.
+	for _, p := range BuiltinIPsecProfiles() {
+		if p.Name == "p2-NSA-CNSA2-GCM-256" && (p.PFSDH != "ecp384" || len(p.AdditionalKE) != 1 || p.AdditionalKE[0] != "mlkem1024" || !p.PQRequired ||
+			!strings.Contains(p.Comment, "ML-KEM-1024 required")) {
+			t.Errorf("CNSA 2.0 IPSec profile: %+v", p)
+		}
+	}
+}
+
+// D333: a model that names a retired built-in gets it as its own, with the
+// settings it had, once however many name it; one that defines a profile
+// of that name keeps its own.
+func TestRetiredBuiltinsBecomeTheModelsOwn(t *testing.T) {
+	data := []byte(`schema_version: 1
+ike_profiles:
+  - {name: p1-NSA-SuiteB-GCM-256, version: 2, encryption: [aes128gcm16], integrity: [sha256], dh: [ecp256], lifetime: 1h}
+gateways:
+  - {name: a, local_address: {ip: 203.0.113.1}, peer_address: 198.51.100.1, ike_profile: p1-NSA-SuiteB-GCM-128, auth: {local: {method: psk}, peer: {method: psk}, psk: x}}
+  - {name: b, local_address: {ip: 203.0.113.1}, peer_address: 198.51.100.2, ike_profile: p1-NSA-SuiteB-GCM-128, auth: {local: {method: psk}, peer: {method: psk}, psk: x}}
+  - {name: c, local_address: {ip: 203.0.113.1}, peer_address: 198.51.100.3, ike_profile: p1-NSA-SuiteB-GCM-256, auth: {local: {method: psk}, peer: {method: psk}, psk: x}}
+tunnels:
+  - {name: t1, gateway: a, ipsec_profile: p2-NSA-SuiteB-GCM-128, tunnel_interface: x1, proxy_id_local: [], proxy_id_remote: [], negotiation: initiate}
+`)
+	m, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, p := range m.IKEProfiles {
+		if p.Name == "p1-NSA-SuiteB-GCM-128" {
+			count++
+			if p.Builtin || p.Version != 2 || strings.Join(p.Encryption, ",") != "aes128" || strings.Join(p.Integrity, ",") != "sha256" ||
+				strings.Join(p.DH, ",") != "ecp256" || p.Lifetime.D() != 8*time.Hour || !p.DPD.Enabled || p.DPD.Action != "restart" {
+				t.Errorf("retired copy: %+v", p)
+			}
+		}
+	}
+	if count != 1 {
+		t.Errorf("%d copies of p1-NSA-SuiteB-GCM-128", count)
+	}
+	if p := m.IKEProfile("p1-NSA-SuiteB-GCM-256"); p == nil || strings.Join(p.Encryption, ",") != "aes128gcm16" {
+		t.Errorf("the model's own profile was replaced: %+v", p)
+	}
+	if p := m.IPsecProfile("p2-NSA-SuiteB-GCM-128"); p == nil || p.Builtin || strings.Join(p.Encryption, ",") != "aes128gcm16" || p.PFSDH != "ecp256" ||
+		p.Lifetime.D() != time.Hour || p.AntiReplay.Window != 128 || !p.CopyDF || !p.CopyTOS {
+		t.Errorf("retired IPSec copy: %+v", p)
+	}
+	if m.IPsecProfile("p2-NSA-SuiteB-GCM-256") != nil {
+		t.Error("a retired profile that nothing names was added")
+	}
+	out, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "name: p1-NSA-SuiteB-GCM-128") || !strings.Contains(string(out), "name: p2-NSA-SuiteB-GCM-128") {
+		t.Errorf("the copies are not written as the model's own:\n%s", out)
+	}
+}
+
+// D333: an IPSec Crypto Profile may add a post-quantum key exchange to the
+// PFS group of its rekeys: the methods offered for IKE, after a PFS group.
+func TestIPsecPostQuantum(t *testing.T) {
+	ok := IPsecProfile{Name: "p2-pq", Protocol: "esp", Encryption: []string{"aes256gcm16"}, PFSDH: "ecp384", AdditionalKE: []string{"mlkem1024"}, PQRequired: true,
+		Lifetime: Duration(time.Hour), AntiReplay: AntiReplay{Enabled: true, Window: 128}}
+	for _, i := range CheckIPsecProfile(&ok) {
+		if i.Level == Error {
+			t.Errorf("refused: %s", i)
+		}
+	}
+	for _, tc := range []struct {
+		name, want string
+		edit       func(*IPsecProfile)
+	}{
+		{"no PFS group", "choose a group for new keys (PFS)", func(p *IPsecProfile) { p.PFSDH = "" }},
+		{"required without a method", "no ML-KEM method", func(p *IPsecProfile) { p.AdditionalKE = nil }},
+		{"not a post-quantum method", `"ecp256" is not offered`, func(p *IPsecProfile) { p.AdditionalKE = []string{"ecp256"} }},
+		{"twice", "listed twice", func(p *IPsecProfile) { p.AdditionalKE = []string{"mlkem768", "mlkem768"} }},
+	} {
+		p := ok
+		tc.edit(&p)
+		found := false
+		for _, i := range CheckIPsecProfile(&p) {
+			if i.Level == Error && i.Field == "Post-Quantum" && strings.Contains(i.Msg, tc.want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: not refused: %v", tc.name, CheckIPsecProfile(&p))
+		}
+	}
 }

@@ -10,13 +10,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +27,10 @@ import (
 	"golang.org/x/term"
 
 	"roswell-vpn-gateway/internal/cluster"
+	"roswell-vpn-gateway/internal/complete"
+	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/plain"
 	"roswell-vpn-gateway/internal/platform"
 )
 
@@ -34,22 +40,30 @@ const usage = `Usage: vgw <command>
 
 Interfaces
   vgw show ports                  the Ethernet interfaces, their labels and where they are
-  vgw label set <label> <device>  give an interface its label (OUT-nn or IN-nn)
-  vgw rehome [address]           after the management addresses changed: let the other member in from the management network, or say where it is now
+  vgw label set <label> <device>  give an interface its label: OUT-nnnn or IN-nnnn, which takes effect at the next commit, or
+                                  Mgmt-nn, a further management interface, at once
+  vgw label clear <label>         take a label the running configuration does not use off its interface, at once
+  vgw vlan add <device> <number>  make a VLAN sub-interface on an Ethernet interface; it then takes a label
+  vgw vlan delete <device>        remove a VLAN sub-interface that has no label
+  vgw rehome [address]            after the management addresses changed: let the other member in from the management
+                                  network, or say where it is now
+
+Backups and replacement hardware
   vgw backup status|test|run      the scheduled backups: this gateway's key and last backup, a test, a backup now
   vgw bundle export <file>        write this gateway (identity, configuration, accounts, certificates) to an encrypted file: a backup
   vgw bundle show <file>          say what a bundle holds, without changing anything
-  vgw bundle import <file>        make this machine the gateway of a bundle: for replacement hardware, or to restore
-  vgw vlan add <device> <number>  make a VLAN sub-interface on an Ethernet interface; it then takes a label
-  vgw vlan delete <device>        remove a VLAN sub-interface that has no label
-  vgw label clear <label>
+  vgw bundle import <file> [--yes]
+                                  make this machine the gateway of a bundle: for replacement hardware, or to restore
+                                  (asks first, unless --yes)
 
 Configuration (edit the candidate, then commit it)
-  vgw show candidate              the configuration being prepared
-  vgw show running                the running configuration
+  vgw show candidate [--secrets]  the configuration being prepared; keys, passwords and secrets as ********
+  vgw show running [--secrets]    the running configuration, the same way. --secrets: in clear text (root only)
   vgw show revisions              the configurations that ran before: when, and who made them run
-  vgw show revision <id>          one of them
-  vgw load <file>                 replace the candidate with a file ("-" reads standard input)
+  vgw show revision <id> [--secrets]
+                                  one of them
+  vgw load <file>                 replace the candidate with a file ("-" reads standard input); a ******** keeps
+                                  the value the object of that name has
   vgw load revision <id>          replace the candidate with a configuration that ran before
   vgw edit                        edit the candidate in $EDITOR
   vgw validate                    check the candidate
@@ -60,8 +74,16 @@ Configuration (edit the candidate, then commit it)
 
 Certificates for VPN Connections
   vgw pki list
-  vgw pki ca create <name> [--cn <common name>]          a CA of this gateway; its certificates are trusted
-  vgw pki cert issue <name> --ca <ca> [--cn <cn>] [--san <a,b,...>]
+  vgw pki ca create <name> [--cn <common name>] [--key ecdsa-p384|ecdsa-p256|mldsa65|mldsa87]
+                                                          a CA of this gateway; its certificates are trusted.
+                                                          Key: ECDSA P-384 unless chosen; mldsa65 and mldsa87 are
+                                                          post-quantum (ML-DSA, FIPS 204; mldsa87 is CNSA 2.0's),
+                                                          for peers that support it
+  vgw pki cert issue <name> --ca <ca> [--cn <cn>] [--san <a,b,...>] [--key ecdsa-p256|ecdsa-p384|mldsa65|mldsa87]
+                                                          key of the CA's kind unless chosen: ECDSA P-256, or the
+                                                          ML-DSA CA's own level (a CA signs only its kind); a VPN
+                                                          Connection with an ML-DSA certificate accepts only peers
+                                                          that sign with ML-DSA
   vgw pki cert import <name> <cert.pem> <key.pem>         this gateway's certificate from another CA
   vgw pki cert show <name>                                the certificate, to give to a peer
   vgw pki peer import <name> <cert.pem>                   a peer's own certificate, to pin
@@ -71,10 +93,21 @@ Certificates for VPN Connections
   vgw pki signed <ca> <serial>                            a certificate a CA signed, again ("vgw pki list" shows serials)
   vgw pki revoke <ca> <serial>                            put a certificate a CA issued on its revocation list
   vgw pki crl import <trusted ca> <crl file>
+  vgw pki crl renew <ca>                                  sign a CA's revocation list again now (done by itself before it expires)
   vgw pki cert|peer|ca|trust delete <name>               remove one that no VPN Connection uses
+
+Web interface (D346; this gateway's own, in its part of the candidate: commit to apply)
+  vgw web certificate             the certificates the web interface shows browsers, and any warning
+  vgw web certificate set [--classical <name>] [--mldsa <name>]
+                                  choose them: a certificate of the PKI with an ECDSA or RSA key ("own": the
+                                  gateway's own, made at install), and one with an ML-DSA key, shown only to browsers
+                                  that offer ML-DSA ("none": none; the other browsers get the classical one). Those
+                                  get it whether or not they trust its CA (OpenSSL 3.5 and curl offer ML-DSA by
+                                  default): install the ML-DSA CA on the admins' machines first
 
 Cluster (two gateways administered as one; both in the same management network)
   vgw cluster                     this gateway's part in a cluster, and whether the other member answers
+  vgw cluster status              the same
   vgw cluster establish           on the first gateway: await a new member for 15 minutes (asks a one-time password)
   vgw cluster join <address> <fingerprint>
                                   on the second gateway: join the first, at its management address, checked by the
@@ -85,9 +118,16 @@ Cluster (two gateways administered as one; both in the same management network)
 Admin accounts (for the web interface)
   vgw admin list
   vgw admin create <name> [--role superuser|admin|operator|read-only|auditor]
-  vgw admin password <name>         set a new password; unlocks the account
+  vgw admin password <name>         set a new password; logins refused after failed ones are let in again
   vgw admin reset-mfa <name>        the next login sets a new second factor up
   vgw admin delete <name>
+  vgw admin allow <name>            an admin of a RADIUS or TACACS+ server whose name is another's too, but for the domain
+  vgw admin key list [name]         the SSH keys of the superusers: SSH takes a key and no password
+  vgw admin key add <name> [file]   let a superuser log in over SSH with a public key: of the file, or typed or pasted
+                                    when none is named, or after the name ("ssh-ed25519 AAAA... name")
+  vgw admin key delete <name> <key> take a key away, by its number in the list or its fingerprint; the account's open SSH
+                                    sessions are ended
+  vgw admin key check               which superusers have no key, and what to do
 
 Status
   vgw show status                 the VPN tunnels, per Outside interface
@@ -99,19 +139,33 @@ Status
   vgw show failover               the cluster addresses and whether this member holds them
   vgw failover release            hand the cluster addresses to the other member
   vgw show bfd                    the BFD sessions and their state
-  vgw show routes [VR-nn|OUT-nn]  the routing tables as they are now
+  vgw show routes [VR-nn|OUT-nnnn]
+                                  the routing tables as they are now
   vgw show filter                 the active packet filter, with its counters
-  vgw show watch                  what the watch restarted lately, and what it left to an admin
-` + diagUsage + `  vgw version
+  vgw show watchdog               what the watchdog restarted lately, and what it left to an admin ("show watch" does the same)
+  vgw restart ike [OUT-nnnn ...] [--replaced] [--yes]
+                                  restart the IKE daemons, all or those of these Outside interfaces; their tunnels
+                                  go down and are negotiated again (asks first, unless --yes or -y). --replaced: only
+                                  those whose program or libraries an upgrade changed, as the watchdog says
+
+Troubleshooting (each takes --other: run it on the other member of the cluster)
+` + diagUsage + `
+  vgw version
 `
 
 func main() { os.Exit(run(os.Args[1:])) }
+
+// Where vgwd and the API server listen; the tests point them elsewhere.
+var (
+	controlSocket = func() string { return platform.NewLinux().ControlSocket() }
+	apiSocket     = func() string { return platform.NewLinux().APISocket() }
+)
 
 func call(req control.Request, timeout time.Duration) (*control.Response, int) {
 	if req.By == "" {
 		req.By = cliUser()
 	}
-	resp, err := control.Call(platform.NewLinux().ControlSocket(), req, timeout)
+	resp, err := control.Call(controlSocket(), req, timeout)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vgw:", err)
 		return nil, 1
@@ -121,17 +175,19 @@ func call(req control.Request, timeout time.Duration) (*control.Response, int) {
 
 // finish prints an answer and returns the exit code.
 func finish(resp *control.Response, okText string) int {
+	// Text from outside may be in it, such as the name in a certificate:
+	// root's terminal is sent no control sequence (D363).
 	for _, l := range resp.Report {
-		fmt.Println(" ", l)
+		fmt.Println(" ", plain.Text(l))
 	}
 	if resp.Text != "" {
-		fmt.Print(resp.Text)
+		fmt.Print(plain.Text(resp.Text))
 	}
 	for _, p := range resp.Problems {
-		fmt.Fprintln(os.Stderr, "problem:", p)
+		fmt.Fprintln(os.Stderr, "problem:", plain.Text(p))
 	}
 	if resp.Error != "" {
-		fmt.Fprintln(os.Stderr, "vgw:", resp.Error)
+		fmt.Fprintln(os.Stderr, "vgw:", plain.Text(resp.Error))
 		return 1
 	}
 	if len(resp.Problems) > 0 {
@@ -150,6 +206,9 @@ func run(args []string) int {
 	}
 	bad := func() int { fmt.Fprint(os.Stderr, usage); return 2 }
 	switch args[0] {
+	case complete.Arg:
+		// The shell's completion (D337); not in the usage text.
+		return completeCmd(args[1:], os.Stdout)
 	case "version":
 		fmt.Println(version)
 		return 0
@@ -157,14 +216,24 @@ func run(args []string) int {
 		fmt.Print(usage)
 		return 0
 	case "show":
+		// "show" alone: the usage, not a panic (D358; the --secrets line
+		// below reads args[1]).
+		if len(args) < 2 {
+			return bad()
+		}
 		// The troubleshooting tables take words of their own (D261).
 		if len(args) >= 2 && (args[1] == "arp" || args[1] == "counters" || args[1] == "ike-log" || args[1] == "audit-log" || args[1] == "system-log") {
 			return diagCmd(args[1:])
 		}
-		if len(args) != 2 && !(len(args) == 3 && args[1] == "routes") && !(len(args) == 3 && args[1] == "status" && args[2] == "other") && !(len(args) == 4 && args[1] == "bgp") {
+		// "show revision <id>" was refused here until D337's test of every
+		// command of the usage text found it.
+		// --secrets: the configurations in clear text (D355).
+		secrets := (args[1] == "running" || args[1] == "candidate") && len(args) == 3 && args[2] == "--secrets" ||
+			args[1] == "revision" && len(args) == 4 && args[3] == "--secrets"
+		if len(args) != 2 && !(len(args) == 3 && (args[1] == "routes" || args[1] == "revision")) && !(len(args) == 3 && args[1] == "status" && args[2] == "other") && !(len(args) == 4 && args[1] == "bgp") && !secrets {
 			return bad()
 		}
-		if len(args) == 4 {
+		if len(args) == 4 && args[1] == "bgp" {
 			resp, rc := call(control.Request{Op: control.OpBGPRoutes, Name: strings.ToUpper(args[2]), Neighbor: args[3]}, time.Minute)
 			if resp == nil {
 				return rc
@@ -286,7 +355,7 @@ func run(args []string) int {
 				if resp.Error != "" || resp.Member == nil {
 					return finish(&control.Response{Error: resp.Error}, "")
 				}
-				fmt.Printf("Status of %s (release %s), as it was %d second(s) ago:\n\n%s", resp.Member.Name, resp.Member.Version, resp.Member.Age, resp.Member.Status.Text)
+				fmt.Printf("Status of %s (release %s), as it was %d second(s) ago:\n\n%s", resp.Member.Name, resp.Member.Version, resp.Member.Age, plain.Text(resp.Member.Status.Text))
 				return 0
 			}
 		case "updates":
@@ -321,7 +390,8 @@ func run(args []string) int {
 			return 0
 		case "filter":
 			req = control.Request{Op: control.OpFilter}
-		case "watch":
+		case "watchdog", "watch":
+			// "watch": the name of before D341, kept.
 			resp, rc := call(control.Request{Op: control.OpOverview}, time.Minute)
 			if resp == nil {
 				return rc
@@ -392,6 +462,11 @@ func run(args []string) int {
 			}
 			return 0
 		case "running", "candidate":
+			// Keys, passwords and secrets as ******** unless asked for
+			// (D355); vgw is run by root alone.
+			if len(args) > 3 || len(args) == 3 && args[2] != "--secrets" {
+				return bad()
+			}
 			req = control.Request{Op: control.OpShow, Which: args[1]}
 		case "revisions":
 			// The history (D318).
@@ -405,7 +480,7 @@ func run(args []string) int {
 			fmt.Print(historyText(resp, time.Local))
 			return 0
 		case "revision":
-			if len(args) != 3 {
+			if len(args) < 3 || len(args) > 4 || len(args) == 4 && args[3] != "--secrets" {
 				return bad()
 			}
 			req = control.Request{Op: control.OpShow, Which: "revision", Name: args[2]}
@@ -416,13 +491,22 @@ func run(args []string) int {
 		if resp == nil {
 			return rc
 		}
+		if req.Op == control.OpShow && resp.Error == "" && !slices.Contains(args, "--secrets") {
+			text, err := maskedText(resp)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "vgw:", err)
+				return 1
+			}
+			resp.Text = text
+		}
 		rc = finish(resp, "")
 		if resp.Pending && args[1] != "ports" {
 			fmt.Fprintln(os.Stderr, "(the candidate differs from the running configuration; \"vgw commit\" applies it)")
 		}
 		return rc
 	case "bundle":
-		if len(args) != 3 || (args[1] != "export" && args[1] != "import" && args[1] != "show") {
+		yes := len(args) == 4 && args[1] == "import" && args[3] == "--yes"
+		if len(args) != 3 && !yes || (args[1] != "export" && args[1] != "import" && args[1] != "show") {
 			return bad()
 		}
 		path, err := filepath.Abs(args[2])
@@ -434,7 +518,18 @@ func run(args []string) int {
 			prompt = "Passphrase of the bundle: "
 		}
 		if args[1] == "import" {
-			fmt.Fprintln(os.Stderr, "This machine takes over the identity, configuration, certificates and admin accounts of the gateway the bundle was made on.")
+			fmt.Fprintln(os.Stderr, "This machine takes over the identity, configuration, certificates and admin accounts of the gateway the bundle was made on, in place of its own. Its VPN tunnels go down.")
+			if !yes {
+				if !term.IsTerminal(int(os.Stdin.Fd())) {
+					fmt.Fprintln(os.Stderr, "vgw: nobody to ask here; in a script, say --yes. Nothing was changed.")
+					return 1
+				}
+				fmt.Print("Import it now? [y/N] ")
+				if !confirmed(os.Stdin) {
+					fmt.Println("Nothing was changed.")
+					return 1
+				}
+			}
 			prompt = "Passphrase of the bundle: "
 		}
 		pass, ok := askPassword(prompt)
@@ -473,7 +568,7 @@ func run(args []string) int {
 			if resp == nil {
 				return rc
 			}
-			return finish(resp, fmt.Sprintf("%s is now %s. It takes effect at the next commit.", args[3], args[2]))
+			return finish(resp, labelSet(args[2], args[3]))
 		case len(args) == 3 && args[1] == "clear":
 			resp, rc := call(control.Request{Op: control.OpLabel, Label: args[2]}, time.Minute)
 			if resp == nil {
@@ -488,6 +583,9 @@ func run(args []string) int {
 		return clusterCmd(args[1:])
 	case "ping", "traceroute", "route-lookup", "capture":
 		return diagCmd(args)
+	case "restart":
+		// The IKE daemons, at once (D340).
+		return restartCmd(args[1:])
 	case "failover":
 		// Hand the cluster addresses to the other member (D251).
 		if len(args) != 2 || args[1] != "release" {
@@ -531,10 +629,22 @@ func run(args []string) int {
 			fmt.Println("If this gateway must find the other at a new address, run:  vgw rehome <address>")
 		}
 		return 0
-	case "pki":
-		req, okText, ok := pkiRequest(args[1:])
-		if !ok {
+	case "web":
+		if len(args) < 2 || args[1] != "certificate" {
 			return bad()
+		}
+		return webCertCmd(args[2:])
+	case "pki":
+		req, okText, err := pkiRequest(args[1:])
+		switch {
+		case errors.Is(err, errUsage):
+			return bad()
+		case err != nil:
+			fmt.Fprintln(os.Stderr, "vgw:", err)
+			if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+				return 1
+			}
+			return 2
 		}
 		resp, rc := call(req, time.Minute)
 		if resp == nil {
@@ -603,7 +713,7 @@ func run(args []string) int {
 		}
 		return finish(resp, "Committed.")
 	case "confirm":
-		resp, rc := call(control.Request{Op: control.OpConfirm, Since: sessionStart()}, time.Minute)
+		resp, rc := call(control.Request{Op: control.OpConfirm, Since: platform.NewLinux().LoginStart()}, time.Minute)
 		if resp == nil {
 			return rc
 		}
@@ -621,15 +731,49 @@ func run(args []string) int {
 	return bad()
 }
 
+// labelSet says when a label that was just given takes effect: that of a
+// further management interface at once (D362).
+func labelSet(label, device string) string {
+	if strings.HasPrefix(label, "Mgmt-") {
+		return fmt.Sprintf("%s is now %s, in the management network from now on.", device, label)
+	}
+	return fmt.Sprintf("%s is now %s. It takes effect at the next commit.", device, label)
+}
+
+// maskedText is a configuration as vgwd sent it, with every pre-shared
+// key, password and secret as the placeholder ******** (config.Redacted),
+// as the web interface shows it (D355). "vgw load" and "vgw edit" take the
+// placeholder back as the value the object of the same name has.
+func maskedText(resp *control.Response) (string, error) {
+	c, err := config.ParseFor([]byte(resp.Text), resp.Gateway, resp.GatewayName)
+	if err != nil {
+		return "", fmt.Errorf("this configuration cannot be read by this release, so its secrets cannot be hidden (%v); --secrets shows it as kept", err)
+	}
+	b, err := c.Redact().Marshal()
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 func load(data []byte) int {
-	resp, rc := call(control.Request{Op: control.OpLoad, Text: string(data)}, time.Minute)
+	rc, _, _ := loadText(data, 0)
+	return rc
+}
+
+// loadText makes a text the candidate. taken is false when it is not, and
+// lives on only where it came from. base is the revision of the candidate
+// the text was made from, 0 for a text that replaces whatever there is;
+// outdated says that the candidate is another one now (D363).
+func loadText(data []byte, base int) (rc int, taken, outdated bool) {
+	resp, rc := call(control.Request{Op: control.OpLoad, Text: string(data), Base: base}, time.Minute)
 	if resp == nil {
-		return rc
+		return rc, false, false
 	}
 	if resp.Error == "" && len(resp.Problems) > 0 {
 		fmt.Fprintln(os.Stderr, "Loaded as the candidate, but it has problems and cannot be committed yet:")
 	}
-	return finish(resp, "Loaded as the candidate and valid. \"vgw commit\" applies it.")
+	return finish(resp, "Loaded as the candidate and valid. \"vgw commit\" applies it."), resp.Error == "", resp.Changed
 }
 
 func edit() int {
@@ -640,143 +784,212 @@ func edit() int {
 	if resp.Error != "" {
 		return finish(resp, "")
 	}
-	// The file holds pre-shared keys: readable by root only, and removed.
+	// Secrets as ********, which the load takes back as they are (D355).
+	text, err := maskedText(resp)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "vgw:", err)
+		return 1
+	}
+	// The file is readable by root only, and removed, unless it holds the
+	// only copy of what the admin wrote.
 	f, err := os.CreateTemp("", "vgw-candidate-*.yaml")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vgw:", err)
 		return 1
 	}
-	defer os.Remove(f.Name())
-	if _, err := f.WriteString(resp.Text); err != nil {
-		fmt.Fprintln(os.Stderr, "vgw:", err)
-		return 1
+	keep := false
+	defer func() {
+		if !keep {
+			os.Remove(f.Name())
+		}
+	}()
+	_, err = f.WriteString(text)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	f.Close()
-	editor := os.Getenv("EDITOR")
-	if editor == "" {
-		editor = "nano"
-	}
-	cmd := exec.Command(editor, f.Name())
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "vgw: %s: %v\n", editor, err)
-		return 1
-	}
-	data, err := os.ReadFile(f.Name())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vgw:", err)
 		return 1
 	}
-	if string(data) == resp.Text {
-		fmt.Println("No change.")
-		return 0
+	editor := os.Getenv("EDITOR")
+	if editor == "" {
+		editor = "nano"
 	}
-	return load(data)
-}
-
-// pkiRequest turns "vgw pki ..." arguments into a request.
-func pkiRequest(a []string) (req control.Request, okText string, ok bool) {
-	req.Op = control.OpPKI
-	file := func(path string) (string, bool) {
-		b, err := os.ReadFile(path)
+	for {
+		cmd := exec.Command(editor, f.Name())
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		err := cmd.Run()
+		data, rerr := os.ReadFile(f.Name())
+		changed := rerr == nil && string(data) != text
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "vgw:", err)
-			return "", false
+			fmt.Fprintf(os.Stderr, "vgw: %s: %v\n", editor, err)
+			if keep = changed; keep {
+				sayKept(f.Name())
+			}
+			return 1
 		}
-		return string(b), true
-	}
-	// flags after the positional arguments: --cn, --ca, --san
-	flags := func(rest []string) bool {
-		for i := 0; i+1 < len(rest); i += 2 {
-			switch rest[i] {
-			case "--cn":
-				req.CN = rest[i+1]
-			case "--ca":
-				req.CA = rest[i+1]
-			case "--san":
-				req.SANs = strings.Split(rest[i+1], ",")
-			default:
-				return false
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "vgw:", rerr)
+			return 1
+		}
+		if !changed {
+			fmt.Println("No change.")
+			return 0
+		}
+		rc, taken, outdated := loadText(data, resp.CandidateRevision)
+		if taken {
+			return rc
+		}
+		// It could not be read, or nobody answered: what was written is
+		// not lost (D362). Editing it again does not help when somebody
+		// else changed the candidate: it would undo that (D363).
+		if outdated {
+			keep = true
+			fmt.Fprintf(os.Stderr, "Your text was not loaded, as it would undo that change. It is kept in %s: run \"vgw edit\" again, and make your change there. Delete the file afterwards; it holds any secret you typed.\n", f.Name())
+			return rc
+		}
+		if term.IsTerminal(int(os.Stdin.Fd())) {
+			fmt.Print("Edit it again? [y/N] ")
+			if confirmed(os.Stdin) {
+				continue
 			}
 		}
-		return len(rest)%2 == 0
+		keep = true
+		sayKept(f.Name())
+		return rc
+	}
+}
+
+func sayKept(path string) {
+	fmt.Fprintf(os.Stderr, "Nothing was loaded. Your text is kept in %s: correct it there and run \"vgw load %s\". Delete the file afterwards; it holds any secret you typed.\n", path, path)
+}
+
+// errUsage: a command that is not one of the usage text's.
+var errUsage = errors.New("usage")
+
+// pkiRequest turns "vgw pki ..." arguments into a request.
+func pkiRequest(a []string) (req control.Request, okText string, err error) {
+	req.Op = control.OpPKI
+	file := func(path string) string {
+		b, ferr := os.ReadFile(path)
+		if ferr != nil && err == nil {
+			err = ferr
+		}
+		return string(b)
+	}
+	// flags after the positional arguments: those the command has, and no
+	// other. One that would do nothing is refused (D362).
+	command := strings.Join(a[:min(2, len(a))], " ")
+	if len(a) > 0 && a[0] == "sign" {
+		command = "sign"
+	}
+	flags := func(rest []string, known ...string) {
+		for i := 0; i < len(rest) && err == nil; i += 2 {
+			switch {
+			case !slices.Contains(known, rest[i]):
+				err = fmt.Errorf("\"vgw pki %s\" has no option %s; it has %s", command, rest[i], strings.Join(known, ", "))
+				return
+			case i+1 == len(rest):
+				err = fmt.Errorf("%s needs a value", rest[i])
+				return
+			}
+			switch v := rest[i+1]; rest[i] {
+			case "--cn":
+				req.CN = v
+			case "--key":
+				req.KeyType = v
+			case "--ca":
+				req.CA = v
+			case "--san":
+				req.SANs = strings.Split(v, ",")
+			}
+		}
+		if err == nil && slices.Contains(known, "--ca") && req.CA == "" {
+			err = fmt.Errorf("say which CA of this gateway signs: --ca <ca>")
+		}
 	}
 	switch {
 	case len(a) == 1 && a[0] == "list":
 		req.Sub = control.PKIList
-		return req, "", true
 	case len(a) >= 3 && a[0] == "ca" && a[1] == "create":
 		req.Sub, req.Name = control.PKICACreate, a[2]
-		return req, "CA " + a[2] + " created. Certificates it issues are trusted.", flags(a[3:])
+		okText = "CA " + a[2] + " created. Certificates it issues are trusted."
+		flags(a[3:], "--cn", "--key")
 	case len(a) >= 3 && a[0] == "cert" && a[1] == "issue":
 		req.Sub, req.Name = control.PKIIssue, a[2]
-		ok = flags(a[3:]) && req.CA != ""
-		return req, "Certificate " + a[2] + " issued.", ok
+		okText = "Certificate " + a[2] + " issued."
+		flags(a[3:], "--ca", "--cn", "--san", "--key")
 	case len(a) == 5 && a[0] == "cert" && a[1] == "import":
 		req.Sub, req.Name = control.PKIImportCert, a[2]
-		var ok1, ok2 bool
-		req.PEM, ok1 = file(a[3])
-		req.KeyPEM, ok2 = file(a[4])
-		return req, "Certificate " + a[2] + " imported with its key.", ok1 && ok2
+		req.PEM, req.KeyPEM = file(a[3]), file(a[4])
+		okText = "Certificate " + a[2] + " imported with its key."
 	case len(a) == 3 && a[0] == "cert" && a[1] == "show":
 		req.Sub, req.Name = control.PKIShow, a[2]
-		return req, "", true
 	case len(a) == 3 && a[1] == "delete" && (a[0] == "cert" || a[0] == "peer" || a[0] == "ca" || a[0] == "trust"):
 		kind := map[string]string{"cert": control.PKIKindCert, "peer": control.PKIKindPeer, "ca": control.PKIKindCA, "trust": control.PKIKindTrusted}[a[0]]
 		what := map[string]string{"cert": "Certificate", "peer": "Peer certificate", "ca": "CA", "trust": "Trusted CA"}[a[0]]
 		req.Sub, req.Which, req.Name = control.PKIDelete, kind, a[2]
-		return req, what + " " + a[2] + " deleted.", true
+		okText = what + " " + a[2] + " deleted."
 	case len(a) == 4 && a[0] == "peer" && a[1] == "import":
-		req.Sub, req.Name = control.PKIImportPeer, a[2]
-		req.PEM, ok = file(a[3])
-		return req, "Peer certificate " + a[2] + " imported.", ok
+		req.Sub, req.Name, req.PEM = control.PKIImportPeer, a[2], file(a[3])
+		okText = "Peer certificate " + a[2] + " imported."
 	case len(a) == 4 && a[0] == "trust" && a[1] == "import":
-		req.Sub, req.Name = control.PKIImportTrust, a[2]
-		req.PEM, ok = file(a[3])
-		return req, "CA " + a[2] + " is now trusted.", ok
+		req.Sub, req.Name, req.PEM = control.PKIImportTrust, a[2], file(a[3])
+		okText = "CA " + a[2] + " is now trusted."
 	// A peer's request signed by a CA of this gateway; what was signed
 	// shown again; a certificate revoked (D323).
 	case len(a) >= 3 && a[0] == "sign":
 		req.Sub, req.Name = control.PKISign, a[1]
-		var okf bool
-		req.PEM, okf = file(a[2])
-		return req, "", okf && flags(a[3:]) && req.CA != ""
+		if flags(a[3:], "--ca", "--san"); err == nil {
+			req.PEM = file(a[2])
+		}
 	case len(a) == 3 && a[0] == "signed":
 		req.Sub, req.CA, req.Name = control.PKIShow, a[1], a[2]
-		return req, "", true
 	case len(a) == 3 && a[0] == "revoke":
 		req.Sub, req.CA, req.Name = control.PKIRevoke, a[1], a[2]
-		return req, "Certificate " + a[2] + " of CA " + a[1] + " is revoked: a peer that shows it is refused from now on.", true
+		okText = "Certificate " + a[2] + " of CA " + a[1] + " is revoked: a peer that shows it is refused from now on."
 	case len(a) == 4 && a[0] == "crl" && a[1] == "import":
-		req.Sub, req.Name = control.PKIImportCRL, a[2]
-		req.PEM, ok = file(a[3])
-		return req, "Revocation list for " + a[2] + " imported. It takes effect at the next commit.", ok
+		req.Sub, req.Name, req.PEM = control.PKIImportCRL, a[2], file(a[3])
+		okText = "Revocation list for " + a[2] + " imported: a peer whose certificate is on it is refused from now on."
+	case len(a) == 3 && a[0] == "crl" && a[1] == "renew":
+		req.Sub, req.Name = control.PKIRenewCRL, a[2]
+	default:
+		err = errUsage
 	}
-	return req, "", false
+	return req, okText, err
 }
 
 // local sends an account request to the API server over its socket. Only
 // root on the gateway may: the server asks the kernel who is calling.
 func local(req map[string]string) (map[string]any, int) {
-	sock := platform.NewLinux().APISocket()
-	client := &http.Client{Timeout: time.Minute, Transport: &http.Transport{
+	out, status, err := localCall(req, time.Minute)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "vgw: cannot reach the API server (is vgwd running, and are you root?):", err)
+		return nil, 1
+	}
+	if status != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "vgw:", out["message"])
+		return nil, 1
+	}
+	return out, 0
+}
+
+// localCall is local's request, with nothing said about how it went.
+func localCall(req map[string]string, timeout time.Duration) (map[string]any, int, error) {
+	sock := apiSocket()
+	client := &http.Client{Timeout: timeout, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 		}}}
 	body, _ := json.Marshal(req)
 	resp, err := client.Post("http://api/local/v1/accounts", "application/json", bytes.NewReader(body))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vgw: cannot reach the API server (is vgwd running, and are you root?):", err)
-		return nil, 1
+		return nil, 0, err
 	}
 	defer resp.Body.Close()
 	out := map[string]any{}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
-	if resp.StatusCode != http.StatusOK {
-		fmt.Fprintln(os.Stderr, "vgw:", out["message"])
-		return nil, 1
-	}
-	return out, 0
+	return out, resp.StatusCode, nil
 }
 
 // newPassword asks for a password twice on the terminal, without showing it.
@@ -807,9 +1020,36 @@ func askPassword(prompt string) (string, bool) {
 	return string(a), true
 }
 
+// refusals says from where logins to an account are refused now (D361).
+func refusals(account map[string]any) []string {
+	at := func(v any) string {
+		t, err := time.Parse(time.RFC3339, fmt.Sprint(v))
+		if err != nil {
+			return "soon"
+		}
+		return t.Local().Format("15:04")
+	}
+	var out []string
+	list, _ := account["refused"].([]any)
+	for _, x := range list {
+		r, _ := x.(map[string]any)
+		from, _ := r["address"].(string)
+		if from == "" {
+			from = "the gateway itself (sudo)"
+		}
+		out = append(out, "logins from "+from+" refused until "+at(r["until"]))
+	}
+	if h, ok := account["held_until"]; ok {
+		out = append(out, "logins from new addresses wait until "+at(h))
+	}
+	return out
+}
+
 func admin(a []string) int {
 	bad := func() int { fmt.Fprint(os.Stderr, usage); return 2 }
 	switch {
+	case len(a) >= 2 && a[0] == "key":
+		return adminKey(a[1:])
 	case len(a) == 1 && a[0] == "list":
 		out, rc := local(map[string]string{"op": "list"})
 		if out == nil {
@@ -823,8 +1063,10 @@ func admin(a []string) int {
 			if m["mfa"] == true {
 				mfa = "set up"
 			}
-			if m["locked"] == true {
-				state = "locked"
+			if m["no_password"] == true {
+				state = fmt.Sprintf("no password: vgw admin password %v", m["name"])
+			} else if r := refusals(m); len(r) > 0 {
+				state = strings.Join(r, "; ")
 			}
 			source := "local"
 			if s, _ := m["source"].(string); s != "" {
@@ -851,6 +1093,9 @@ func admin(a []string) int {
 			return rc
 		}
 		fmt.Printf("Account %s created with the role %s. The first login sets the second factor up.\n", a[1], role)
+		if role == "superuser" {
+			fmt.Printf("For SSH, which takes a key and no password: vgw admin key add %s\n", a[1])
+		}
 		return 0
 	case len(a) == 2 && a[0] == "password":
 		pw, ok := newPassword()
@@ -862,7 +1107,7 @@ func admin(a []string) int {
 		}
 		fmt.Println("Password set. The account's sessions were ended.")
 		return 0
-	case len(a) == 2 && (a[0] == "reset-mfa" || a[0] == "delete"):
+	case len(a) == 2 && (a[0] == "reset-mfa" || a[0] == "delete" || a[0] == "allow"):
 		if out, rc := local(map[string]string{"op": a[0], "name": a[1]}); out == nil {
 			return rc
 		}
@@ -870,19 +1115,6 @@ func admin(a []string) int {
 		return 0
 	}
 	return bad()
-}
-
-// sessionStart says when this login began, for "vgw confirm": over SSH
-// only a session opened after the commit shows that the gateway can still
-// be reached. On the console the answer is 0: the console always can.
-func sessionStart() int64 {
-	if os.Getenv("SSH_CONNECTION") == "" {
-		return 0
-	}
-	if t := platform.NewLinux().SessionStart(); t != 0 {
-		return t
-	}
-	return 1 // cannot be told: counts as older than any commit
 }
 
 // clusterCmd is "vgw cluster ...".
@@ -1019,7 +1251,7 @@ func clusterCmd(a []string) int {
 		if _, _, rc := ask("leave", nil); rc != 0 {
 			return rc
 		}
-		fmt.Println("This gateway is by itself again. The other member is not told: run the same there.")
+		fmt.Println("This gateway is by itself again, with a new cluster CA. The other member is not told: run the same there, or it goes on trusting what this one held.")
 		return 0
 	case len(a) == 2 && a[0] == "join":
 		fmt.Fprintln(os.Stderr, "vgw: give the first gateway's fingerprint after its address, as \"vgw cluster establish\" shows it there:\n  vgw cluster join <address> <fingerprint>")
@@ -1071,11 +1303,11 @@ func clusterCmd(a []string) int {
 	return 2
 }
 
-// printWatch writes the watch's report (D315).
+// printWatch writes the watchdog's report (D315).
 func printWatch(w *control.WatchReport) {
 	if !w.Running {
-		fmt.Println("The watch is not running: nothing restarts a stopped or hung service.")
-		fmt.Println("Look at: journalctl -u roswell-watch.service")
+		fmt.Println("The watchdog is not running: nothing restarts a stopped or hung service.")
+		fmt.Println("Look at: journalctl -u roswell-watchdog.service")
 		return
 	}
 	if len(w.Problems) == 0 {

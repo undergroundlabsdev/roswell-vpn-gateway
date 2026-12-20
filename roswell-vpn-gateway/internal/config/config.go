@@ -78,6 +78,10 @@ type Config struct {
 	// System is this gateway's own management settings (D174); in the file
 	// it is in the gateway's section.
 	System *System `yaml:"-"`
+	// Web is this gateway's own certificates for its web interface (D346);
+	// in the file it is in the gateway's section. Nil: the gateway's own,
+	// made at install, and no ML-DSA one.
+	Web *WebCertificates `yaml:"-"`
 
 	// A configuration read from a file with a section per gateway (D164)
 	// is one gateway's view of it: origin is the whole file, gateway and
@@ -89,6 +93,14 @@ type Config struct {
 	gatewayName string
 	// peerAddrs: the other member's own addresses, by interface (D248).
 	peerAddrs map[string][]string
+
+	// Of a candidate on its way through a change (D363), and never in the
+	// file: the revision it had when it was read, and whether a secret was
+	// typed into it.
+	Base  int  `yaml:"-"`
+	Typed bool `yaml:"-"`
+	// Lost says what the change took out beside what was asked.
+	Lost []string `yaml:"-"`
 }
 
 // Management is what the gateway allows on its management interface.
@@ -153,7 +165,7 @@ const (
 
 // Kind says what the object's value is; empty when it is none of the three.
 func (a Address) Kind() string {
-	if _, err := netip.ParseAddr(a.Value); err == nil {
+	if _, err := ParseAddr(a.Value); err == nil {
 		return AddressHost
 	}
 	if _, err := netip.ParsePrefix(a.Value); err == nil {
@@ -231,7 +243,7 @@ func (c *Config) Proxies(list []string) []string {
 	for _, s := range list {
 		if a := c.Address(s); a != nil {
 			s = a.Value
-			if ip, err := netip.ParseAddr(s); err == nil {
+			if ip, err := ParseAddr(s); err == nil {
 				s = netip.PrefixFrom(ip, ip.BitLen()).String()
 			}
 		}
@@ -752,7 +764,7 @@ func (p *BGPPeer) settle(address string, standalone bool) {
 		p.OldRemovePrivateAS || p.OldDefaultOriginate || p.OldASOverride || p.OldWeight != 0 || len(fams) > 0
 	active := bgpopt.Set(p.IPv4).Bool("activate") || bgpopt.Set(p.IPv6).Bool("activate")
 	if len(fams) == 0 && !active && (standalone || old) {
-		if a, err := netip.ParseAddr(address); err == nil {
+		if a, err := ParseAddr(address); err == nil {
 			fams = []string{FamilyIPv6}
 			if a.Is4() {
 				fams = []string{FamilyIPv4}
@@ -1281,7 +1293,55 @@ func parseFlat(data []byte) (*Config, error) {
 	}
 	c.moveNAT()
 	c.settleBGP()
+	migrateProfiles(&c.IKEProfiles, &c.IPsecProfiles, c.VPNConnections)
 	return c, nil
+}
+
+// BuiltinReplayWindow is the anti-replay window the gateway gives a
+// built-in IPSec Crypto Profile in place of the profile's own (D96).
+const BuiltinReplayWindow = 4096
+
+// migrateProfiles brings the crypto profiles a configuration of an earlier
+// release names to the built-ins of now (D333): a VPN Connection that
+// names a renamed built-in names it by its new name, and one that names a
+// retired built-in (NSA Suite B) has it as a profile of the
+// configuration's own, with the same name and the settings the gateway
+// gave it, its anti-replay window included. A profile the configuration
+// defines itself is left alone, unless a built-in has taken its name since:
+// it is then renamed, and the VPN Connections that named it follow (D339).
+// What the configuration gives the operating system is the same; the next
+// commit writes it so.
+func migrateProfiles(ike *[]model.IKEProfile, esp *[]model.IPsecProfile, vpns []VPNConnection) {
+	ikeRefs, espRefs := make([]*string, 0, len(vpns)), make([]*string, 0, len(vpns))
+	for i := range vpns {
+		ikeRefs = append(ikeRefs, &vpns[i].IKEProfile)
+		espRefs = append(espRefs, &vpns[i].IPsecProfile)
+	}
+	model.RenameOwnBuiltinNames(ike, esp, ikeRefs, espRefs)
+	ikeOwn := func(name string) bool {
+		for _, p := range *ike {
+			if p.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	espOwn := func(name string) bool {
+		for _, p := range *esp {
+			if p.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	addIKE, addESP := model.MigrateProfileRefs(ikeOwn, espOwn, ikeRefs, espRefs)
+	for i := range addESP {
+		if a := &addESP[i].AntiReplay; a.Enabled && a.Window < BuiltinReplayWindow {
+			a.Window = BuiltinReplayWindow
+		}
+	}
+	*ike = append(*ike, addIKE...)
+	*esp = append(*esp, addESP...)
 }
 
 // Parse reads a configuration in either format. One with a section per
@@ -1366,9 +1426,6 @@ func (c *Config) EveryView() []*Config {
 // with the gateway when it is another's.
 func (c *Config) CertificateUsers(name string, trustedCA bool) []string {
 	var out []string
-	if trustedCA && c.AdminAuth != nil && c.AdminAuth.LDAP != nil && c.AdminAuth.LDAP.TrustedCA == name {
-		out = append(out, "LDAP authentication")
-	}
 	seen := map[string]bool{}
 	for i, view := range c.EveryView() {
 		for _, v := range view.VPNConnections {
@@ -1391,6 +1448,25 @@ func (c *Config) CertificateUsers(name string, trustedCA bool) []string {
 			seen[who] = true
 			if i == 0 {
 				seen[v.Name] = true
+			}
+		}
+	}
+	return out
+}
+
+// TrustedCAUsers names what uses a trusted CA beside VPN Connections: the
+// directory that knows admins, and the servers the log is sent to. It
+// counts while it is switched off too: switched on again, it would be
+// without its CA (D362).
+func (c *Config) TrustedCAUsers(name string) []string {
+	var out []string
+	if c.AdminAuth != nil && c.AdminAuth.LDAP != nil && c.AdminAuth.LDAP.TrustedCA == name {
+		out = append(out, "LDAP authentication")
+	}
+	if c.Syslog != nil {
+		for _, s := range c.Syslog.Servers {
+			if s.TransportOf() == SyslogTLS && s.TrustedCA == name {
+				out = append(out, "remote syslog (server "+s.Address+")")
 			}
 		}
 	}
@@ -1856,22 +1932,28 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			if *k.field(v) != Redacted {
 				continue
 			}
-			found := false
-			for _, f := range from {
-				if f == nil {
+			found, other := false, false
+			for n, f := range from {
+				if f == nil || found {
 					continue
 				}
 				for j := range f.VPNConnections {
-					if o := k.field(&f.VPNConnections[j]); f.VPNConnections[j].Name == v.Name && *o != "" && *o != Redacted {
-						*k.field(v), found = *o, true
+					w := &f.VPNConnections[j]
+					if o := *k.field(w); w.Name != v.Name || o == "" || o == Redacted {
+						continue
+					} else if !c.keyFits(v, from, n, w) {
+						other = true
+					} else {
+						*k.field(v), found = o, true
 						break
 					}
 				}
-				if found {
-					break
-				}
 			}
-			if !found {
+			switch {
+			case found:
+			case other:
+				missing = append(missing, "VPN Connection "+v.Name+": enter "+k.what+" again: the one that is kept is for another peer address, or another identity")
+			default:
 				missing = append(missing, "VPN Connection "+v.Name+": enter "+k.what+"; none is known for it")
 			}
 		}

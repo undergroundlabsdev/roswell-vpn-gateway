@@ -80,7 +80,7 @@ func (c *Config) ClusterAddressesOf(label string) []netip.Prefix {
 
 // Failover reports whether the VPN Connection ends on a cluster address.
 func (c *Config) Failover(v *VPNConnection) bool {
-	local, err := netip.ParseAddr(v.LocalAddress)
+	local, err := ParseAddr(v.LocalAddress)
 	if err != nil {
 		return false
 	}

@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/failoverrender"
@@ -64,12 +65,22 @@ type Engine struct {
 	// Resolve gives the address in use for a peer host name. Nil means
 	// no peer is configured by name.
 	Resolve vpnrender.Resolver
+	// CertKeys gives a certificate's key by its name in the PKI, so that
+	// the peer of an ML-DSA certificate is held to ML-DSA (D346). Nil:
+	// no constraint is rendered.
+	CertKeys vpnrender.CertKeys
 	// Cluster says who may reach the cluster channel's port, and whether
 	// that is the management network while a new member is awaited. Nil,
 	// or nobody: the port is closed.
 	Cluster func() (from []netip.Prefix, join bool)
+	// CloseWait and CloseBudget bound the wait for the peers of the
+	// tunnels an apply ends (D331): per IKE SA, and in all. Zero: the
+	// defaults.
+	CloseWait, CloseBudget time.Duration
 
 	fo failover
+	// keep: the VPN Connections kept up (D355).
+	keep keeper
 }
 
 // Dangling returns the labels the configuration uses that have no
@@ -169,6 +180,16 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			strings.Join(missing, "; "))
 	}
 
+	// The tunnels this configuration ends (a VPN Connection removed,
+	// disabled, or given another peer, local address or Outside interface)
+	// are closed first (D331): the packet filter still lets their peers in,
+	// their ports still have their addresses and their daemons still run,
+	// so the IKE delete reaches the peer and its answer comes back. A peer
+	// that does not answer holds the apply only for a bounded time.
+	if services, err := e.P.IKEServices(ctx); err == nil {
+		e.closeEnded(ctx, c, services, e.closeWait(), e.closeBudget(), say)
+	}
+
 	// 0. The gateway's own management settings, when it has any (D174),
 	// and its further management interfaces (D177).
 	moreLabels, moreDevs := st.ManagementMore()
@@ -198,19 +219,19 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			}
 		}
 		for _, g := range s.Gateways {
-			if a, err := netip.ParseAddr(g); err == nil {
+			if a, err := config.ParseAddr(g); err == nil {
 				m.Gateways = append(m.Gateways, a)
 			}
 		}
 		for _, r := range s.StaticRoutes {
 			dst, err1 := netip.ParsePrefix(r.Destination)
-			via, err2 := netip.ParseAddr(r.Gateway)
+			via, err2 := config.ParseAddr(r.Gateway)
 			if err1 == nil && err2 == nil {
 				m.Routes = append(m.Routes, platform.MgmtRoute{Dst: dst, Via: via})
 			}
 		}
 		for _, d := range s.DNSServers {
-			if a, err := netip.ParseAddr(d); err == nil {
+			if a, err := config.ParseNameServer(d); err == nil {
 				m.DNS = append(m.DNS, a)
 			}
 		}
@@ -547,10 +568,10 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			}
 			// IKE and ESP are taken from every address of the peer (D300).
 			for _, peer := range c.Peers(v) {
-				if a, err := netip.ParseAddr(peer); err == nil {
+				if a, err := config.ParseAddr(peer); err == nil {
 					o.Peers = append(o.Peers, a)
 				} else if e.Resolve != nil {
-					local, _ := netip.ParseAddr(v.LocalAddress)
+					local, _ := config.ParseAddr(v.LocalAddress)
 					if a, ok := e.Resolve(peer, local.Is4()); ok {
 						o.Peers = append(o.Peers, a)
 					}
@@ -594,7 +615,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 				}
 				r.SeenAs, r.Peer = seen, n.NATSide() == config.NATPeer
 			case config.NATPort:
-				a, err := netip.ParseAddr(n.SeenAs)
+				a, err := config.ParseAddr(n.SeenAs)
 				if err != nil {
 					continue
 				}
@@ -626,7 +647,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 	// addresses (D248): the other does not load it, and closes it if it
 	// had it.
 	waits := map[string][]string{}
-	insts, err := vpnrender.RenderFor(c, e.Resolve, func(v *config.VPNConnection) bool {
+	insts, err := vpnrender.RenderFor(c, e.Resolve, e.CertKeys, func(v *config.VPNConnection) bool {
 		if role == RoleActive || !c.Failover(v) {
 			return false
 		}
@@ -640,6 +661,10 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 		return report, err
 	}
 	running := map[string]bool{}
+	kept := map[string][]string{}
+	// What was loaded is kept up from now on (D355), also when the apply
+	// fails further on.
+	defer func() { e.setStarts(kept) }()
 	for _, inst := range insts {
 		out := outsideOf[inst.Outside]
 		for _, u := range inst.Unresolved {
@@ -678,14 +703,26 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			// it may use, only when it starts.
 			say("IKE daemon for %s restarted: its settings changed", inst.Outside)
 		}
+		// What the configuration ends that the daemon still has: a peer
+		// told of a delete above may have started again at once, while the
+		// daemon still had the old configuration (D331).
+		before := e.endedSAs(ctx, c, out)
 		msg, err := e.P.LoadIKE(ctx, out)
 		if err != nil {
 			return report, fmt.Errorf("load the VPN configuration of %s: %w: %s", inst.Outside, err, strings.TrimSpace(msg))
 		}
 		say("%s: %d VPN Connection(s) loaded: %s", inst.Outside, len(inst.Connections), strings.Join(inst.Connections, ", "))
+		if len(inst.Starts) > 0 {
+			kept[out.Label()] = inst.Starts
+		}
 		for _, name := range waits[inst.Outside] {
 			_ = e.P.TerminateIKE(ctx, out, name)
 		}
+		// Such an IKE SA is closed now, without waiting: the filter may no
+		// longer let the answer in. The daemon may have closed it itself
+		// at the load; the report names that too (D339).
+		closed := e.closeEnded(ctx, c, []string{out.Label()}, 0, 0, say)
+		e.sayClosedAtLoad(ctx, out, before, closed, say)
 	}
 	services, err := e.P.IKEServices(ctx)
 	if err != nil {
@@ -725,6 +762,8 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			say("routing instance %s kept: %v", in.Label(), err)
 			continue
 		}
+		// Its device is deleted (D347); so is one that an earlier release
+		// kept until the next boot (D343).
 		say("routing instance %s removed: no longer configured", in.Label())
 	}
 	return report, nil

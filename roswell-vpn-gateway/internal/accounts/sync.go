@@ -5,6 +5,7 @@ package accounts
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +14,9 @@ import (
 
 // What the two members of a cluster hold in common of an account (SPEC
 // §8.2): who it is, its role, its password as stored and its second
-// factor. What stays each member's own: the count of failed logins, a
-// lockout, and which code of the second factor was used last.
+// factor. What stays each member's own: the failed logins, and where an
+// account logged in from. Which code of the second factor was used last is
+// told apart from these (Used, D363).
 type record struct {
 	Name       string `json:"name"`
 	Role       string `json:"role"`
@@ -27,7 +29,7 @@ type record struct {
 	// Theme is the colour theme the admin chose (D233); left out when
 	// none, so that a member of before reads the rest as it did.
 	Theme string `json:"theme,omitempty"`
-	// MustChange travels with the password it is about (D253).
+	// MustChange: nobody has chosen the password yet (NoPassword, D362).
 	MustChange bool `json:"must_change,omitempty"`
 	// Source: who knows the admin, when it is not this store (D279).
 	Source string `json:"source,omitempty"`
@@ -40,8 +42,13 @@ const (
 	maxIter     = 10_000_000
 )
 
-func (s *Store) records() ([]record, error) {
-	rows, err := s.db.Query(`SELECT name, role, salt, hash, iterations, totp_secret, totp_ok, created, theme, must_change, source FROM accounts ORDER BY name`)
+// querier is the store, or a transaction in it.
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func records(db querier) ([]record, error) {
+	rows, err := db.Query(`SELECT name, role, salt, hash, iterations, totp_secret, totp_ok, created, theme, must_change, source FROM accounts ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +69,7 @@ func (s *Store) records() ([]record, error) {
 // Export returns every account as the other member takes it, always in
 // the same bytes for the same accounts, and how many there are.
 func (s *Store) Export() ([]byte, int, error) {
-	recs, err := s.records()
+	recs, err := records(s.db)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -70,11 +77,47 @@ func (s *Store) Export() ([]byte, int, error) {
 	return b, len(recs), err
 }
 
+// Incoming are accounts that come from the other member, or from a bundle.
+type Incoming struct {
+	Data []byte
+	// Keys are their SSH keys; nil from a member that knows none, and then
+	// those that are here stay. Merge puts the two sets together.
+	Keys  []byte
+	Merge bool
+	// OverData and OverKeys are the accounts and keys that are to be
+	// replaced, as they were exported: nothing is taken when they are others
+	// by now (ErrChanged). Not looked at when OverData is nil.
+	OverData, OverKeys []byte
+}
+
+// ErrChanged: the accounts are no longer those that were to be replaced.
+var ErrChanged = errors.New("the accounts have just changed here")
+
 // Import replaces the accounts by the other member's. It returns the
 // names of the accounts that are gone or are no longer what they were,
 // whose sessions must end. Nothing is changed when the set is refused: it
 // must be well formed and must hold a superuser.
+//
+// The SSH keys (D362) are not in the set: a member of a release before 1.12
+// knows none. The accounts here keep theirs, as far as they are still the
+// same superusers.
 func (s *Store) Import(data []byte) (changed []string, err error) {
+	return s.Take(Incoming{Data: data})
+}
+
+// ImportWithKeys replaces the accounts and their SSH keys by the other
+// member's, or a bundle's, together. To merge, the keys that are here stay
+// beside those that come.
+func (s *Store) ImportWithKeys(data, keys []byte, merge bool) (changed []string, err error) {
+	if keys == nil {
+		keys = []byte("[]")
+	}
+	return s.Take(Incoming{Data: data, Keys: keys, Merge: merge})
+}
+
+// Take is the import itself.
+func (s *Store) Take(in Incoming) (changed []string, err error) {
+	data, keys := in.Data, in.Keys
 	if len(data) > MaxExport {
 		return nil, errors.New("too large")
 	}
@@ -124,19 +167,38 @@ func (s *Store) Import(data []byte) (changed []string, err error) {
 	if !super {
 		return nil, errors.New("it holds no superuser account of the gateway's own")
 	}
-	before, err := s.records()
-	if err != nil {
-		return nil, err
-	}
-	old := map[string]record{}
-	for _, r := range before {
-		old[r.Name] = r
+	var theirs []keyRecord
+	if keys != nil {
+		if theirs, err = parseKeys(keys, recs); err != nil {
+			return nil, err
+		}
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	before, err := records(tx)
+	if err != nil {
+		return nil, err
+	}
+	if in.OverData != nil {
+		was, err := json.Marshal(before)
+		if err != nil {
+			return nil, err
+		}
+		had, err := exportKeys(tx)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(was, in.OverData) || !bytes.Equal(had, in.OverKeys) {
+			return nil, ErrChanged
+		}
+	}
+	old := map[string]record{}
+	for _, r := range before {
+		old[r.Name] = r
+	}
 	for _, r := range recs {
 		was, had := old[r.Name]
 		delete(old, r.Name)
@@ -157,18 +219,19 @@ func (s *Store) Import(data []byte) (changed []string, err error) {
 			_, err = tx.Exec(`INSERT INTO accounts (name, role, salt, hash, iterations, totp_secret, totp_ok, created, theme, must_change, source) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 				r.Name, r.Role, r.Salt, r.Hash, r.Iterations, secret, ok, r.Created, r.Theme, must, r.Source)
 		case same(was, r):
-			// Only the colours differ, or nothing: the account is not
+			// Only the colours differ, what an admin outside the gateway
+			// is bound to (D361), or nothing: the account is not
 			// "changed", so nobody is logged out for it.
-			if was.Theme == r.Theme {
+			if was.Theme == r.Theme && bytes.Equal(was.Salt, r.Salt) && bytes.Equal(was.Hash, r.Hash) && was.Iterations == r.Iterations {
 				continue
 			}
-			_, err = tx.Exec(`UPDATE accounts SET theme=? WHERE name=?`, r.Theme, r.Name)
+			_, err = tx.Exec(`UPDATE accounts SET theme=?, salt=?, hash=?, iterations=? WHERE name=?`, r.Theme, r.Salt, r.Hash, r.Iterations, r.Name)
 		default:
 			changed = append(changed, r.Name)
 			// A new password or second factor starts with a clean count,
 			// as it does where it was set.
 			_, err = tx.Exec(`UPDATE accounts SET role=?, salt=?, hash=?, iterations=?, totp_secret=?, totp_ok=?, created=?, theme=?, must_change=?, source=?,
-				totp_step = CASE WHEN totp_secret IS ? THEN totp_step ELSE 0 END, failures=0, locked_until=0 WHERE name=?`,
+				totp_step = CASE WHEN totp_secret IS ? THEN totp_step ELSE 0 END, failures=0, failed_at=0, locked_until=0, holds=0 WHERE name=?`,
 				r.Role, r.Salt, r.Hash, r.Iterations, secret, ok, r.Created, r.Theme, must, r.Source, secret, r.Name)
 		}
 		if err != nil {
@@ -180,16 +243,36 @@ func (s *Store) Import(data []byte) (changed []string, err error) {
 		if _, err := tx.Exec(`DELETE FROM accounts WHERE name=?`, name); err != nil {
 			return nil, err
 		}
+		if _, err := tx.Exec(`DELETE FROM sources WHERE name=?`, name); err != nil {
+			return nil, err
+		}
+	}
+	if keys != nil {
+		if in.Merge {
+			if theirs, err = mergeKeys(tx, theirs); err != nil {
+				return nil, err
+			}
+		}
+		if err := putKeys(tx, theirs); err != nil {
+			return nil, err
+		}
+	}
+	if err := purgeKeys(tx); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
+	}
+	for _, name := range changed {
+		s.pairs.ForgetWith(name + "\x00")
 	}
 	sort.Strings(changed)
 	return changed, nil
 }
 
 func same(a, b record) bool {
-	return a.Role == b.Role && bytes.Equal(a.Salt, b.Salt) && bytes.Equal(a.Hash, b.Hash) && a.Iterations == b.Iterations &&
+	password := a.Source != "" || bytes.Equal(a.Salt, b.Salt) && bytes.Equal(a.Hash, b.Hash) && a.Iterations == b.Iterations
+	return a.Role == b.Role && password &&
 		bytes.Equal(a.Secret, b.Secret) && a.TOTPOK == b.TOTPOK && a.Created == b.Created && a.Source == b.Source
 }
 

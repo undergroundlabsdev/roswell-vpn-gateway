@@ -81,10 +81,48 @@ func fingerprint(c *x509.Certificate) string {
 	return strings.Join(parts, ":")
 }
 
-// Host is what goes into the web UI certificate.
+// Host is what goes into the web UI certificate: the gateway's host name,
+// its full name when it has a domain, and the addresses of its management
+// interfaces (D355).
 type Host struct {
 	Name  string
+	FQDN  string       // host name and domain, as /etc/hosts names this machine; empty without a domain
 	Addrs []netip.Addr // management addresses, IPv4 and IPv6
+}
+
+// webNames are the DNS names of the web UI certificate: the host name and
+// the full name, once each.
+func (h Host) webNames() []string {
+	name := h.Name
+	if name == "" {
+		name = "gateway"
+	}
+	out := []string{name}
+	if f := strings.TrimSuffix(h.FQDN, "."); f != "" && !strings.EqualFold(f, name) {
+		out = append(out, f)
+	}
+	return out
+}
+
+// webCN is the certificate's common name: the full name when there is one.
+func (h Host) webCN() string {
+	n := h.webNames()
+	return n[len(n)-1]
+}
+
+// webIPs are the addresses of the web UI certificate: every management
+// address but link-local and loopback ones, once each.
+func (h Host) webIPs() []net.IP {
+	var out []net.IP
+	seen := map[netip.Addr]bool{}
+	for _, a := range h.Addrs {
+		a = a.Unmap()
+		if a.IsValid() && !a.IsLinkLocalUnicast() && !a.IsLoopback() && !seen[a] {
+			seen[a] = true
+			out = append(out, net.IP(a.AsSlice()))
+		}
+	}
+	return out
 }
 
 // Ensure makes whatever is missing under stateDir and returns the whole
@@ -289,25 +327,17 @@ func newWebCert(dir string, host Host, now time.Time) (*x509.Certificate, error)
 	if err != nil {
 		return nil, err
 	}
-	name := host.Name
-	if name == "" {
-		name = "gateway"
-	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: name},
+		Subject:               pkix.Name{CommonName: host.webCN()},
 		NotBefore:             now.Add(-backdate),
 		NotAfter:              now.Add(CertLifetime),
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:              []string{name},
+		DNSNames:              host.webNames(),
+		IPAddresses:           host.webIPs(),
 		SignatureAlgorithm:    x509.ECDSAWithSHA256,
-	}
-	for _, a := range host.Addrs {
-		if a.IsValid() && !a.IsLinkLocalUnicast() && !a.IsLoopback() {
-			tmpl.IPAddresses = append(tmpl.IPAddresses, net.IP(a.AsSlice()))
-		}
 	}
 	return issue(dir, fileWebCert, fileWebKey, tmpl, tmpl, key, key)
 }

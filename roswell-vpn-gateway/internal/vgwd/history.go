@@ -10,6 +10,7 @@ import (
 	"roswell-vpn-gateway/internal/cluster"
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/localstate"
+	"roswell-vpn-gateway/internal/plain"
 )
 
 // committer is who a commit is noted as made by (D318): the admin the
@@ -65,23 +66,18 @@ func (d *daemon) showHistory(req control.Request) control.Response {
 // opLoadRevision makes a kept revision the candidate (D318). Nothing is
 // applied: it is reviewed and committed like any other change.
 func (d *daemon) opLoadRevision(req control.Request, st *localstate.State) control.Response {
-	if err := d.store.LoadRevision(req.Name); err != nil {
+	if resp, old := d.outdated(req); old {
+		return resp
+	}
+	if err := d.store.LoadRevision(req.Name, committer(req)); err != nil {
 		return fail("%v", err)
 	}
-	return control.Response{OK: true, Pending: true}
+	return control.Response{OK: true, Pending: true, CandidateRevision: d.store.CandidateRevision()}
 }
 
 // auditLine is a line of the audit record (D319): who asked, and what.
 func auditLine(req control.Request, what string) string {
-	clean := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			if r < 0x20 || r == 0x7f {
-				return '?'
-			}
-			return r
-		}, strings.ToValidUTF8(s, "?"))
-	}
-	return "audit: " + clean(committer(req)) + ": " + clean(what)
+	return "audit: " + plain.Line(committer(req)) + ": " + plain.Line(what)
 }
 
 // auditWhat names what an operation changes, for the audit record; ""
@@ -125,6 +121,9 @@ func auditWhat(req control.Request) string {
 		}
 	case control.OpBGPClear:
 		return fmt.Sprintf("bgp reset %s %s %s", req.Name, req.Neighbor, req.Sub)
+	case control.OpRestart:
+		// D340: vgw restart ike, by an admin or the package's trigger.
+		return "restart " + req.Sub + ": " + restartWhich(req.Name)
 	}
 	return ""
 }

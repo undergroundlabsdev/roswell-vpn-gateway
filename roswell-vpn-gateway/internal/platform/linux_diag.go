@@ -138,7 +138,9 @@ func (l *Linux) Journal(ctx context.Context, units []string, lines int) (string,
 	if err != nil {
 		return "", fmt.Errorf("the system journal does not answer: %w", err)
 	}
-	return string(text), nil
+	// The routing daemon repeats a line it refuses, with its password, in
+	// its own log too, and an earlier release did in vgwd's (D363).
+	return hideInJournal(string(text)), nil
 }
 
 // Capture implements Diag. The file is root's alone, and in memory only
@@ -149,6 +151,16 @@ func (l *Linux) Capture(ctx context.Context, device, filter string, packets, sec
 	// tcpdump (AppArmor) lets it write no other.
 	tmp := l.path(captureNew)
 	_ = os.Remove(tmp)
+	// Made here, for root alone, before tcpdump writes to it: tcpdump would
+	// make it readable by every account of the machine for as long as it
+	// runs (D363).
+	made, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if err := made.Close(); err != nil {
+		return "", err
+	}
 	// tcpdump only writes the packets down here; it reads none of them,
 	// so it keeps root's rights to write root's file. The time limit ends
 	// it as a Ctrl-C would, and it then closes the file properly.
@@ -159,9 +171,11 @@ func (l *Linux) Capture(ctx context.Context, device, filter string, packets, sec
 	}
 	out, err := l.run(ctx, argv[0], argv[1:]...)
 	said := strings.TrimSpace(string(out))
-	if _, statErr := os.Stat(tmp); statErr != nil {
+	// A capture without a packet has its head all the same.
+	if st, statErr := os.Stat(tmp); statErr != nil || st.Size() == 0 {
+		_ = os.Remove(tmp)
 		if err == nil {
-			err = statErr
+			err = errors.New("the packet capture wrote nothing")
 		}
 		// tcpdump's own complaint (a filter it cannot read) is the answer.
 		for _, ln := range strings.Split(said, "\n") {

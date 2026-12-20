@@ -84,8 +84,11 @@ type Tag struct {
 type DPD struct {
 	Enabled  bool     `yaml:"enabled"`
 	Interval Duration `yaml:"interval,omitempty"`
-	Timeout  Duration `yaml:"timeout,omitempty"` // IKEv1 only
-	Action   string   `yaml:"action,omitempty"`  // clear | restart | hold
+	// Timeout is IKEv1's (D328): read so that configurations of earlier
+	// releases load, rendered only for IKEv1, no longer in the built-ins
+	// or the web form (D333).
+	Timeout Duration `yaml:"timeout,omitempty"`
+	Action  string   `yaml:"action,omitempty"` // clear | restart | hold
 }
 
 // IKEProfile is an IKE Crypto Profile (Phase 1).
@@ -124,7 +127,12 @@ type IPsecProfile struct {
 	Encryption []string `yaml:"encryption,omitempty"`
 	Integrity  []string `yaml:"integrity,omitempty"`
 	PFSDH      string   `yaml:"pfs_dh,omitempty"` // "" = no PFS
-	Lifetime   Duration `yaml:"lifetime"`
+	// AdditionalKE and PQRequired are the post-quantum key exchange of a
+	// rekey, after the PFS group (RFC 9370 in CREATE_CHILD_SA, D333), as
+	// the IKE profile has them for the IKE SA.
+	AdditionalKE []string `yaml:"additional_ke,omitempty"`
+	PQRequired   bool     `yaml:"pq_required,omitempty"`
+	Lifetime     Duration `yaml:"lifetime"`
 	// LifeBytes / LifePackets: no longer supported (D45: IPSec lifetimes are
 	// time only). Read so older model files load; never rendered; a
 	// profile that still has them gets a warning, and saving it drops them.
@@ -235,6 +243,37 @@ type Gateway struct {
 	RemotePort int         `yaml:"remote_port,omitempty"`
 	Comment    string      `yaml:"comment,omitempty"`
 	Tags       []string    `yaml:"tags,omitempty"`
+	// PeerSignatures, when set, is what the peer's certificate and IKE
+	// signature must be, as strongSwan's remote auth says it
+	// ("mldsa87-identity"); empty: any (D346). Set by the renderer's
+	// caller, never read from a file.
+	PeerSignatures string `yaml:"-"`
+}
+
+// MLDSAPeerAny and MLDSAPeer87 are the constraints on the peer of a VPN
+// Connection whose own certificate is ML-DSA (D346), in strongSwan 6.2's
+// words for remote auth: every signature in the peer's chain and its IKE
+// signature ML-DSA of any level, or ML-DSA-87 alone under a CNSA 2.0
+// profile. ML-DSA signs pure, with the "identity" hash.
+const (
+	MLDSAPeerAny = "mldsa44-identity-mldsa65-identity-mldsa87-identity"
+	MLDSAPeer87  = "mldsa87-identity"
+)
+
+// CNSA2 reports whether an IKE Crypto Profile is a CNSA 2.0 one (D346): it
+// requires ML-KEM-1024, CNSA 2.0's key establishment, as the built-in
+// p1-NSA-CNSA2-GCM-256 and every copy of it do. Profiles carry no mark of
+// the one they were copied from, so what they require decides.
+func (p *IKEProfile) CNSA2() bool {
+	if p == nil || !p.PQRequired {
+		return false
+	}
+	for _, k := range p.AdditionalKE {
+		if k == "mlkem1024" {
+			return true
+		}
+	}
+	return false
 }
 
 // Negotiation modes of an IPSec Tunnel.
@@ -265,8 +304,9 @@ type Tunnel struct {
 type Settings struct {
 	Theme   string   `yaml:"theme,omitempty"`
 	Refresh Duration `yaml:"refresh,omitempty"`
-	// ShowLegacy offers IKEv1 and aggressive mode in the IKE profile
-	// editor (SPEC §14.5: hidden by default).
+	// ShowLegacy offered IKEv1 and aggressive mode in the IKE profile
+	// editor (SPEC §14.5). Neither is offered any more (D328); the setting
+	// is read and has no effect.
 	ShowLegacy bool `yaml:"show_legacy,omitempty"`
 }
 

@@ -128,7 +128,12 @@ func VPN(m *model.Model, gateway string) (File, error) {
 	}
 	w.close()
 	w.open("remote")
-	w.kv("auth", authKeyword(g.Auth.Peer.Method))
+	if g.Auth.Peer.Method == "certificate" && g.PeerSignatures != "" {
+		// What the peer's chain and IKE signature must be (D346).
+		w.kv("auth", g.PeerSignatures)
+	} else {
+		w.kv("auth", authKeyword(g.Auth.Peer.Method))
+	}
 	if g.Auth.Peer.Method == "certificate" {
 		if g.Auth.Peer.CA != "" {
 			w.kv("cacerts", g.Auth.Peer.CA+".pem")
@@ -250,32 +255,35 @@ func ikeProposal(p *model.IKEProfile) string {
 				prf = append(prf, model.PRFFor(h))
 			}
 		}
-		props = append(props, join(aead, prf, p.DH, additionalKE(p)))
+		props = append(props, join(aead, prf, p.DH, additionalKE(p.AdditionalKE, p.PQRequired)))
 	}
 	if len(plain) > 0 {
-		props = append(props, join(plain, p.Integrity, p.PRF, p.DH, additionalKE(p)))
+		props = append(props, join(plain, p.Integrity, p.PRF, p.DH, additionalKE(p.AdditionalKE, p.PQRequired)))
 	}
 	return strings.Join(props, ",")
 }
 
 // additionalKE is the post-quantum key exchange (RFC 9370) as ke1_ entries;
 // ke1_none lets peers without it still connect, unless it is required.
-func additionalKE(p *model.IKEProfile) []string {
+func additionalKE(methods []string, required bool) []string {
 	var out []string
-	for _, k := range p.AdditionalKE {
+	for _, k := range methods {
 		out = append(out, "ke1_"+k)
 	}
-	if len(out) > 0 && !p.PQRequired {
+	if len(out) > 0 && !required {
 		out = append(out, "ke1_none")
 	}
 	return out
 }
 
-// ipsecProposal builds the ESP proposals; GCM needs no integrity.
+// ipsecProposal builds the ESP proposals; GCM needs no integrity. The
+// post-quantum key exchange of a rekey follows the PFS group, as in the
+// IKE proposal (D333); without a PFS group there is none (validation
+// refuses that profile).
 func ipsecProposal(p *model.IPsecProfile) string {
 	var pfs []string
 	if p.PFSDH != "" {
-		pfs = []string{p.PFSDH}
+		pfs = append([]string{p.PFSDH}, additionalKE(p.AdditionalKE, p.PQRequired)...)
 	}
 	aead, plain := splitEnc(p.Encryption)
 	var props []string

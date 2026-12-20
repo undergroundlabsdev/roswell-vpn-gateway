@@ -49,6 +49,12 @@ const (
 	AskDiagAnswer = "diag-answer"
 	AskDiagStart  = "diag-start"
 	AskDiagPoll   = "diag-poll"
+	// The codes of second factors that were used (D363): AskUsedCodesWanted
+	// are those used here that the other member is to be told now, AskUsedCodesSent
+	// says whether it was (a UsedCodesSent), AskUsedCodesIn are those used there.
+	AskUsedCodesWanted = "used-codes-wanted"
+	AskUsedCodesSent   = "used-codes-sent"
+	AskUsedCodesIn     = "used-codes-in"
 	// AskJoined ends a join on the new member: empty for success, else
 	// the reason in words.
 	AskJoined = "joined"
@@ -61,6 +67,20 @@ type ProofQuestion struct {
 	ServerCert string `json:"server_cert"`
 	Role       string `json:"role"`
 	Proof      []byte `json:"proof,omitempty"`
+	From       string `json:"from,omitempty"` // the address it came from
+}
+
+// AccountsOutQuestion asks for the accounts to send, with their SSH keys
+// or without (D362); AccountsSyncedQuestion says that both members hold
+// what has this hash.
+type AccountsOutQuestion struct {
+	AtLeast  int  `json:"at_least"`
+	WithKeys bool `json:"with_keys,omitempty"`
+}
+
+type AccountsSyncedQuestion struct {
+	Hash     string `json:"hash"`
+	WithKeys bool   `json:"with_keys,omitempty"`
 }
 
 // Certificates is a gateway certificate and the certificate of its CA.
@@ -132,6 +152,12 @@ type Status struct {
 	PeerAccountsRevision int    `json:"peer_accounts_revision,omitempty"`
 	AccountsAction       string `json:"accounts_action,omitempty"`
 	AccountsResult       string `json:"accounts_result,omitempty"`
+}
+
+// UsedCodesSent says whether the other member took what it was told.
+type UsedCodesSent struct {
+	OK   bool       `json:"ok"`
+	Used []UsedCode `json:"used"`
 }
 
 // DiagJob is a troubleshooting tool to run on the other member: the

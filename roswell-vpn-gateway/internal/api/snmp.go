@@ -79,7 +79,7 @@ func (s *Server) snmpPut(w http.ResponseWriter, r *http.Request, sess *session) 
 	if !n.Enabled && n.Contact == "" && n.Location == "" && len(n.Managers) == 0 && len(n.Users) == 0 {
 		c.SNMP = nil
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 // snmpUserPut adds a user or replaces one.
@@ -102,6 +102,7 @@ func (s *Server) snmpUserPut(w http.ResponseWriter, r *http.Request, sess *sessi
 	if c.SNMP == nil {
 		c.SNMP = &config.SNMP{}
 	}
+	c.Typed = typed(in.AuthPassword, in.PrivacyPassword)
 	n := config.SNMPUser{Name: in.Name, Comment: in.Comment, Auth: in.Auth, AuthPassword: in.AuthPassword, Privacy: in.Privacy, PrivacyPassword: in.PrivacyPassword}
 	// The defaults are not written out.
 	if n.Auth == config.SNMPAuthSHA256 {
@@ -109,6 +110,10 @@ func (s *Server) snmpUserPut(w http.ResponseWriter, r *http.Request, sess *sessi
 	}
 	if n.Privacy == config.SNMPPrivAES128 {
 		n.Privacy = ""
+	}
+	if same := (&config.Config{SNMP: &config.SNMP{Users: []config.SNMPUser{n}}}).SameTypedSecrets(); len(same) > 0 {
+		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": same})
+		return
 	}
 	found := false
 	for i := range c.SNMP.Users {
@@ -132,7 +137,7 @@ func (s *Server) snmpUserPut(w http.ResponseWriter, r *http.Request, sess *sessi
 		}
 		c.SNMP.Users = append(c.SNMP.Users, n)
 	}
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }
 
 func (s *Server) snmpUserDelete(w http.ResponseWriter, r *http.Request, sess *session) {
@@ -159,5 +164,5 @@ func (s *Server) snmpUserDelete(w http.ResponseWriter, r *http.Request, sess *se
 		return
 	}
 	c.SNMP.Users = kept
-	s.store(w, c)
+	s.store(w, r, sess, c)
 }

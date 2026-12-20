@@ -31,6 +31,7 @@
 {{end}}
 {{if eq $.Tab "ipv4"}}
 <div class="card flush">
+  {{if .RoutesMore}}<p class="note warn">{{.RoutesMore}} more paths are not shown: a table is listed up to 2000 of them, with a share for each neighbor. A neighbor's own page has its number of prefixes; a prefix limit bounds what it may send.</p>{{end}}
   {{$rs := .Of "ipv4"}}{{if $rs}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Path</th><th>Next hop</th><th>From</th><th>AS path</th><th>Origin</th><th class="num">Local preference</th><th class="num">MED</th><th class="num">Weight</th></tr></thead>
@@ -47,6 +48,7 @@
 {{end}}
 {{if eq $.Tab "ipv6"}}
 <div class="card flush">
+  {{if .RoutesMore}}<p class="note warn">{{.RoutesMore}} more paths are not shown: a table is listed up to 2000 of them, with a share for each neighbor. A neighbor's own page has its number of prefixes; a prefix limit bounds what it may send.</p>{{end}}
   {{$rs := .Of "ipv6"}}{{if $rs}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Path</th><th>Next hop</th><th>From</th><th>AS path</th><th>Origin</th><th class="num">Local preference</th><th class="num">MED</th><th class="num">Weight</th></tr></thead>

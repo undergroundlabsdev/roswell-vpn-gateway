@@ -9,8 +9,10 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="text">Candidate configuration</label>
   <textarea class="big" id="text" name="text" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not .CanWrite}} readonly{{end}}>{{.Text}}</textarea>
-  <p class="hint">Pre-shared keys are shown as <code>********</code>. Leave that in place to keep a key, or type a new one.</p>
+  <p class="hint">Pre-shared keys are shown as <code>********</code>. Leave that in place to keep a key, or type a new one. A key that is kept stays only for the peer addresses and identities it was entered for.</p>
   {{if .CanWrite}}
+  {{if .AskPassword}}<label for="password">Password of your account</label>
+  <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" autofocus>{{end}}
   <div class="actions">
     <button type="submit" name="action" value="save">Save</button>
     <button class="quiet" type="submit" name="action" value="commit">Save and commit</button>

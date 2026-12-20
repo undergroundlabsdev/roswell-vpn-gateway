@@ -15,6 +15,7 @@ package ldapauth
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -54,7 +55,12 @@ type Server struct {
 
 // Result is what the directory said about an admin.
 type Result struct {
-	DN     string
+	DN string
+	// ID is the entry's unique ID, which the directory never gives to
+	// another entry ("" when it gives none), and Names its values of the
+	// login attribute (D361).
+	ID     string
+	Names  []string
 	Groups []string // distinguished names, sorted
 	Server string   // the server that answered
 }
@@ -138,6 +144,24 @@ func dial(s Settings, srv Server, pool *x509.CertPool) (*ldap.Conn, error) {
 	return conn, nil
 }
 
+// idAttributes hold an entry's unique ID: RFC 4530 (OpenLDAP), Active
+// Directory, 389 Directory Server.
+var idAttributes = []string{"entryUUID", "objectGUID", "nsUniqueId"}
+
+func uniqueID(e *ldap.Entry) string {
+	for _, name := range idAttributes {
+		for _, a := range e.Attributes {
+			if strings.EqualFold(a.Name, name) && len(a.ByteValues) == 1 && len(a.ByteValues[0]) > 0 {
+				if name == "objectGUID" { // 16 bytes, not text
+					return name + "=" + hex.EncodeToString(a.ByteValues[0])
+				}
+				return name + "=" + strings.ToLower(string(a.ByteValues[0]))
+			}
+		}
+	}
+	return ""
+}
+
 // ask is one conversation with one server. The second result says in
 // words why a name was not accepted, for the log.
 func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result, string, error) {
@@ -151,21 +175,43 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 	}
 	filter := "(" + s.LoginAttribute + "=" + ldap.EscapeFilter(name) + ")"
 	found, err := conn.Search(ldap.NewSearchRequest(s.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, int(s.Timeout.Seconds()), false,
-		filter, []string{"memberOf", s.LoginAttribute}, nil))
+		filter, append(append([]string{"memberOf", s.LoginAttribute}, idAttributes...), stateAttributes...), nil))
+	// A name that is nobody's is refused after the same steps as a wrong
+	// password (D361): the groups of an entry that does not exist, and a
+	// bind as it.
+	var entry *ldap.Entry
+	nobody := ""
 	switch {
 	case err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded):
-		return Result{}, "more than one entry has " + filter, ErrCredentials
+		nobody = "more than one entry has " + filter
 	case err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject):
 		return Result{}, "", &Unreachable{"the base " + s.BaseDN + " does not exist in the directory"}
 	case err != nil:
 		return Result{}, "", &Unreachable{"search below " + s.BaseDN + ": " + err.Error()}
 	case len(found.Entries) == 0:
-		return Result{}, "no entry has " + filter + " below " + s.BaseDN, ErrCredentials
+		nobody = "no entry has " + filter + " below " + s.BaseDN
 	case len(found.Entries) > 1:
-		return Result{}, "more than one entry has " + filter, ErrCredentials
+		nobody = "more than one entry has " + filter
+	default:
+		entry = found.Entries[0]
 	}
-	entry := found.Entries[0]
-	res := Result{DN: entry.DN}
+	unknown := nobody != ""
+	if unknown {
+		if !prove {
+			return Result{}, nobody, ErrCredentials
+		}
+		entry = ldap.NewEntry("cn=roswell-no-such-admin,"+s.BaseDN, nil)
+		password = "no password of anybody"
+	}
+	res := Result{DN: entry.DN, ID: uniqueID(entry), Names: entry.GetEqualFoldAttributeValues(s.LoginAttribute)}
+	// An entry that may not be used keeps its groups: without this, only
+	// a bind would tell, and a look at who is still an admin makes none.
+	if why := unusable(entry, now(), prove); why != "" {
+		if why = "the directory says that " + entry.DN + " " + why; !prove {
+			return res, why, ErrCredentials
+		}
+		nobody = why
+	}
 	groups := map[string]bool{}
 	for _, g := range entry.GetAttributeValues("memberOf") {
 		groups[g] = true
@@ -205,7 +251,14 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 	if !prove {
 		return res, "", nil
 	}
-	if err := conn.Bind(entry.DN, password); err != nil {
+	err = conn.Bind(entry.DN, password)
+	if nobody != "" {
+		if unknown {
+			res = Result{}
+		}
+		return res, nobody, ErrCredentials
+	}
+	if err != nil {
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
 			return res, "wrong password for " + entry.DN, ErrCredentials
 		}

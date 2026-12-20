@@ -49,7 +49,7 @@ func Render(c *config.Config, n Names) (text string, skipped []string) {
 		}
 		inst := n.Instance(ref.Parent())
 		for _, g := range in.Gateways {
-			gw, err := netip.ParseAddr(g)
+			gw, err := config.ParseAddr(g)
 			if err != nil {
 				continue
 			}
@@ -93,7 +93,11 @@ func Render(c *config.Config, n Names) (text string, skipped []string) {
 				}
 				hop = dev
 				if r.NextHop == config.NextHopIP {
-					hop = r.Gateway + " " + dev
+					gw, err := config.ParseAddr(r.Gateway)
+					if err != nil {
+						continue
+					}
+					hop = gw.String() + " " + dev
 				}
 			}
 			blocks[n.Instance(v.Name)] = append(blocks[n.Instance(v.Name)], fmt.Sprintf(" %s %s %s %d", kw, dst, hop, distance))
@@ -279,7 +283,7 @@ func Render(c *config.Config, n Names) (text string, skipped []string) {
 		}
 		for i := range g.Neighbors {
 			nb := &g.Neighbors[i]
-			a, err := netip.ParseAddr(nb.Address)
+			a, err := config.ParseAddr(nb.Address)
 			if err != nil {
 				continue
 			}

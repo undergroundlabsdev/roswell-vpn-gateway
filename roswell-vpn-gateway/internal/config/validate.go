@@ -73,6 +73,7 @@ func (c *Config) Validate() []Problem {
 	// Connection that names them fails.
 
 	c.validateSystem(&vd.ps)
+	c.validateWeb(&vd.ps)
 
 	sort.SliceStable(vd.ps, func(i, j int) bool { return vd.ps[i].Where < vd.ps[j].Where })
 	return vd.ps
@@ -113,7 +114,7 @@ func (vd *validation) virtualRouters() {
 	for _, n := range c.Management.AdminNetworks {
 		p, err := netip.ParsePrefix(n)
 		if err != nil {
-			ps.add("management", "admin network %q is not a network, such as 10.30.0.0/16", n)
+			ps.add("management", "admin network %q is not a network, such as 172.30.0.0/16", n)
 		} else if p != p.Masked() {
 			ps.add("management", "admin network %s has host bits set; did you mean %s?", n, p.Masked())
 		}
@@ -161,7 +162,7 @@ func (vd *validation) interfaces() {
 			}
 			fam := map[bool]bool{}
 			for _, g := range in.Gateways {
-				a, err := netip.ParseAddr(g)
+				a, err := ParseAddr(g)
 				if err != nil {
 					ps.add(where, "gateway %q is not an IP address", g)
 					continue
@@ -274,7 +275,7 @@ func (vd *validation) staticRoutes() {
 					ps.add(where, "interface %q is not an interface of this Virtual Router", r.Interface)
 				}
 				if r.NextHop == NextHopIP {
-					gw, err := netip.ParseAddr(r.Gateway)
+					gw, err := ParseAddr(r.Gateway)
 					if err != nil {
 						ps.add(where, "gateway %q is not an IP address", r.Gateway)
 					} else if gw.Is4() != dst.Addr().Is4() {
@@ -380,7 +381,7 @@ func (vd *validation) natRules() {
 				if n.Side != "" && n.Side != NATLocal {
 					ps.add(where, "a port rule always translates this site's addresses; remove the side")
 				}
-				a, err := netip.ParseAddr(n.SeenAs)
+				a, err := ParseAddr(n.SeenAs)
 				switch {
 				case err != nil:
 					ps.add(where, "\"seen as\" %q is not an IP address; a port rule hides the network behind one address", n.SeenAs)
@@ -891,7 +892,7 @@ func (vd *validation) bgp() {
 			ps.add(where, "BGP is enabled and needs the AS number of this gateway, 1 to 4294967295")
 		}
 		if b.RouterID != "" {
-			if a, err := netip.ParseAddr(b.RouterID); err != nil || !a.Is4() {
+			if a, err := ParseAddr(b.RouterID); err != nil || !a.Is4() {
 				ps.add(where, "router ID %q must be written like an IPv4 address, such as 10.255.0.1", b.RouterID)
 			}
 		}
@@ -1007,7 +1008,7 @@ func (vd *validation) bgp() {
 				ps.add(nw, "update source %q is not an interface of this Virtual Router", n.UpdateSource)
 			}
 			if a := opt.Str("update_source_address"); a != "" {
-				if _, err := netip.ParseAddr(a); err != nil {
+				if _, err := ParseAddr(a); err != nil {
 					ps.add(nw, "the source address %q is not an IP address", a)
 				} else if n.UpdateSource != "" {
 					ps.add(nw, "give a source interface or a source address, not both")
@@ -1065,7 +1066,7 @@ func (vd *validation) bgp() {
 		for i := range b.Neighbors {
 			n := &b.Neighbors[i]
 			nw := where + " neighbor " + n.ID()
-			a, err := netip.ParseAddr(n.Address)
+			a, err := ParseAddr(n.Address)
 			if err != nil {
 				ps.add(nw, "the address is not an IP address")
 				continue
@@ -1160,7 +1161,7 @@ func (vd *validation) ospf() {
 			}
 		}
 		if o.RouterID != "" {
-			if a, err := netip.ParseAddr(o.RouterID); err != nil || !a.Is4() {
+			if a, err := ParseAddr(o.RouterID); err != nil || !a.Is4() {
 				ps.add(where, "router ID %q must be written like an IPv4 address, such as 10.255.0.1", o.RouterID)
 			}
 		}
@@ -1326,7 +1327,7 @@ func (vd *validation) vpnConnections() {
 		// Local end: the Local Address is exactly one address of the
 		// chosen Outside interface (D104).
 		oaddrs, ok := outside[v.OutsideInterface]
-		local, lerr := netip.ParseAddr(v.LocalAddress)
+		local, lerr := ParseAddr(v.LocalAddress)
 		switch {
 		case v.unplaced:
 			// This gateway has no end of its own for the VPN Connection
@@ -1370,7 +1371,7 @@ func (vd *validation) vpnConnections() {
 		}
 		for _, name := range v.PeerAddresses {
 			peerValue := c.Peer(name)
-			peer, perr := netip.ParseAddr(peerValue)
+			peer, perr := ParseAddr(peerValue)
 			peerName := perr != nil && IsHostName(peerValue)
 			switch {
 			case perr != nil && !peerName && c.Address(name) != nil:
@@ -1414,12 +1415,12 @@ func (vd *validation) vpnConnections() {
 			if len(v.Auth.PSK) < 8 {
 				ps.add(where, "the pre-shared key must have at least 8 characters")
 			}
+			// That the two are not the same is looked at where they are typed
+			// (SameTypedSecrets): said here, it would tell who types one
+			// whether it is the other, which is stored.
 			if k := v.Auth.PeerPSK; k != "" {
-				switch {
-				case len(k) < 8:
+				if len(k) < 8 {
 					ps.add(where, "the pre-shared key the peer sends must have at least 8 characters")
-				case k == v.Auth.PSK && k != Redacted:
-					ps.add(where, "the two pre-shared keys are the same; give one key")
 				}
 				if ike != nil && ike.Version != 2 {
 					ps.add(where, "a pre-shared key for each direction needs an IKE Crypto Profile of IKEv2 only; IKEv1 has one key for both")
@@ -1547,11 +1548,17 @@ const (
 // ValidateAll checks the configuration as every gateway that has a section
 // in it sees it, and the file as a whole. For a configuration without
 // sections, or with one, it is Validate. A problem that another gateway
-// would have is told with that gateway's name.
+// would have is told with that gateway's name; one that this gateway has
+// as well, word for word (a fault in something both share, such as a
+// crypto profile), is told once, without a name (D339).
 func (c *Config) ValidateAll() []Problem {
 	ps := c.Validate()
 	if c.origin == nil {
 		return ps
+	}
+	own := map[Problem]bool{}
+	for _, p := range ps {
+		own[p] = true
 	}
 	ps = append(ps, c.origin.misplaced()...)
 	whole := c.origin.with(c.gateway, c.gatewayName, c)
@@ -1560,6 +1567,9 @@ func (c *Config) ValidateAll() []Problem {
 			continue
 		}
 		for _, p := range whole.View(g.UUID, g.Name).Validate() {
+			if own[p] {
+				continue
+			}
 			ps = append(ps, Problem{Where: "Gateway " + g.label() + ", " + p.Where, Text: p.Text})
 		}
 	}

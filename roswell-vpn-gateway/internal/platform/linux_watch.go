@@ -11,16 +11,16 @@ import (
 	"roswell-vpn-gateway/internal/watch"
 )
 
-// The watch (D315) runs the minor daemons vgwd wants and watches the
-// services vgwd starts; vgwd says which in the watch's file.
+// The watchdog (D315) runs the minor daemons vgwd wants and watches the
+// services vgwd starts; vgwd says which in the watchdog's file.
 
-// wantDaemon has the watch run a minor daemon, or stop it (no Argv). It
+// wantDaemon has the watchdog run a minor daemon, or stop it (no Argv). It
 // reports whether that changed anything.
 func (l *Linux) wantDaemon(d watch.Daemon) (bool, error) {
 	return watch.UpdateWant(l.SysRoot, func(w *watch.Want) { w.SetDaemon(d) })
 }
 
-// wantService has the watch watch a service vgwd started, or no longer.
+// wantService has the watchdog watch a service vgwd started, or no longer.
 func (l *Linux) wantService(s watch.Service, on bool) error {
 	_, err := watch.UpdateWant(l.SysRoot, func(w *watch.Want) { w.SetService(s, on) })
 	return err

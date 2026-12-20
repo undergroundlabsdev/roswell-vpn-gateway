@@ -97,13 +97,13 @@
     {{if eq .Form.AuthMode "psk"}}
       <div><label for="psk">Pre-shared key</label>
         <input id="psk" name="psk" type="password" value="" autocomplete="new-password" placeholder="{{if .HasKey}}unchanged; type to replace{{else}}at least 8 characters{{end}}">
-        <p class="hint">The same key must be set on the peer. It is never shown again once saved.</p></div>
+        <p class="hint">The same key must be set on the peer. It is never shown again once saved. With another peer address or identity it is entered again: a key that is kept stays with the peer it was entered for.</p></div>
     {{else if eq .Form.AuthMode "psk2"}}
       <div><label for="psk">Key this gateway sends</label>
         <input id="psk" name="psk" type="password" value="" autocomplete="new-password" placeholder="{{if .HasKey}}unchanged; type to replace{{else}}at least 8 characters{{end}}"></div>
       <div><label for="peerpsk">Key the peer sends</label>
         <input id="peerpsk" name="peer_psk" type="password" value="" autocomplete="new-password" placeholder="{{if .HasPeerKey}}unchanged; type to replace{{else}}at least 8 characters{{end}}">
-        <p class="hint">For a peer set up with a key for each direction (IKEv2 only). Not stronger than one key: this gateway also takes the peer when it sends this gateway's key. Neither is shown again once saved.</p></div>
+        <p class="hint">For a peer set up with a key for each direction (IKEv2 only). Not stronger than one key: this gateway also takes the peer when it sends this gateway's key. Neither is shown again once saved, and both are entered again with another peer address or identity.</p></div>
     {{end}}
     </div>
     <div class="grid">

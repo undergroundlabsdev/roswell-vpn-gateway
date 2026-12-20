@@ -290,8 +290,9 @@ func interpreter(exe string) []string {
 // it runs (D297): the network (ip, nft, the routing daemon's shell, ping,
 // traceroute, tcpdump), the files it writes for the daemons and owns for
 // their users, starting processes as other users, the routing instance of
-// a troubleshooting tool (ip vrf exec: SYS_ADMIN and BPF), encrypted swap
-// (cryptsetup locks its memory, swapon), the package lists (apt-get).
+// a troubleshooting tool (ip vrf exec: SYS_ADMIN and BPF), giving
+// encrypted swap back at an undo (cryptsetup locks its memory, swapoff;
+// systemd opens it at boot, D327), the package lists (apt-get).
 // Everything else (loading kernel modules, raw I/O, the clock, rebooting,
 // changing the mandatory access control) is out of reach of vgwd and of
 // anything it starts.

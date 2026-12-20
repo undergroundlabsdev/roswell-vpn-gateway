@@ -27,7 +27,9 @@ import (
 	"time"
 
 	"roswell-vpn-gateway/internal/cluster"
+	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/plain"
 	"roswell-vpn-gateway/internal/platform"
 )
 
@@ -63,8 +65,8 @@ func (r root) Proof(exp []byte, cert, role string) (out []byte, err error) {
 	return
 }
 
-func (r root) Verify(exp []byte, cert, role string, proof []byte) (token string, err error) {
-	err = r.ask(cluster.AskVerify, cluster.ProofQuestion{Exporter: exp, ServerCert: cert, Role: role, Proof: proof}, &token)
+func (r root) Verify(exp []byte, cert, role string, proof []byte, from string) (token string, err error) {
+	err = r.ask(cluster.AskVerify, cluster.ProofQuestion{Exporter: exp, ServerCert: cert, Role: role, Proof: proof, From: from}, &token)
 	return
 }
 
@@ -110,8 +112,8 @@ func (r root) PKIIn(b cluster.PKIBundle) (result string, err error) {
 
 func (r root) PKISynced(hash string) error { return r.ask(cluster.AskPKISynced, hash, nil) }
 
-func (r root) AccountsOut(atLeast int) (b cluster.AccountsBundle, err error) {
-	err = r.ask(cluster.AskAccountsOut, atLeast, &b)
+func (r root) AccountsOut(atLeast int, withKeys bool) (b cluster.AccountsBundle, err error) {
+	err = r.ask(cluster.AskAccountsOut, cluster.AccountsOutQuestion{AtLeast: atLeast, WithKeys: withKeys}, &b)
 	return
 }
 
@@ -120,7 +122,9 @@ func (r root) AccountsIn(b cluster.AccountsBundle) (result string, err error) {
 	return
 }
 
-func (r root) AccountsSynced(hash string) error { return r.ask(cluster.AskAccountsSynced, hash, nil) }
+func (r root) AccountsSynced(hash string, withKeys bool) error {
+	return r.ask(cluster.AskAccountsSynced, cluster.AccountsSyncedQuestion{Hash: hash, WithKeys: withKeys}, nil)
+}
 
 func (r root) StatusOut() (b []byte, err error) { err = r.ask(cluster.AskStatusOut, nil, &b); return }
 
@@ -157,6 +161,10 @@ func (r root) DiagOut(request []byte) ([]byte, error) {
 	return nil, errors.New("the tool did not end in time")
 }
 
+func (r root) UsedCodesIn(used []cluster.UsedCode) error {
+	return r.ask(cluster.AskUsedCodesIn, used, nil)
+}
+
 // statusWanted asks whether an admin wants the other member's status now.
 func (r root) statusWanted() (yes bool) { _ = r.ask(cluster.AskStatusWanted, nil, &yes); return }
 
@@ -173,12 +181,14 @@ func main() {
 	nets := flag.String("from", "", "enrol: the management subnets a new member may come from, comma separated")
 	every := flag.Duration("every", 15*time.Second, "member: how often the other member is visited")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	complete.Flags(flag.CommandLine) // the shell's completion (D337)
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
 		return
 	}
 	log.SetFlags(0)
+	log.SetOutput(plain.Log(os.Stderr)) // an entry is one line (D363)
 	lx := platform.NewLinux()
 	if lx.IsRoot() {
 		log.Fatal("vgw-cluster must not run as root; vgwd starts it")
@@ -232,18 +242,24 @@ func main() {
 		}
 		log.Printf("version %s awaiting a new member", version)
 		cfg := cluster.EnrolConfig(own)
+		var gate cluster.Gate
 		for {
 			raw, err := ln.Accept()
 			if err != nil {
 				log.Fatalf("accept: %v", err)
 			}
-			// One at a time: there is one new member, and each attempt is counted.
-			func() {
+			// One at a time from each address; each attempt is counted.
+			go func() {
 				defer raw.Close()
 				if !within(raw.RemoteAddr(), from) {
 					log.Printf("refused %s: not in the management network", raw.RemoteAddr())
 					return
 				}
+				leave, ok := gate.Enter(cluster.Host(raw.RemoteAddr()))
+				if !ok {
+					return
+				}
+				defer leave()
 				if err := cluster.ServeEnrol(tls.Server(raw, cfg), leaf, r); err != nil {
 					log.Printf("join from %s refused: %v", raw.RemoteAddr(), err)
 					return
@@ -297,6 +313,22 @@ func main() {
 					}
 					_ = r.askFor(cluster.AskDiagAnswer, ans, nil, time.Minute)
 				}()
+			}
+		}()
+		// A code of a second factor used here is told to the other member at
+		// once (D363), whatever else is going on between the two.
+		go func() {
+			for {
+				time.Sleep(300 * time.Millisecond)
+				var used []cluster.UsedCode
+				if err := r.ask(cluster.AskUsedCodesWanted, nil, &used); err != nil || len(used) == 0 {
+					continue
+				}
+				err := cluster.SendUsedCodes(peerAddrsNow(), own, ca, *peerUUID, r, used)
+				if err != nil {
+					log.Printf("the other member was not told of a code that was used here, and is told again: %v", err)
+				}
+				_ = r.ask(cluster.AskUsedCodesSent, cluster.UsedCodesSent{OK: err == nil, Used: used}, nil)
 			}
 		}()
 		// Right after a join the other member is still changing over from
