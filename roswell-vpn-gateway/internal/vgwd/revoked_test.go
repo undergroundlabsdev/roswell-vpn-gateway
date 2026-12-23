@@ -136,7 +136,7 @@ func TestAnImportedCRLClosesTunnels(t *testing.T) {
 	if send(1); left(f) != "1 2" {
 		t.Errorf("an empty list closed tunnels: left %s", left(f))
 	}
-	if r := send(2, 99); left(f) != "2" || !strings.Contains(strings.Join(r.Report, " "), "cannot be told") {
+	if r := send(2, 99); left(f) != "2" || !strings.Contains(strings.Join(r.Report, " "), "the gateway cannot tell which certificate this peer showed") {
 		t.Errorf("a new entry: left %s, %q", left(f), r.Report)
 	}
 	f.SAs["VR-OUT-0001"] = append(f.SAs["VR-OUT-0001"], sa(3, "site-b", "x.partner.example"))
@@ -173,7 +173,7 @@ func TestARevocationOfAPinnedCertificate(t *testing.T) {
 	if r := d.handlePKI(control.Request{Sub: control.PKIRevoke, CA: "site-ca", Name: issued[3].Serial}); !r.OK || left(f) != "1" || len(r.Report) != 0 {
 		t.Errorf("another's certificate: %+v, left %q", r, left(f))
 	}
-	if r := d.handlePKI(control.Request{Sub: control.PKIRevoke, CA: "site-ca", Name: issued[2].Serial}); !r.OK || left(f) != "" || !strings.Contains(strings.Join(r.Report, " "), "names this very certificate") {
+	if r := d.handlePKI(control.Request{Sub: control.PKIRevoke, CA: "site-ca", Name: issued[2].Serial}); !r.OK || left(f) != "" || !strings.Contains(strings.Join(r.Report, " "), "names this certificate (peer-a) as the certificate of its peer") {
 		t.Errorf("its own: %+v, left %q", r, left(f))
 	}
 }

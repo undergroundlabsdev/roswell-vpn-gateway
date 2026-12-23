@@ -108,7 +108,7 @@ func (s *Server) radiusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.RADIUS, p.Tab = s.radiusLoad(tok, &p), "radius"
 	s.render(w, http.StatusOK, "radius.html", p)

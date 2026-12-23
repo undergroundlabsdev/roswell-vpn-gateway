@@ -133,7 +133,7 @@ func TestTheTextOfRolesBelowSuperuser(t *testing.T) {
 					t.Errorf("%s, %s configuration: %s shown: %v", role, which, s, strings.Contains(text, s))
 				}
 			}
-			if strings.Contains(text, "# admin_authentication") != (role != accounts.RoleSuperuser) && which != "revision?id=x" {
+			if strings.Contains(text, config.NotShown) != (role != accounts.RoleSuperuser) && which != "revision?id=x" {
 				t.Errorf("%s: is told of what is not shown: %v", role, role == accounts.RoleSuperuser)
 			}
 		}
@@ -180,13 +180,13 @@ func TestTheTextOfRolesBelowSuperuser(t *testing.T) {
 		t.Errorf("%v", answers)
 	}
 	// F36, F77: nor the pictures and the notice of the login page.
-	for _, part := range []string{"login_images:", "login_notice:"} {
+	for part, said := range map[string]string{"login_images:": "only a superuser can change the pictures of the login page", "login_notice:": "only a superuser can change the login notice"} {
 		i := strings.Index(text, part)
 		j := i + strings.Index(text[i:], "\n") + 1
 		for strings.HasPrefix(text[j:], " ") {
 			j += strings.Index(text[j:], "\n") + 1
 		}
-		if out := put(text[:i] + text[j:]); out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "only a superuser can change the login") {
+		if out := put(text[:i] + text[j:]); out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), said) {
 			t.Errorf("%s taken out: %v", part, out)
 		}
 	}
@@ -339,7 +339,7 @@ func TestATypedSecretIsAlwaysAChange(t *testing.T) {
 		t.Errorf("two keys typed alike: %v", out)
 	}
 	u := map[string]any{"name": "nms", "auth_password": "one-and-the-same", "privacy_password": "one-and-the-same"}
-	if _, out := e.call(webUID, "PUT", "/api/v1/snmp/users/nms", tok, u); out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "must differ") {
+	if _, out := e.call(webUID, "PUT", "/api/v1/snmp/users/nms", tok, u); out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "must be different") {
 		t.Errorf("two passphrases typed alike: %v", out)
 	}
 	// The question for the password does not tell either.
@@ -530,7 +530,7 @@ func TestAKeptKeyIsNotLedElsewhere(t *testing.T) {
 	}
 	for what, change := range map[string]map[string]any{"the peer's address": {"peer_address": "198.51.100.66"}, "the peer's identity": {"peer_id_type": "fqdn", "peer_id": "x.example.com"},
 		"one's own identity": {"local_id_type": "fqdn", "local_id": "x.example.com"}} {
-		if out := vpn(change); out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "enter its pre-shared key again") {
+		if out := vpn(change); out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "type its pre-shared key again") {
 			t.Errorf("%s: %v", what, out)
 		}
 		change["psk"] = "a-key-that-was-typed"
@@ -543,7 +543,7 @@ func TestAKeptKeyIsNotLedElsewhere(t *testing.T) {
 		t.Errorf("a comment: %v", out)
 	}
 	addr := map[string]any{"name": "site-b-gw", "value": "198.51.100.66"}
-	if _, out := e.call(webUID, "PUT", "/api/v1/addresses/site-b-gw", tok, addr); out["saved"] != true || !strings.Contains(fmt.Sprint(out["problems"]), "VPN Connection site-b: its peer is at another address now") || key() != "" {
+	if _, out := e.call(webUID, "PUT", "/api/v1/addresses/site-b-gw", tok, addr); out["saved"] != true || !strings.Contains(fmt.Sprint(out["problems"]), "VPN Connection site-b: the peer has a different address now") || key() != "" {
 		t.Errorf("the address object: %v", out)
 	}
 	if out := vpn(map[string]any{"psk": config.Redacted}); out["saved"] != false {
@@ -637,7 +637,7 @@ func TestAKeptKeyIsNotLedElsewhereInTwoSteps(t *testing.T) {
 	const out1, addr, other = "OUT-0001", "192.0.2.1", "x.example.com"
 	refused := func(what string, out map[string]any) {
 		t.Helper()
-		if out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "enter its pre-shared key again") {
+		if out["saved"] != false || !strings.Contains(fmt.Sprint(out["problems"]), "type its pre-shared key again") {
 			t.Errorf("%s: %v", what, out)
 		}
 	}

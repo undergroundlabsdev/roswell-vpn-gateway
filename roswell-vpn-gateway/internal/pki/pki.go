@@ -142,9 +142,9 @@ func KeyText(keyType string) string {
 func sameFamily(parent *x509.Certificate, pq bool, what string) error {
 	switch {
 	case PostQuantum(parent.PublicKey) && !pq:
-		return fmt.Errorf("this CA has a post-quantum key (%s): it signs only ML-DSA keys, not %s", PublicKeyType(parent.PublicKey), what)
+		return fmt.Errorf("this CA has a post-quantum key (%s). It signs only ML-DSA keys, not %s", PublicKeyType(parent.PublicKey), what)
 	case !PostQuantum(parent.PublicKey) && pq:
-		return fmt.Errorf("this CA has an %s key: it signs no post-quantum key (%s); use a CA with an ML-DSA key", PublicKeyType(parent.PublicKey), what)
+		return fmt.Errorf("this CA has an %s key. It does not sign a post-quantum key (%s). Use a CA with an ML-DSA key", PublicKeyType(parent.PublicKey), what)
 	}
 	return nil
 }
@@ -194,7 +194,7 @@ func GenerateKey(k KeyType) (crypto.Signer, error) {
 		return mldsa.GenerateKey(mldsaParams[k]())
 	case MLDSA44:
 		// Read where it comes from elsewhere, never made (D346).
-		return nil, errors.New("ML-DSA-44 keys are not made here: choose ML-DSA-65 or ML-DSA-87")
+		return nil, errors.New("the gateway does not make ML-DSA-44 keys. Select ML-DSA-65 or ML-DSA-87")
 	}
 	return nil, fmt.Errorf("unknown key type %q", k)
 }
@@ -213,7 +213,7 @@ func ParseKey(data []byte) (crypto.Signer, error) {
 	der := data
 	if b := firstPEM(data, "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY"); b != nil {
 		if x509.IsEncryptedPEMBlock(b) { //nolint:staticcheck // detecting legacy encryption only
-			return nil, errors.New("encrypted private keys are not supported; remove the passphrase first")
+			return nil, errors.New("encrypted private keys are not supported. Remove the passphrase first")
 		}
 		der = b.Bytes
 	}
@@ -231,7 +231,7 @@ func ParseKey(data []byte) (crypto.Signer, error) {
 	if k, err := x509.ParseECPrivateKey(der); err == nil {
 		return k, nil
 	}
-	return nil, errors.New("no usable private key found (PKCS#8, PKCS#1 or EC, PEM or DER)")
+	return nil, errors.New("the gateway did not find a usable private key (PKCS#8, PKCS#1 or EC, PEM or DER)")
 }
 
 // An ML-DSA private key in PKCS#8 (RFC 9881) holds the seed alone
@@ -272,11 +272,11 @@ func parseMLDSAKey(der []byte) (key crypto.Signer, isML bool, err error) {
 		// and an expanded key of two keys are refused.
 		pub := k.PublicKey().Bytes()
 		if len(both.Expanded) < 32 || !bytes.Equal(both.Expanded[:32], pub[:32]) {
-			return nil, true, errors.New("the ML-DSA key's seed and its expanded form do not belong together")
+			return nil, true, errors.New("the seed and the expanded form of the ML-DSA key are not from the same key")
 		}
 		return k, true, nil
 	}
-	return nil, true, errors.New("the ML-DSA key holds no seed (only its expanded form), which the gateway cannot use: save it with its seed (OpenSSL 3.5: openssl pkey -provparam ml-dsa.output_formats=seed-only)")
+	return nil, true, errors.New("the ML-DSA key does not contain a seed (only its expanded form). The gateway cannot use this key. Save the key with its seed (OpenSSL 3.5: openssl pkey -provparam ml-dsa.output_formats=seed-only)")
 }
 
 func firstPEM(data []byte, types ...string) *pem.Block {
@@ -334,7 +334,7 @@ func ParseCerts(data []byte) ([]*x509.Certificate, error) {
 	}
 	if found {
 		if len(out) == 0 {
-			return nil, errors.New("no certificates in the PEM data")
+			return nil, errors.New("the PEM data does not contain certificates")
 		}
 		return out, nil
 	}
@@ -344,7 +344,7 @@ func ParseCerts(data []byte) ([]*x509.Certificate, error) {
 	if cs, err := parsePKCS7(data); err == nil {
 		return cs, nil
 	}
-	return nil, errors.New("no certificates found (PEM, DER or PKCS#7)")
+	return nil, errors.New("the gateway did not find certificates (PEM, DER or PKCS#7)")
 }
 
 // PKCS#7 / CMS SignedData, certificates only (RFC 2315 §9.1).
@@ -370,14 +370,14 @@ func parsePKCS7(der []byte) ([]*x509.Certificate, error) {
 		return nil, fmt.Errorf("PKCS#7: %w", err)
 	}
 	if !ci.ContentType.Equal(oidSignedData) {
-		return nil, errors.New("PKCS#7: not SignedData")
+		return nil, errors.New("PKCS#7: the data is not SignedData")
 	}
 	var sd signedData
 	if _, err := asn1.Unmarshal(ci.Content.Bytes, &sd); err != nil {
 		return nil, fmt.Errorf("PKCS#7 SignedData: %w", err)
 	}
 	if len(sd.Certificates.Bytes) == 0 {
-		return nil, errors.New("PKCS#7: no certificates")
+		return nil, errors.New("PKCS#7: the data does not contain certificates")
 	}
 	return x509.ParseCertificates(sd.Certificates.Bytes)
 }
@@ -492,7 +492,7 @@ func sign(tmpl, parent *x509.Certificate, parentKey crypto.Signer, pub crypto.Pu
 		return nil, err
 	}
 	if now.After(parent.NotAfter) {
-		return nil, errors.New("the issuing CA has expired")
+		return nil, errors.New("the issuing CA is expired")
 	}
 	if tmpl.NotAfter.After(parent.NotAfter) {
 		tmpl.NotAfter = parent.NotAfter // never outlive the issuer
@@ -701,11 +701,11 @@ func Verify(cert *x509.Certificate, intermediates, roots []*x509.Certificate, no
 func ParsePKCS12(data []byte, password string) (crypto.Signer, *x509.Certificate, []*x509.Certificate, error) {
 	k, c, chain, err := pkcs12.DecodeChain(data, password)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("PKCS#12: %w (wrong passphrase?)", err)
+		return nil, nil, nil, fmt.Errorf("PKCS#12: %w (it is possible that the passphrase is wrong)", err)
 	}
 	s, ok := k.(crypto.Signer)
 	if !ok {
-		return nil, nil, nil, errors.New("PKCS#12: unsupported key type")
+		return nil, nil, nil, errors.New("PKCS#12: the key type is not supported")
 	}
 	return s, c, chain, nil
 }

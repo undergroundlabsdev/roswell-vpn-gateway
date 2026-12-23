@@ -1,13 +1,13 @@
 {{define "diag-from"}}
     <label for="inst">Routing Instance</label>
     <div class="row narrow"><select id="inst" name="instance" data-noseg>{{$cur := .Instance}}{{range .Instances}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
-    <p class="hint">A Virtual Router, an Outside interface, or Management.</p>
+    <p class="hint">Select a Virtual Router, an Outside interface or Management.</p>
     <label for="target">Destination</label>
     <input class="narrow" id="target" name="target" type="text" spellcheck="false" autocapitalize="none" required value="{{.Target}}">
-    <p class="hint">IPv4 or IPv6 address, or a host name. A name is looked up with the gateway's name servers.</p>
+    <p class="hint">Type an IPv4 or IPv6 address, or a host name. The gateway uses its DNS servers to find the address of a host name.</p>
     <label for="source">Source Address</label>
     <input class="narrow" id="source" name="source" type="text" spellcheck="false" autocapitalize="none" placeholder="automatic" value="{{.Source}}">
-    <p class="hint">One of the gateway's own addresses in that routing instance.</p>
+    <p class="hint">Type one of the addresses of the gateway in that routing instance.</p>
 {{end}}
 {{define "diag-output"}}
 <div class="card">
@@ -18,7 +18,7 @@
 {{end}}
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Troubleshooting</h1>
-  <p class="lead">The tools run on {{with .Diag}}<strong>{{.Gateway}}</strong>{{end}}{{if gt (len .Over.Members) 1}}, the gateway chosen with Gateway above{{end}}.</p></div></div>
+  <p class="lead">The tools run on {{with .Diag}}<strong>{{.Gateway}}</strong>{{end}}{{if gt (len .Over.Members) 1}}, the gateway that you selected in the Gateway bar above{{end}}.</p></div></div>
 {{template "notes" .}}
 <nav class="tabs" aria-label="Tools">
   <a href="/troubleshooting/ping"{{if eq .Tab "ping"}} aria-current="page"{{end}}>Ping</a>
@@ -37,15 +37,15 @@
     {{template "diag-from" .}}
     <label for="count">Count</label>
     <input class="narrow" id="count" name="count" type="text" inputmode="numeric" value="{{.Count}}">
-    <p class="hint">Range: 1 to {{.MaxCount}}.</p>
+    <p class="hint">The range is 1 to {{.MaxCount}}.</p>
     <label for="size">Size</label>
     <input class="narrow" id="size" name="size" type="text" inputmode="numeric" value="{{.Size}}">
-    <p class="hint">Bytes of data in each packet. Range: 1 to {{.MaxSize}}.</p>
+    <p class="hint">The number of data bytes in each packet. The range is 1 to {{.MaxSize}}.</p>
     <label class="check"><input type="checkbox" name="no_fragment" value="1" data-seg-yes{{if .NoFragment}} checked{{end}}><span>Do Not Fragment</span></label>
-    <p class="hint">With a size, finds the largest packet a path carries.</p>
+    <p class="hint">Use this with a size to find the largest packet that a path can carry.</p>
   </fieldset>
   <div class="actions"><button type="submit">Ping</button></div>
-</form>{{else}}<div class="card"><div class="empty"><strong>Your role may not run this tool.</strong></div></div>{{end}}
+</form>{{else}}<div class="card"><div class="empty"><strong>Your role cannot run this tool.</strong></div></div>{{end}}
 {{if .Ran}}{{template "diag-output" .}}{{end}}
 {{end}}
 
@@ -61,14 +61,14 @@
     </select></div>
   </fieldset>
   <div class="actions"><button type="submit">Traceroute</button></div>
-  <p class="muted small gap-top">Up to 30 hops; it can take a minute.</p>
-</form>{{else}}<div class="card"><div class="empty"><strong>Your role may not run this tool.</strong></div></div>{{end}}
+  <p class="muted small gap-top">Traceroute shows up to 30 hops. It can take up to one minute.</p>
+</form>{{else}}<div class="card"><div class="empty"><strong>Your role cannot run this tool.</strong></div></div>{{end}}
 {{if .Ran}}{{template "diag-output" .}}{{end}}
 {{end}}
 
 {{if eq $.Tab "arp"}}
 {{if .Ran}}
-<div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: an address, a MAC address, an interface, a state.</span></div>
+<div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type any word of a line, for example an address, a MAC address, an interface or a state.</span></div>
 <div class="card flush">
   <h2>ARP (IPv4)</h2>
   {{if .ARP}}<div class="scroll"><table>
@@ -91,7 +91,7 @@
     </tbody></table></div>
   {{else}}<div class="empty"><strong>The table is empty.</strong></div>{{end}}
 </div>
-<p class="muted small">The states are the kernel's: reachable, stale (not confirmed lately; still used), delay and probe (being confirmed), failed and incomplete (no answer), permanent.</p>
+<p class="muted small">The states come from the kernel: reachable, stale, delay, probe, failed, incomplete and permanent. Stale: the entry is not confirmed recently, but the gateway still uses it. Delay and probe: the kernel tries to confirm the entry now. Failed and incomplete: there is no answer.</p>
 {{end}}
 {{end}}
 
@@ -115,13 +115,13 @@
     <tr><th scope="row">Source Address</th><td>{{if .Source}}<code>{{.Source}}</code>{{else}}<span class="muted">–</span>{{end}}</td></tr>
   </tbody></table>{{end}}
 </div>
-<p class="muted small">The route the gateway would use now for a packet to this destination, as its kernel answers.</p>
+<p class="muted small">This is the route that the gateway uses now for a packet to this destination. The kernel of the gateway gives this answer.</p>
 {{end}}{{end}}
 {{end}}
 
 {{if eq $.Tab "counters"}}
 {{if .Ran}}
-<div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: an interface, a routing instance, a state.</span></div>
+<div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type any word of a line, for example an interface, a routing instance or a state.</span></div>
 <div class="card flush">
   {{if .Result.Counters}}<div class="scroll"><table>
     <thead><tr><th>Interface</th><th>Routing Instance</th><th>State</th><th class="num">MTU</th><th class="num">Rx Packets</th><th class="num">Rx Bytes</th><th class="num">Rx Errors</th><th class="num">Rx Dropped</th><th class="num">Tx Packets</th><th class="num">Tx Bytes</th><th class="num">Tx Errors</th><th class="num">Tx Dropped</th></tr></thead>
@@ -133,7 +133,7 @@
     </tbody></table></div>
   {{else}}<div class="empty"><strong>No interface.</strong></div>{{end}}
 </div>
-<p class="muted small">The kernel's counters since the gateway started. Reload the page to read them again. A tunnel or loopback interface has the state UNKNOWN while it works: it has no link to report.</p>
+<p class="muted small">These are the counters of the kernel since the gateway started. To read them again, reload the page. A tunnel or loopback interface that operates correctly has the state UNKNOWN, because it has no link to report.</p>
 {{end}}
 {{end}}
 
@@ -150,18 +150,18 @@
     <p class="hint">One IKE daemon serves every VPN Connection of an Outside interface.</p>
     <label for="contains">Contains</label>
     <input class="narrow" id="contains" name="contains" type="text" spellcheck="false" autocapitalize="none" value="{{.Contains}}">
-    <p class="hint">Only lines with this text.</p>
+    <p class="hint">The log shows only the lines that contain this text.</p>
     <label for="lines">Lines</label>
     <input class="narrow" id="lines" name="lines" type="text" inputmode="numeric" value="{{.Lines}}">
-    <p class="hint">The last ones. Range: 1 to {{.MaxLines}}.</p>
+    <p class="hint">The number of lines to show, from the end of the log. The range is 1 to {{.MaxLines}}.</p>
   </fieldset>
   <div class="actions"><button type="submit">Show</button></div>
 </form>
 {{if .Ran}}
 <div class="card">
   <h2>Log</h2>
-  <p class="muted small">{{.Result.Command}}, since it started; the oldest line first.</p>
-  {{if .Result.Output}}<pre class="box">{{.Result.Output}}</pre>{{else}}<div class="empty"><strong>No line.</strong></div>{{end}}
+  <p class="muted small">{{.Result.Command}}, since it started. The oldest line is first.</p>
+  {{if .Result.Output}}<pre class="box">{{.Result.Output}}</pre>{{else}}<div class="empty"><strong>The log has no line.</strong></div>{{end}}
 </div>
 {{end}}
 {{end}}
@@ -172,19 +172,19 @@
   <fieldset>
     <label for="iface">Interface</label>
     <div class="row narrow"><select id="iface" name="interface" data-noseg>{{$cur := .Interface}}{{range .Interfaces}}<option value="{{.Label}}"{{if eq .Label $cur}} selected{{end}}>{{.Label}}{{if .Instance}} ({{.Instance}}){{end}}</option>{{end}}</select></div>
-    <p class="hint">On a Tunnel or Inside interface the traffic is seen in the clear; on an Outside interface, encrypted. A management interface carries the logins of the admins, so a capture there is for superusers.</p>
+    <p class="hint">On a Tunnel or Inside interface, the capture shows the traffic as clear text. On an Outside interface, the traffic is encrypted. A management interface carries the logins of the admins. Thus only superusers can capture on a management interface.</p>
     <label for="filter">Filter</label>
     <input class="narrow" id="filter" name="filter" type="text" spellcheck="false" autocapitalize="none" placeholder="all packets" value="{{.Filter}}">
-    <p class="hint">A capture filter as tcpdump and Wireshark write it: host, net, port, icmp, tcp, udp, esp, with and, or, not.</p>
+    <p class="hint">Type a capture filter in the format of tcpdump and Wireshark. Use the words host, net, port, icmp, tcp, udp and esp. Join them with and, or and not.</p>
     <label for="packets">Packets</label>
     <input class="narrow" id="packets" name="packets" type="text" inputmode="numeric" value="{{.Packets}}">
-    <p class="hint">The capture ends when it has this many. Range: 1 to {{.MaxPackets}}.</p>
+    <p class="hint">The capture stops when it has this number of packets. The range is 1 to {{.MaxPackets}}.</p>
     <label for="seconds">Seconds</label>
     <input class="narrow" id="seconds" name="seconds" type="text" inputmode="numeric" value="{{.Seconds}}">
-    <p class="hint">Or after this time. Range: 1 to {{.MaxSeconds}}.</p>
+    <p class="hint">The capture also stops after this time. The range is 1 to {{.MaxSeconds}}.</p>
   </fieldset>
   <div class="actions"><button type="submit" name="action" value="run">Capture</button></div>
-  <p class="muted small gap-top">The page answers when the capture has ended. The first {{.Snap}} bytes of each packet are kept. One capture is kept, in memory, until the next one, a restart, or its deletion.</p>
+  <p class="muted small gap-top">The page answers when the capture stops. The gateway keeps the first {{.Snap}} bytes of each packet. The gateway keeps one capture in memory. It keeps it until the next capture, until a restart, or until you delete it.</p>
 </form>
 {{with .Result.Capture}}
 <div class="card">
@@ -195,7 +195,7 @@
     <tr><th scope="row">Result</th><td>{{if .Said}}{{.Said}}{{else}}<span class="muted">–</span>{{end}}</td></tr>
     <tr><th scope="row">File</th><td>{{.Bytes}} bytes</td></tr>
   </tbody></table>
-  {{if .Text}}<pre class="box gap-top">{{.Text}}</pre>{{if .More}}<p class="muted small">The first {{$d.Shown}} packets; the file has them all.</p>{{end}}
+  {{if .Text}}<pre class="box gap-top">{{.Text}}</pre>{{if .More}}<p class="muted small">This shows the first {{$d.Shown}} packets. The file has all the packets.</p>{{end}}
   {{else}}<div class="empty"><strong>No packet was captured.</strong></div>{{end}}
   <form method="post" action="/troubleshooting/capture" class="actions">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -204,7 +204,7 @@
   </form>
 </div>
 {{end}}
-{{else}}<div class="card"><div class="empty"><strong>Your role may not run this tool.</strong></div></div>{{end}}
+{{else}}<div class="card"><div class="empty"><strong>Your role cannot run this tool.</strong></div></div>{{end}}
 {{end}}
 {{end}}
 {{template "bottom" .}}

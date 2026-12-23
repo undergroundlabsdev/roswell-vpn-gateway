@@ -53,9 +53,9 @@ func optFields(scope, tab string, set bgpopt.Set, prefix, more string, d *netDat
 			if strings.HasPrefix(scope, "ospf") {
 				switch {
 				case o.V4Only():
-					text = strings.TrimSpace(text + " OSPFv2 only.")
+					text = strings.TrimSpace(text + " Only for OSPFv2.")
 				case o.V6Only():
-					text = strings.TrimSpace(text + " OSPFv3 only.")
+					text = strings.TrimSpace(text + " Only for OSPFv3.")
 				}
 			}
 			// A field that takes numbers says which ones (D259).

@@ -185,7 +185,7 @@ func (s *Server) bgpStatusPage(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		p.Error = "The state of BGP could not be read."
 	case status == http.StatusForbidden:
-		p.Error = "Your role may not see the routing tables."
+		p.Error = "Your role does not let you see the routing tables."
 	case status != http.StatusOK && nb != "":
 		p.Error = nb + " is not an active neighbor yet. Commit first."
 	case status != http.StatusOK:
@@ -209,7 +209,7 @@ func (s *Server) bgpStatusPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.BGPPeer = nb
 	p.BGPAsk = nb != "" && q.Get("ask") == "reset" && p.CanWrite
-	if note := map[string]string{"in": "Asked " + nb + " for its routes again.", "out": "Sent the routes to " + nb + " again.", "session": "The session with " + nb + " was reset. It comes up again by itself."}[q.Get("done")]; note != "" && nb != "" {
+	if note := map[string]string{"in": "The gateway asked " + nb + " to send its routes again.", "out": "The gateway sent its routes to " + nb + " again.", "session": "The session with " + nb + " was reset. The session starts again automatically."}[q.Get("done")]; note != "" && nb != "" {
 		p.Notice = note
 	}
 	s.render(w, http.StatusOK, "bgpstatus.html", p)
@@ -236,7 +236,7 @@ func (s *Server) bgpStatusPost(w http.ResponseWriter, r *http.Request) {
 	vr, nb, what := strings.TrimSpace(r.PostFormValue("vr")), strings.TrimSpace(r.PostFormValue("neighbor")), r.PostFormValue("action")
 	back := "/routing/bgp/status?vr=" + url.QueryEscape(vr) + "&neighbor=" + url.QueryEscape(nb)
 	if what != "in" && what != "out" && what != "session" {
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	var ans apiError
@@ -254,9 +254,9 @@ func (s *Server) bgpStatusPost(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		p.Error = "The gateway did not answer."
 	case status == http.StatusForbidden:
-		p.Error = "Your role may not do this."
+		p.Error = "Your role does not let you do this."
 	default:
-		p.Error = "Not done: " + ans.Message + "."
+		p.Error = "The action was not done: " + ans.Message + "."
 	}
 	b := &bgpStatus{}
 	if st, e2 := s.API.Do("GET", "/api/v1/bgp-status?vr="+url.QueryEscape(p.VR.Name)+"&neighbor="+url.QueryEscape(nb), tok, nil, b); e2 != nil || st != http.StatusOK {

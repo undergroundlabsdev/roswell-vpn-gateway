@@ -89,14 +89,14 @@ func state(p platform.Port) string {
 // the admin sees everything that has to be fixed at once.
 func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) {
 	r := &Report{}
-	r.add("Run as root", h.IsRoot(), "needed to change the system's settings")
+	r.add("Run as root", h.IsRoot(), "necessary to change the settings of the system")
 
 	id, ver, err := h.OSRelease()
 	switch {
 	case err != nil:
 		r.add("Operating system", false, "cannot read the release information: %v", err)
 	default:
-		r.add("Operating system", id == "debian" && ver == "13", "found %s %s, required Debian 13", id, ver)
+		r.add("Operating system", id == "debian" && ver == "13", "found %s %s. Debian 13 is necessary", id, ver)
 	}
 	arch := h.Arch()
 	// amd64 alone (D310): ARM boards have too few Ethernet ports.
@@ -105,13 +105,13 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 	if mem, err := h.MemoryBytes(); err != nil {
 		r.add("Memory", false, "cannot read: %v", err)
 	} else {
-		r.add("Memory", mem >= MinMemory, "found %.1f GB usable; required 2 GB installed, which shows as %.1f GB usable or more",
+		r.add("Memory", mem >= MinMemory, "found %.1f GB usable. 2 GB of installed memory is necessary, which shows as %.1f GB usable or more",
 			float64(mem)/(1<<30), float64(MinMemory)/(1<<30))
 	}
 	if disk, err := h.FreeDiskBytes(); err != nil {
 		r.add("Disk space", false, "cannot read: %v", err)
 	} else {
-		r.add("Disk space", disk >= MinDisk, "found %.1f GB free, required %d GB", float64(disk)/(1<<30), MinDisk>>30)
+		r.add("Disk space", disk >= MinDisk, "found %.1f GB free. %d GB is necessary", float64(disk)/(1<<30), MinDisk>>30)
 	}
 
 	// The conversion has SSH take keys alone, in the middle of its steps:
@@ -119,7 +119,7 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 	if err := h.SSHReady(ctx); err != nil {
 		r.add("SSH server", false, "%v", err)
 	} else {
-		r.add("SSH server", true, "its settings are in order; the setup makes it take keys alone")
+		r.add("SSH server", true, "its settings are correct. The setup configures it to accept only keys")
 	}
 
 	if r.Ports, err = n.Ports(ctx); err != nil {
@@ -132,7 +132,7 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 	for _, p := range r.Ports {
 		list = append(list, fmt.Sprintf("%s (%s)", p.Name, state(p)))
 	}
-	r.add("Ethernet interfaces", len(r.Ports) >= MinPorts, "found %d, required at least %d: %s",
+	r.add("Ethernet interfaces", len(r.Ports) >= MinPorts, "found %d (at least %d are necessary): %s",
 		len(r.Ports), MinPorts, strings.Join(list, ", "))
 
 	// The link scan reads the state the operating system left; nothing is
@@ -150,10 +150,10 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 		r.Management = &r.Ports[up[0]]
 		r.net("Management interface", true, false, "%s, the one interface with link up", r.Management.Name)
 	case 0:
-		r.net("Management interface", false, false, "no interface has link up; one is needed, with an address")
+		r.net("Management interface", false, false, "no interface has link up. One interface with link up and an address is necessary")
 	default:
 		r.net("Management interface", false, false, "A maximum of one interface with link up is allowed. Found: %s. "+
-			"Take the others down or remove their configuration, and check again", strings.Join(list, ", "))
+			"Set the link of the other interfaces down, or remove their configuration. Then do the check again", strings.Join(list, ", "))
 	}
 
 	if r.Management != nil {
@@ -176,12 +176,12 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 		if len(via) > 0 {
 			r.net("Default route", true, false, "through %s: %s", r.Management.Name, strings.Join(via, ", "))
 		} else {
-			r.net("Default route", true, true, "none: the gateway can then be reached only from its own subnet, "+
-				"and the name, time, authentication and log servers must be there too")
+			r.net("Default route", true, true, "none: you can then reach the gateway only from its own subnet. "+
+				"The name, time, authentication and log servers must also be in that subnet")
 		}
 		for _, d := range r.Routes {
 			if d.Port != r.Management.Name {
-				r.net("Default route", false, false, "a default route also leaves through %s; only the management interface may carry one", d.Port)
+				r.net("Default route", false, false, "a default route also goes through %s. Only the management interface can have a default route", d.Port)
 			}
 		}
 	}

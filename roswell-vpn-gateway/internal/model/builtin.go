@@ -41,11 +41,11 @@ func mkIPsec(name, comment string, enc, integ []string, pfs string) IPsecProfile
 
 // BuiltinIKEProfiles are read-only templates (SPEC §5); users clone them.
 func BuiltinIKEProfiles() []IKEProfile {
-	def := mkIKE("p1-Roswell-Default", "Roswell default: AES-256-CBC, SHA-256, group 19 / group 14; widely compatible",
+	def := mkIKE("p1-Roswell-Default", "Roswell default: AES-256-CBC, SHA-256, group 19 / group 14. Most peers accept it",
 		[]string{"aes256"}, []string{"sha256"}, []string{"ecp256", "modp2048"}, nil, false)
 	// Hybrid post-quantum: group20/21 plus ML-KEM-768 as an optional
 	// additional key exchange (RFC 9370), so peers without it still connect.
-	pq := mkIKE("p1-Roswell-PQ-Hybrid", "Roswell hybrid post-quantum: AES-256-GCM, SHA-384 PRF, group 20 / 21 plus ML-KEM-768 (RFC 9370, optional: peers without it still connect)",
+	pq := mkIKE("p1-Roswell-PQ-Hybrid", "Roswell hybrid post-quantum: AES-256-GCM, SHA-384 PRF, group 20 / 21 plus ML-KEM-768 (RFC 9370). ML-KEM is optional: peers without it can also connect",
 		[]string{"aes256gcm16"}, []string{"sha384"}, []string{"ecp384", "ecp521"}, []string{"mlkem768"}, false)
 	return append([]IKEProfile{def, pq}, standardIKEProfiles()...)
 }
@@ -61,7 +61,7 @@ func standardIKEProfiles() []IKEProfile {
 			[]string{"aes256gcm16"}, []string{"sha384"}, []string{"ecp384", "modp3072"}, nil, false),
 		mkIKE("p1-NSA-CNSA1-CBC-256", "NSA CNSA 1.0 (CNSSP 15), RFC 9206: AES-256-CBC with HMAC-SHA-384, ECDH P-384 or DH 3072-bit (group 20, group 15)",
 			[]string{"aes256"}, []string{"sha384"}, []string{"ecp384", "modp3072"}, nil, false),
-		mkIKE("p1-NSA-CNSA2-GCM-256", "NSA CNSA 2.0: ML-KEM-1024 required, as an RFC 9370 additional key exchange after ECDH P-384 (the hybrid form for IKEv2), AES-256-GCM, SHA-384 PRF",
+		mkIKE("p1-NSA-CNSA2-GCM-256", "NSA CNSA 2.0: AES-256-GCM, SHA-384 PRF, ECDH P-384 and then ML-KEM-1024 as an RFC 9370 additional key exchange (the hybrid form for IKEv2). ML-KEM-1024 is necessary",
 			[]string{"aes256gcm16"}, []string{"sha384"}, []string{"ecp384"}, []string{"mlkem1024"}, true),
 		mkIKE("p1-IETF-RFC8247", "IETF RFC 8247 MUST/SHOULD for IKEv2: AES-GCM-16 and AES-CBC (128-bit), HMAC-SHA2-256 (PRF and integrity), group 19 and group 14",
 			[]string{"aes128gcm16", "aes128"}, []string{"sha256"}, []string{"ecp256", "modp2048"}, nil, false),
@@ -74,7 +74,7 @@ func standardIKEProfiles() []IKEProfile {
 
 // BuiltinIPsecProfiles are read-only templates (SPEC §5).
 func BuiltinIPsecProfiles() []IPsecProfile {
-	def := mkIPsec("p2-Roswell-Default", "Roswell default: ESP AES-256-CBC with SHA-256, PFS group 19; widely compatible",
+	def := mkIPsec("p2-Roswell-Default", "Roswell default: ESP AES-256-CBC with SHA-256, PFS group 19. Most peers accept it",
 		[]string{"aes256"}, []string{"sha256"}, "ecp256")
 	return append([]IPsecProfile{def}, standardIPsecProfiles()...)
 }
@@ -86,26 +86,26 @@ func standardIPsecProfiles() []IPsecProfile {
 	// CNSA 2.0: each rekey redoes the IKE profile's hybrid key exchange,
 	// ECDH P-384 then ML-KEM-1024, required (RFC 9370 applies to
 	// CREATE_CHILD_SA too; D333).
-	cnsa2 := mkIPsec("p2-NSA-CNSA2-GCM-256", "NSA CNSA 2.0: ESP AES-256-GCM; PFS ECDH P-384 plus ML-KEM-1024 required (RFC 9370 additional key exchange), as in the IKE profile",
+	cnsa2 := mkIPsec("p2-NSA-CNSA2-GCM-256", "NSA CNSA 2.0: ESP AES-256-GCM, PFS ECDH P-384 plus ML-KEM-1024 (RFC 9370 additional key exchange), as in the IKE profile. ML-KEM-1024 is necessary",
 		[]string{"aes256gcm16"}, nil, "ecp384")
 	cnsa2.AdditionalKE, cnsa2.PQRequired = []string{"mlkem1024"}, true
 	return []IPsecProfile{
-		mkIPsec("p2-NSA-CNSA1-GCM-256", "NSA CNSA 1.0, RFC 9206: ESP AES-256-GCM; PFS ECDH P-384",
+		mkIPsec("p2-NSA-CNSA1-GCM-256", "NSA CNSA 1.0, RFC 9206: ESP AES-256-GCM, PFS ECDH P-384",
 			[]string{"aes256gcm16"}, nil, "ecp384"),
-		mkIPsec("p2-NSA-CNSA1-CBC-256", "NSA CNSA 1.0, RFC 9206: ESP AES-256-CBC with HMAC-SHA-384; PFS ECDH P-384",
+		mkIPsec("p2-NSA-CNSA1-CBC-256", "NSA CNSA 1.0, RFC 9206: ESP AES-256-CBC with HMAC-SHA-384, PFS ECDH P-384",
 			[]string{"aes256"}, []string{"sha384"}, "ecp384"),
 		cnsa2,
-		mkIPsec("p2-IETF-RFC8221", "IETF RFC 8221 MUST for ESP: AES-GCM-16 and AES-CBC with HMAC-SHA2-256 (128-bit keys); PFS group 19 (not specified by the RFC)",
+		mkIPsec("p2-IETF-RFC8221", "IETF RFC 8221 MUST for ESP: AES-GCM-16 and AES-CBC with HMAC-SHA2-256 (128-bit keys), PFS group 19 (the RFC does not specify a PFS group)",
 			[]string{"aes128gcm16", "aes128"}, []string{"sha256"}, "ecp256"),
-		mkIPsec("p2-NIST-SP800-77r1", "NIST SP 800-77 Rev. 1 recommendations: ESP AES-GCM (256, 128); PFS ECDH P-384",
+		mkIPsec("p2-NIST-SP800-77r1", "NIST SP 800-77 Rev. 1 recommendations: ESP AES-GCM (256, 128), PFS ECDH P-384",
 			[]string{"aes256gcm16", "aes128gcm16"}, nil, "ecp384"),
-		mkIPsec("p2-BSI-TR02102-3", "BSI TR-02102-3 (Germany) recommendations: ESP AES-GCM (256, 128); PFS Brainpool P-384 (group 29)",
+		mkIPsec("p2-BSI-TR02102-3", "BSI TR-02102-3 (Germany) recommendations: ESP AES-GCM (256, 128), PFS Brainpool P-384 (group 29)",
 			[]string{"aes256gcm16", "aes128gcm16"}, nil, "ecp384bp"),
 	}
 }
 
 // retiredNote ends the comment of a retired built-in's copy.
-const retiredNote = ". A built-in profile before release 1.9, no longer offered: NSA withdrew Suite B, which CNSA replaced. Move to a CNSA profile"
+const retiredNote = ". This was a built-in profile before release 1.9. The gateway does not offer it now, because NSA withdrew Suite B. CNSA replaced Suite B. Move to a CNSA profile"
 
 // RetiredIKEProfiles and RetiredIPsecProfiles are built-in profiles that
 // are no longer offered (D333): NSA withdrew Suite B. A configuration that
@@ -134,9 +134,9 @@ func RetiredIPsecProfiles() []IPsecProfile {
 		return p
 	}
 	return []IPsecProfile{
-		retired("p2-NSA-SuiteB-GCM-128", "NSA Suite B, RFC 6379 Suite-B-GCM-128: ESP AES-128-GCM (16-octet ICV); PFS 256-bit ECP",
+		retired("p2-NSA-SuiteB-GCM-128", "NSA Suite B, RFC 6379 Suite-B-GCM-128: ESP AES-128-GCM (16-octet ICV), PFS 256-bit ECP",
 			[]string{"aes128gcm16"}, "ecp256"),
-		retired("p2-NSA-SuiteB-GCM-256", "NSA Suite B, RFC 6379 Suite-B-GCM-256: ESP AES-256-GCM (16-octet ICV); PFS 384-bit ECP",
+		retired("p2-NSA-SuiteB-GCM-256", "NSA Suite B, RFC 6379 Suite-B-GCM-256: ESP AES-256-GCM (16-octet ICV), PFS 384-bit ECP",
 			[]string{"aes256gcm16"}, "ecp384"),
 	}
 }
@@ -211,7 +211,7 @@ var (
 )
 
 // shadowNote ends the comment of an own profile so renamed.
-const shadowNote = "Renamed from %s, which is now the name of a built-in profile"
+const shadowNote = "The old name was %s. A built-in profile has that name now"
 
 // RenameOwnBuiltinNames renames each profile of a configuration's own that
 // bears a name a built-in profile took later to <name>-own (or -own-2 and

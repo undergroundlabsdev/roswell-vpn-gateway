@@ -25,12 +25,12 @@ import (
 )
 
 // ErrChecks means a check failed; the report says which.
-var ErrChecks = errors.New("the checks failed; nothing was changed")
+var ErrChecks = errors.New("the checks failed. Nothing was changed")
 
 // ErrConverted means that the machine is a gateway already. The steps are
 // for a machine that is not: the ports would be set aside as unused, and
 // the running vgwd would not put them back (D362).
-var ErrConverted = errors.New("this machine is a Roswell VPN Gateway already; nothing was changed")
+var ErrConverted = errors.New("this machine is a Roswell VPN Gateway already. Nothing was changed")
 
 // Conversion is one run: what was found, what will be done, and, as the
 // steps run, what came of them.
@@ -95,7 +95,7 @@ func Prepare(ctx context.Context, lx *platform.Linux) (*Conversion, error) {
 		return c, errors.New("the local state has no management interface")
 	}
 	if mgmt.Device != rep.Management.Name {
-		return c, fmt.Errorf("the recorded management interface is %s, but the interface with link up is %s; nothing changed",
+		return c, fmt.Errorf("the recorded management interface is %s, but the interface with link up is %s. Nothing was changed",
 			mgmt.Device, rep.Management.Name)
 	}
 	plan, err := netif.MakePlan(ctx, lx, mgmt, nil)
@@ -141,7 +141,7 @@ func (c *Conversion) Steps() []Step {
 		{"Harden the system", c.harden},
 		{"Start the confirmation timer", c.arm},
 		// After the timer: what it undoes must not be without it.
-		{"Let SSH take keys only", c.ssh},
+		{"Set SSH to accept keys only", c.ssh},
 		{"Start the gateway at every boot", c.atBoot},
 		{"Start the gateway", c.start},
 	}
@@ -185,7 +185,7 @@ func (c *Conversion) identity(context.Context) ([]string, error) {
 		notes = append(notes, "created "+x)
 	}
 	if len(notes) == 0 {
-		notes = append(notes, "the identity was there already")
+		notes = append(notes, "the identity exists already")
 	}
 	return notes, nil
 }
@@ -205,7 +205,7 @@ func (c *Conversion) swap(ctx context.Context) ([]string, error) {
 			if err := c.lx.DisableSwap(ctx, a); err != nil {
 				return notes, fmt.Errorf("swap: %w", err)
 			}
-			notes = append(notes, fmt.Sprintf("swap area %s was switched off: %s, so it cannot be encrypted", a.Source, a.Reason))
+			notes = append(notes, fmt.Sprintf("swap area %s was disabled. It cannot be encrypted because %s", a.Source, a.Reason))
 			continue
 		}
 		rec, err := c.lx.TakeOverSwap(ctx, a)
@@ -216,7 +216,7 @@ func (c *Conversion) swap(ctx context.Context) ([]string, error) {
 		if err := localstate.Save(c.lx.StateDir, c.state); err != nil {
 			return notes, err
 		}
-		notes = append(notes, fmt.Sprintf("swap area %s is now encrypted, with a new key at every start; hibernation is no longer available", a.Source))
+		notes = append(notes, fmt.Sprintf("swap area %s is now encrypted with a new key at each start. Hibernation is not available now", a.Source))
 	}
 	if len(notes) == 0 {
 		notes = append(notes, "there is no swap area to encrypt")
@@ -228,7 +228,7 @@ func (c *Conversion) harden(ctx context.Context) ([]string, error) {
 	if err := c.lx.HardenMemory(ctx); err != nil {
 		return nil, fmt.Errorf("hardening: %w", err)
 	}
-	return []string{"no core dumps; no process may debug another"}, nil
+	return []string{"no core dumps. A process cannot debug another process"}, nil
 }
 
 // atBoot: from now on the machine starts vgwd at every boot, and vgwd
@@ -244,7 +244,7 @@ func (c *Conversion) atBoot(ctx context.Context) ([]string, error) {
 	}
 	vgwd := filepath.Join(dir, "vgwd")
 	if _, err := os.Stat(vgwd); err != nil {
-		return nil, fmt.Errorf("vgwd not found beside this program: %w", err)
+		return nil, fmt.Errorf("vgwd is not in the directory of this program: %w", err)
 	}
 	changed, err := c.lx.StartAtBoot(ctx, vgwd)
 	if err != nil {
@@ -260,13 +260,13 @@ func (c *Conversion) atBoot(ctx context.Context) ([]string, error) {
 // gateway is still reachable (SPEC §3 step 7). vgwd keeps the time.
 func (c *Conversion) arm(context.Context) ([]string, error) {
 	if !c.First {
-		return []string{"not needed: this machine was converted and confirmed before"}, nil
+		return []string{"not necessary, because this machine was converted and confirmed before"}, nil
 	}
 	c.Deadline = time.Now().Add(c.Timeout)
 	if err := confirm.Arm(c.lx.StateDir, c.Deadline); err != nil {
 		return nil, fmt.Errorf("start the confirm timer: %w", err)
 	}
-	return []string{fmt.Sprintf("to be confirmed within %s, before %s", Plain(c.Timeout), c.Deadline.Format("15:04:05"))}, nil
+	return []string{fmt.Sprintf("you must confirm within %s, before %s", Plain(c.Timeout), c.Deadline.Format("15:04:05"))}, nil
 }
 
 // ssh: a public key and nothing else, for every user of the machine
@@ -276,7 +276,7 @@ func (c *Conversion) ssh(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("SSH: %w", err)
 	}
-	return append([]string{"SSH takes a public key and no password from now on; the console is as it was"}, notes...), nil
+	return append([]string{"from now on, SSH accepts a public key and no password. The console does not change"}, notes...), nil
 }
 
 func (c *Conversion) start(ctx context.Context) ([]string, error) {

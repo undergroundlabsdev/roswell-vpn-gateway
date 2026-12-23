@@ -187,7 +187,7 @@ func (l *Linux) MakeVLAN(_ context.Context, port string, vlan int) (string, erro
 	case err == nil:
 		v, ok := lk.(*netlink.Vlan)
 		if !ok || lk.Attrs().Alias != linuxAlias {
-			return "", fmt.Errorf("a device named %s exists and was not made by the product", name)
+			return "", fmt.Errorf("a device named %s exists, and the gateway did not make it", name)
 		}
 		if v.VlanId != vlan || v.ParentIndex != parent.Attrs().Index {
 			return "", fmt.Errorf("the device %s is not VLAN %d on %s", name, vlan, port)
@@ -224,7 +224,7 @@ func (l *Linux) EnsureLoopback(_ context.Context, id uint32, in Instance, addrs 
 	switch {
 	case err == nil:
 		if _, ok := lk.(*netlink.Dummy); !ok || lk.Attrs().Alias != linuxAlias {
-			return fmt.Errorf("a device named %s exists and was not made by the product", name)
+			return fmt.Errorf("a device named %s exists, and the gateway did not make it", name)
 		}
 	case missing(err):
 		attrs := netlink.NewLinkAttrs()
@@ -277,7 +277,7 @@ func (l *Linux) RemoveMadeDevice(_ context.Context, name string) error {
 		return err
 	}
 	if !madeByProduct(lk) {
-		return fmt.Errorf("%s was not made by the product; left alone", name)
+		return fmt.Errorf("the gateway did not make %s. The gateway does not change it", name)
 	}
 	return netlink.LinkDel(lk)
 }

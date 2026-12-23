@@ -353,13 +353,13 @@ func ParseDuration(s string) (Duration, error) {
 	if strings.HasSuffix(s, "d") {
 		n, err := strconv.ParseUint(strings.TrimSuffix(s, "d"), 10, 64)
 		if err != nil {
-			return 0, fmt.Errorf("invalid duration %q", s)
+			return 0, fmt.Errorf("duration %q is not valid", s)
 		}
 		return Duration(time.Duration(n) * 24 * time.Hour), nil
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d < 0 {
-		return 0, fmt.Errorf("invalid duration %q (use e.g. 30m, 8h, 1d)", s)
+		return 0, fmt.Errorf("duration %q is not valid (use, for example, 30m, 8h or 1d)", s)
 	}
 	return Duration(d), nil
 }

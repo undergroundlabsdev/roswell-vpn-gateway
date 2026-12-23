@@ -47,7 +47,7 @@ func (d *daemon) bundleSeal(pass string) (sealed []byte, p bundle.Payload, bad *
 	p.ConfigRevision = d.store.Meta().Revision
 	accounts, err := d.accounts.out(0, true)
 	if err != nil {
-		return no("the admin accounts could not be read: %v; try again in a few seconds", err)
+		return no("the admin accounts could not be read: %v. Try again in a few seconds", err)
 	}
 	p.Accounts, p.AccountKeys = accounts.Data, accounts.Keys
 	// The pictures of the login page that the configuration names (D241).
@@ -81,14 +81,14 @@ func (d *daemon) bundleExportData(pass string) control.Response {
 	log.Printf("gateway bundle made for download through the web interface, %d bytes", len(sealed))
 	return control.Response{OK: true, Data: sealed, Text: p.Hostname, Report: []string{
 		fmt.Sprintf("Gateway bundle of %s (%s), %d bytes.", p.Hostname, p.UUID, len(sealed)),
-		fmt.Sprintf("It holds the configuration (revision %d), the admin accounts, %d files of certificates and keys, and the ClusterCA with its key.", p.ConfigRevision, len(p.PKI)),
+		fmt.Sprintf("It contains the configuration (revision %d), the admin accounts, %d files of certificates and keys, and the ClusterCA with its key.", p.ConfigRevision, len(p.PKI)),
 	}}
 }
 
 // bundleExport writes the bundle to a new file that only root can read.
 func (d *daemon) bundleExport(path, pass string) control.Response {
 	if !filepath.IsAbs(path) {
-		return fail("give the file with its whole path, such as /root/gateway.bundle")
+		return fail("give the file with its full path, such as /root/gateway.bundle")
 	}
 	sealed, p, bad := d.bundleSeal(pass)
 	if bad != nil {
@@ -97,7 +97,7 @@ func (d *daemon) bundleExport(path, pass string) control.Response {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return fail("%s is there already; give the name of a new file", path)
+			return fail("%s already exists. Give the name of a new file", path)
 		}
 		return fail("%v", err)
 	}
@@ -112,15 +112,15 @@ func (d *daemon) bundleExport(path, pass string) control.Response {
 	log.Printf("gateway bundle written to %s", path)
 	return control.Response{OK: true, Report: []string{
 		fmt.Sprintf("Gateway bundle of %s (%s) written to %s, %d bytes.", p.Hostname, p.UUID, path, len(sealed)),
-		fmt.Sprintf("It holds the configuration (revision %d), the admin accounts, %d files of certificates and keys, and the ClusterCA with its key.", p.ConfigRevision, len(p.PKI)),
-		"It is encrypted with the passphrase. Without the passphrase it cannot be read; keep both, apart.",
+		fmt.Sprintf("It contains the configuration (revision %d), the admin accounts, %d files of certificates and keys, and the ClusterCA with its key.", p.ConfigRevision, len(p.PKI)),
+		"It is encrypted with the passphrase. Without the passphrase, nobody can read it. Keep the bundle and the passphrase in different places.",
 	}}
 }
 
 // bundleShow opens a bundle and says what it holds, and changes nothing.
 func (d *daemon) bundleShow(path, pass string) control.Response {
 	if !filepath.IsAbs(path) {
-		return fail("give the file with its whole path")
+		return fail("give the file with its full path")
 	}
 	if info, err := os.Stat(path); err != nil {
 		return fail("%v", err)
@@ -137,7 +137,7 @@ func (d *daemon) bundleShow(path, pass string) control.Response {
 // bundleShowData says what a bundle holds.
 func (d *daemon) bundleShowData(data []byte, pass string) control.Response {
 	if len(data) > bundle.MaxSize {
-		return fail("too large to be a gateway bundle")
+		return fail("the file is too large to be a gateway bundle")
 	}
 	p, err := bundle.Open(data, pass)
 	if err != nil {
@@ -146,16 +146,16 @@ func (d *daemon) bundleShowData(data []byte, pass string) control.Response {
 	host, _ := os.Hostname()
 	report := []string{fmt.Sprintf("Gateway bundle of %s (%s), made %s by release %s.", p.Hostname, p.UUID, p.Made, p.Release)}
 	if c, err := config.ParseFor(p.Config, p.UUID, host); err != nil {
-		report = append(report, fmt.Sprintf("Configuration: revision %d, not read by this release: %v", p.ConfigRevision, err))
+		report = append(report, fmt.Sprintf("Configuration: revision %d. This release cannot read it: %v", p.ConfigRevision, err))
 	} else {
 		report = append(report, fmt.Sprintf("Configuration: revision %d, with %d interfaces, %d Tunnel Interfaces, %d Virtual Routers and %d VPN Connections.",
 			p.ConfigRevision, len(c.Interfaces), len(c.TunnelInterfaces), len(c.VirtualRouters), len(c.VPNConnections)))
 	}
-	report = append(report, fmt.Sprintf("Certificates and keys: %d files. Admin accounts and the ClusterCA with its key: included.", len(p.PKI)))
+	report = append(report, fmt.Sprintf("Certificates and keys: %d files. The admin accounts and the ClusterCA with its key are included.", len(p.PKI)))
 	if id, err := identity.Load(d.lx.StateDir); err == nil && id.UUID == p.UUID {
 		report = append(report, "It is a bundle of this gateway.")
 	} else {
-		report = append(report, "It is a bundle of another gateway: importing it makes this machine that gateway.")
+		report = append(report, "It is a bundle of a different gateway. If you import it, this machine becomes that gateway.")
 	}
 	return control.Response{OK: true, Report: report}
 }
@@ -166,7 +166,7 @@ func (d *daemon) bundleShowData(data []byte, pass string) control.Response {
 // vgwd starts again as that gateway.
 func (d *daemon) bundleImport(path, pass string) control.Response {
 	if !filepath.IsAbs(path) {
-		return fail("give the file with its whole path")
+		return fail("give the file with its full path")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -186,16 +186,16 @@ func (d *daemon) bundleImport(path, pass string) control.Response {
 // where the bundle came from, for the log.
 func (d *daemon) bundleImportData(data []byte, pass, from string) control.Response {
 	if len(data) > bundle.MaxSize {
-		return fail("too large to be a gateway bundle")
+		return fail("the file is too large to be a gateway bundle")
 	}
 	if d.cluster.clustered() {
-		return fail("this gateway is a member of a cluster; a bundle is imported on a gateway by itself. Leave the cluster first")
+		return fail("this gateway is a member of a cluster. You can import a bundle only on a gateway that is not in a cluster. Leave the cluster first")
 	}
 	if st, err := cluster.LoadState(d.lx.StateDir); err == nil && st.Mode != cluster.ModeDisabled && st.Mode != "" {
-		return fail("a cluster is being formed on this gateway; a bundle is imported on a gateway by itself")
+		return fail("this gateway now makes a cluster. You can import a bundle only on a gateway that is not in a cluster")
 	}
 	if m, _ := trial.Pending(d.lx.StateDir); m != nil {
-		return fail("a commit waits to be confirmed; confirm it first, or wait until it is undone")
+		return fail("a commit is not confirmed yet. Confirm it first, or wait until the gateway undoes it")
 	}
 	p, err := bundle.Open(data, pass)
 	if err != nil {
@@ -206,22 +206,22 @@ func (d *daemon) bundleImportData(data []byte, pass, from string) control.Respon
 	if len(p.Config) > 0 {
 		c, err := config.ParseFor(p.Config, p.UUID, host)
 		if err != nil {
-			return fail("the bundle's configuration is not read by this release: %v", err)
+			return fail("this release cannot read the configuration of the bundle: %v", err)
 		}
 		if ps := c.Validate(); len(ps) > 0 {
 			var list []string
 			for _, problem := range ps {
 				list = append(list, problem.String())
 			}
-			return control.Response{Error: "the bundle's configuration has problems in this release; nothing was changed", Problems: list}
+			return control.Response{Error: "the configuration of the bundle has problems in this release. Nothing changed", Problems: list}
 		}
 	}
 	if err := pkisync.Check(p.PKI); err != nil {
-		return fail("the bundle's certificates: %v", err)
+		return fail("the certificates of the bundle: %v", err)
 	}
 	have := d.accounts.state(true)
 	if have == nil {
-		return fail("the web service on this gateway does not answer, so the admin accounts cannot be replaced; try again in a few seconds")
+		return fail("the web service on this gateway does not answer. Thus the gateway cannot replace the admin accounts. Try again in a few seconds")
 	}
 	pki, err := d.pkiSync.State()
 	if err != nil {
@@ -230,28 +230,28 @@ func (d *daemon) bundleImportData(data []byte, pass, from string) control.Respon
 	// The accounts first: they are the part most likely to be refused, and
 	// nothing else has changed yet if they are.
 	if _, err := d.accounts.take(cluster.AccountsBundle{Revision: have.Revision + 1, Force: true, Data: p.Accounts, WithKeys: true, Keys: p.AccountKeys}); err != nil {
-		return fail("the bundle's admin accounts were not taken, and nothing was changed: %v", err)
+		return fail("the gateway did not accept the admin accounts of the bundle (%v). Nothing changed", err)
 	}
 	report := []string{fmt.Sprintf("Gateway bundle of %s (%s), made %s by release %s.", p.Hostname, p.UUID, p.Made, p.Release),
-		"The admin accounts are those of the bundle: log in with one of them."}
+		"The admin accounts are now the accounts of the bundle. Log in with one of them."}
 	if p.AccountKeys == nil {
-		report = append(report, "The bundle is from a release that kept no SSH keys: add the superusers' keys on the Accounts page, or SSH lets none of them in.")
+		report = append(report, "The bundle is from a release that kept no SSH keys. Add the keys of the superusers on the Accounts page. If you do not, SSH accepts none of them.")
 	}
 	if err := d.pkiSync.Take(p.PKI, pki.Revision+1); err != nil {
 		return control.Response{Error: fmt.Sprintf("the accounts were replaced, but the certificates were not: %v", err), Report: report}
 	}
-	report = append(report, fmt.Sprintf("%d files of certificates and keys replaced; those before are kept once in pki.before.", len(p.PKI)))
+	report = append(report, fmt.Sprintf("%d files of certificates and keys are replaced. The gateway keeps one copy of the files from before in pki.before.", len(p.PKI)))
 	// The pictures of the login page; one that is not taken only means the
 	// product's own is shown.
 	for hash, data := range p.Assets {
 		if err := d.assets.Take(hash, data); err != nil {
-			report = append(report, fmt.Sprintf("A picture of the login page was not taken: %v", err))
+			report = append(report, fmt.Sprintf("The gateway did not accept a picture of the login page: %v", err))
 		}
 	}
 	if err := identity.TakeOver(d.lx.StateDir, p.UUID, p.ClusterCACert, p.ClusterCAKey, time.Now()); err != nil {
 		return control.Response{Error: fmt.Sprintf("the accounts and certificates were replaced, but the identity was not: %v", err), Report: report}
 	}
-	report = append(report, "This machine is now gateway "+p.UUID+", with a new gateway certificate from the bundle's ClusterCA.")
+	report = append(report, "This machine is now gateway "+p.UUID+", with a new gateway certificate from the ClusterCA of the bundle.")
 	if len(p.Config) > 0 {
 		d.store.SetGateway(p.UUID, host)
 		rev := p.ConfigRevision
@@ -261,11 +261,11 @@ func (d *daemon) bundleImportData(data []byte, pass, from string) control.Respon
 		if err := d.store.Take(p.Config, rev, time.Now(), "a gateway bundle"); err != nil {
 			return control.Response{Error: fmt.Sprintf("the identity was taken over, but the configuration was not stored: %v", err), Report: report}
 		}
-		report = append(report, fmt.Sprintf("The configuration is that of the bundle (revision %d); the one before is kept as a revision.", rev))
+		report = append(report, fmt.Sprintf("The configuration is now the configuration of the bundle (revision %d). The configuration from before is kept as a revision.", rev))
 	}
 	report = append(report,
-		"The gateway service restarts now and applies the configuration. Labels that are on no interface of this machine are given to its interfaces under Network, Interfaces, Ethernet; then commit.",
-		"The gateway the bundle was made on must not run beside this one: retire it or reset it.")
+		"The gateway service restarts now and applies the configuration. If a label is on no interface of this machine, give it to an interface under Network, Interfaces, Ethernet. Then commit.",
+		"The gateway that made the bundle must not run together with this gateway. Retire it or reset it.")
 	log.Printf("gateway bundle %s imported: this machine is now gateway %s; restarting", from, p.UUID)
 	// Started again by the service manager, as the gateway of the bundle.
 	go func() {

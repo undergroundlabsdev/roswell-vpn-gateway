@@ -90,7 +90,7 @@ func pamSSHDText(old string) (text string, whole bool) {
 
 // ErrSSHHalf: a step failed, and what was changed before it could not be
 // taken back either.
-var ErrSSHHalf = errors.New("SSH's settings are half changed")
+var ErrSSHHalf = errors.New("the settings of SSH are only partly changed")
 
 // KeysOnlySSH has SSH take public keys and nothing else. It changes a
 // converted gateway, or one being converted, alone: a machine that is not
@@ -148,7 +148,7 @@ func (l *Linux) KeysOnlySSH(ctx context.Context) (notes []string, err error) {
 		have := strings.Split(strings.ToLower(string(out)), "\n")
 		for _, want := range []string{"usepam yes", "passwordauthentication no", "kbdinteractiveauthentication no", "authenticationmethods publickey"} {
 			if !slices.Contains(have, want) {
-				notes = append(notes, fmt.Sprintf("another file in /etc/ssh/sshd_config.d changes what SSH accepts (for %s not \"%s\"): take that setting out", who, want))
+				notes = append(notes, fmt.Sprintf("a different file in /etc/ssh/sshd_config.d changes what SSH accepts (for %s not \"%s\"). Remove that setting", who, want))
 			}
 		}
 	}
@@ -186,17 +186,17 @@ func (l *Linux) KeysUnread() error {
 				uid = l.owner(l.path(rel), uid)
 			}
 			if uid != 0 && int(uid) != os.Geteuid() {
-				return fmt.Errorf("sshd takes no keys from /%s, as /%s does not belong to root: chown root:root /%s", keyDir, rel, rel)
+				return fmt.Errorf("sshd does not use keys from /%s, because root is not the owner of /%s. Use: chown root:root /%s", keyDir, rel, rel)
 			}
 		}
 		if mode := fi.Mode().Perm(); mode&0o022 != 0 {
-			return fmt.Errorf("sshd takes no keys from /%s, as others than root may write to /%s (its mode is %04o): chmod go-w /%s", keyDir, rel, mode, rel)
+			return fmt.Errorf("sshd does not use keys from /%s, because users other than root can write to /%s (its mode is %04o). Use: chmod go-w /%s", keyDir, rel, mode, rel)
 		}
 	}
 	return nil
 }
 
-var errPAM = fmt.Errorf("/%s is not as Debian has it: the lines \"@include common-account\" and \"@include common-session\" are not both there", pamSSHD)
+var errPAM = fmt.Errorf("/%s is not the same as the file from Debian: the lines \"@include common-account\" and \"@include common-session\" are not both there", pamSSHD)
 
 // setSSH writes the two files and has sshd read them. sshd's own come first:
 // a machine that stops between the two has settings with which a key logs in.
@@ -245,7 +245,7 @@ func (l *Linux) setSSH(ctx context.Context, before, pam, text []byte) (err error
 	if _, err := l.run(ctx, "systemctl", "try-reload-or-restart", "ssh"); err != nil {
 		// What runs has the settings of before, or will have them.
 		defer func() { _, _ = l.run(ctx, "systemctl", "try-reload-or-restart", "ssh") }()
-		return fmt.Errorf("sshd was not reloaded: %w", err)
+		return fmt.Errorf("sshd did not reload: %w", err)
 	}
 	return nil
 }
@@ -257,7 +257,7 @@ func (l *Linux) testSSHD(ctx context.Context) error {
 		defer os.Remove(l.path("run/sshd"))
 	}
 	if _, err := l.run(ctx, sshd, "-t"); err != nil {
-		return fmt.Errorf("sshd does not accept its settings (\"sshd -t\" says which): %w", err)
+		return fmt.Errorf("sshd does not accept its settings (\"sshd -t\" shows which settings): %w", err)
 	}
 	return nil
 }
@@ -267,13 +267,13 @@ func (l *Linux) testSSHD(ctx context.Context) error {
 func (l *Linux) SSHReady(ctx context.Context) error {
 	pam, err := os.ReadFile(l.path(pamSSHD))
 	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("/%s is not there: the package openssh-server is not installed, or not whole", pamSSHD)
+		return fmt.Errorf("/%s does not exist. The package openssh-server is not installed, or it is not complete", pamSSHD)
 	}
 	if err != nil {
 		return err
 	}
 	if _, whole := pamSSHDText(string(pam)); !whole {
-		return fmt.Errorf("%w; put them back where Debian's file has them (\"apt-get download openssh-server\" has the file), and check again", errPAM)
+		return fmt.Errorf("%w. Put the lines back where the file from Debian has them (\"apt-get download openssh-server\" gets the file). Then do the check again", errPAM)
 	}
 	if err := l.KeysUnread(); err != nil {
 		return err

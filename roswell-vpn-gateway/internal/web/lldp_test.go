@@ -61,7 +61,7 @@ func TestHiddenSettingsAreNotOffered(t *testing.T) {
 func TestNumberFieldsSayTheirRange(t *testing.T) {
 	page := string(optFields("route-map", "set", bgpopt.Set{}, "o.", "", &netData{}, ""))
 	for _, want := range []string{
-		"Times the neighbor&#39;s AS is repeated at the front of the path. Range: 1 to 10.",
+		"The number of times that the AS of the neighbor is added again at the start of the path. Range: 1 to 10.",
 		`<p class="hint">Range: 1 to 255.</p>`,
 	} {
 		if !strings.Contains(page, want) {

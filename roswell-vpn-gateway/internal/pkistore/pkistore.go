@@ -411,7 +411,7 @@ func header(data []byte) []byte { return append([]byte(model.ManagedHeader+"\n")
 // put writes a managed file; it refuses to replace a file it does not manage.
 func put(path string, data []byte, mode os.FileMode) error {
 	if old, err := os.ReadFile(path); err == nil && !managed(old) {
-		return fmt.Errorf("%s exists and was not written by the gateway; it is never overwritten", path)
+		return fmt.Errorf("%s exists and the gateway did not write it. The gateway never overwrites such a file", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), dirMode(path)); err != nil {
 		return err
@@ -435,7 +435,7 @@ func remove(path string) error {
 		return err
 	}
 	if !managed(data) {
-		return fmt.Errorf("%s was not written by the gateway; it is never deleted", path)
+		return fmt.Errorf("the gateway did not write %s. The gateway never deletes such a file", path)
 	}
 	return os.Remove(path)
 }
@@ -445,9 +445,9 @@ func remove(path string) error {
 func CheckName(name string) error {
 	switch {
 	case name == "":
-		return errors.New("a name is required")
+		return errors.New("a name is necessary")
 	case !reNewName.MatchString(name):
-		return fmt.Errorf("the name %q will not do: a name starts with a letter, holds letters, digits, - and _, and has 32 characters at most", name)
+		return fmt.Errorf("the name %q is not valid. A name starts with a letter, contains only letters, digits, - and _, and has a maximum of 32 characters", name)
 	}
 	return nil
 }
@@ -621,7 +621,7 @@ func (s *Store) ImportCACert(name string, data []byte, trusted bool) ([]Effect, 
 		return nil, err
 	}
 	if !pki.KeyMatches(certs[0], key) {
-		return nil, errors.New("this certificate does not belong to the CA's key")
+		return nil, errors.New("this certificate is not for the key of the CA")
 	}
 	if !certs[0].IsCA {
 		return nil, errors.New("the certificate is not a CA certificate (basicConstraints CA:FALSE)")
@@ -727,7 +727,7 @@ func (s *Store) GenerateCRL(name string) ([]Effect, error) {
 // DeleteCA removes one of our CAs, its trusted copy and its CRL.
 func (s *Store) DeleteCA(name string) ([]Effect, error) {
 	if _, err := os.Stat(s.caDir(name)); err != nil {
-		return nil, fmt.Errorf("no CA named %s", name)
+		return nil, fmt.Errorf("there is no CA with the name %s", name)
 	}
 	for _, p := range []string{s.AnchorPath(name), filepath.Join(s.x509crl(), name+".crl")} {
 		if err := remove(p); err != nil {
@@ -796,13 +796,13 @@ func (s *Store) SignRequest(caName, name string, csrData []byte, o pki.IssueOpti
 	}
 	csr, err := pki.ParseCSR(csrData)
 	if err != nil {
-		return nil, fmt.Errorf("not a certificate request, or its signature does not hold: %v", err)
+		return nil, fmt.Errorf("the file is not a certificate request, or its signature is not valid: %v", err)
 	}
 	if err := checkRequestKey(csr.PublicKey); err != nil {
 		return nil, err
 	}
 	if len(o.SANs) == 0 && csr.Subject.CommonName == "" && len(csr.DNSNames)+len(csr.IPAddresses)+len(csr.EmailAddresses) == 0 {
-		return nil, errors.New("the request names nothing: give the names the certificate is to hold")
+		return nil, errors.New("the request names nothing. Give the names that the certificate must contain")
 	}
 	cc, ck, idx, err := s.caKey(caName)
 	if err != nil {
@@ -845,7 +845,7 @@ var reSerial = regexp.MustCompile(`^[0-9A-Fa-f]{1,40}$`)
 // serial (hexadecimal), as PEM.
 func (s *Store) IssuedPEM(caName, serial string) ([]byte, error) {
 	if !reSerial.MatchString(serial) || !SafeName(caName) {
-		return nil, fmt.Errorf("no certificate %s of CA %s", serial, caName)
+		return nil, fmt.Errorf("there is no certificate %s of CA %s", serial, caName)
 	}
 	b, err := os.ReadFile(filepath.Join(s.caDir(caName), "issued", strings.ToUpper(serial)+".pem"))
 	if err != nil {
@@ -859,18 +859,18 @@ func checkRequestKey(pub any) error {
 	switch k := pub.(type) {
 	case *rsa.PublicKey:
 		if k.N.BitLen() < 2048 {
-			return fmt.Errorf("the request's RSA key has %d bits: at least 2048 are needed", k.N.BitLen())
+			return fmt.Errorf("the RSA key of the request has %d bits. At least 2048 bits are necessary", k.N.BitLen())
 		}
 	case *ecdsa.PublicKey:
 		switch k.Curve.Params().BitSize {
 		case 256, 384, 521:
 		default:
-			return fmt.Errorf("the request's elliptic curve %s is not one of P-256, P-384, P-521", k.Curve.Params().Name)
+			return fmt.Errorf("the elliptic curve %s of the request is not one of these: P-256, P-384, P-521", k.Curve.Params().Name)
 		}
 	case ed25519.PublicKey:
 	case *mldsa.PublicKey: // ML-DSA-44, -65 or -87 (D345)
 	default:
-		return fmt.Errorf("the request's key is of a kind that is not signed (%T)", pub)
+		return fmt.Errorf("the gateway does not sign the key type of the request (%T)", pub)
 	}
 	return nil
 }
@@ -902,7 +902,7 @@ func (s *Store) CreateCSR(name string, subject pki.Subject, sans []string, kt pk
 func (s *Store) ImportSigned(name string, data []byte) ([]Effect, error) {
 	kd, err := os.ReadFile(filepath.Join(s.private(), name+".pem"))
 	if err != nil {
-		return nil, fmt.Errorf("no key for %s: %w", name, err)
+		return nil, fmt.Errorf("there is no key for %s: %w", name, err)
 	}
 	key, err := pki.ParseKey(kd)
 	if err != nil {
@@ -913,7 +913,7 @@ func (s *Store) ImportSigned(name string, data []byte) ([]Effect, error) {
 		return nil, err
 	}
 	if !pki.KeyMatches(certs[0], key) {
-		return nil, errors.New("this certificate does not belong to the key of the request")
+		return nil, errors.New("this certificate is not for the key of the request")
 	}
 	if err := s.chainFits(chainNames(name, certs[1:]), certs[1:]); err != nil {
 		return nil, err
@@ -954,7 +954,7 @@ func (s *Store) chainFits(names []string, certs []*x509.Certificate) error {
 			continue
 		}
 		if err := s.free(n); err != nil {
-			return fmt.Errorf("%s, in the chain, would be stored as %s: %w", c.Subject, n, err)
+			return fmt.Errorf("%s, in the chain, cannot be stored as %s: %w", c.Subject, n, err)
 		}
 	}
 	return nil
@@ -1074,7 +1074,7 @@ func (s *Store) ImportAnchor(name string, data []byte) ([]Effect, error) {
 	var names []string
 	for i, c := range certs {
 		if !c.IsCA {
-			return nil, fmt.Errorf("%s is not a CA certificate; import it as a peer certificate instead", c.Subject)
+			return nil, fmt.Errorf("%s is not a CA certificate. Import it as a peer certificate", c.Subject)
 		}
 		n := name
 		if i > 0 {
@@ -1104,10 +1104,10 @@ func (s *Store) ImportCRL(anchor string, data []byte) ([]Effect, error) {
 	sn, _ := s.Load()
 	a := sn.Anchor(anchor)
 	if a == nil {
-		return nil, fmt.Errorf("no trusted CA named %s", anchor)
+		return nil, fmt.Errorf("there is no trusted CA with the name %s", anchor)
 	}
 	if a.OurCA {
-		return nil, fmt.Errorf("%s is a CA of this gateway: the gateway signs its revocation list itself; revoke a certificate under Certificate Authorities", anchor)
+		return nil, fmt.Errorf("%s is a CA of this gateway. The gateway signs its revocation list itself. To revoke a certificate, use Certificate Authorities", anchor)
 	}
 	crl, err := pki.ParseCRL(data)
 	if err != nil {
@@ -1117,13 +1117,13 @@ func (s *Store) ImportCRL(anchor string, data []byte) ([]Effect, error) {
 		return nil, fmt.Errorf("this CRL was not signed by %s", anchor)
 	}
 	if pki.IsDeltaCRL(crl) {
-		return nil, errors.New("this is a delta CRL, which holds only what changed since a full one; import the full one")
+		return nil, errors.New("this is a delta CRL. It contains only the changes since the last full CRL. Import the full CRL")
 	}
 	if now := s.now(); !crl.NextUpdate.IsZero() && now.After(crl.NextUpdate) {
-		return nil, fmt.Errorf("this CRL is out of date: the next one was due on %s; get the present one from the CA", crl.NextUpdate.UTC().Format("2006-01-02 15:04 UTC"))
+		return nil, fmt.Errorf("this CRL is out of date. The next CRL was due on %s. Get the current CRL from the CA", crl.NextUpdate.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	if old := a.CRL; old != nil && old.CheckSignatureFrom(a.Cert) == nil && olderCRL(crl, old) {
-		return nil, fmt.Errorf("this CRL (%s) is older than the one stored (%s): certificates revoked since would be accepted again", crlName(crl), crlName(old))
+		return nil, fmt.Errorf("this CRL (%s) is older than the stored CRL (%s). With this CRL, the gateway will accept again the certificates that were revoked after it", crlName(crl), crlName(old))
 	}
 	// What was checked is what is stored: nothing else that came with it.
 	data = pki.CRLPEM(crl)
@@ -1256,7 +1256,7 @@ func (s *Store) ExportFrom(src Source, name, kind, pass string) ([]byte, error) 
 		}
 		return s.Export(name, kind, pass)
 	}
-	return nil, fmt.Errorf("unknown export %q", kind)
+	return nil, fmt.Errorf("unknown export format %q", kind)
 }
 
 func (s *Store) Export(name, kind, pass string) ([]byte, error) {
@@ -1265,7 +1265,7 @@ func (s *Store) Export(name, kind, pass string) ([]byte, error) {
 	var ca *CA
 	if c == nil {
 		if ca = sn.CA(name); ca == nil {
-			return nil, fmt.Errorf("no certificate or CA named %s", name)
+			return nil, fmt.Errorf("there is no certificate or CA with the name %s", name)
 		}
 	}
 	switch kind {
@@ -1282,12 +1282,12 @@ func (s *Store) Export(name, kind, pass string) ([]byte, error) {
 			return pki.CertPEM(ca.Cert), nil
 		}
 		if c.Cert == nil {
-			return nil, errors.New("the certificate has not been imported yet")
+			return nil, errors.New("the certificate is not imported yet")
 		}
 		return pki.CertPEM(c.Cert), nil
 	case ExportChain, ExportP12:
 		if c == nil || c.Cert == nil {
-			return nil, errors.New("choose a certificate")
+			return nil, errors.New("select a certificate")
 		}
 		chain := s.chainOf(sn, c.Cert)
 		if kind == ExportChain {
@@ -1302,11 +1302,11 @@ func (s *Store) Export(name, kind, pass string) ([]byte, error) {
 			return nil, err
 		}
 		if pass == "" {
-			return nil, errors.New("a passphrase is required for PKCS#12")
+			return nil, errors.New("a passphrase is necessary for PKCS#12")
 		}
 		return pki.EncodePKCS12(key, c.Cert, chain, pass)
 	}
-	return nil, fmt.Errorf("unknown export %q", kind)
+	return nil, fmt.Errorf("unknown export format %q", kind)
 }
 
 // chainOf finds the issuers of cert among our CAs and the trusted CAs.

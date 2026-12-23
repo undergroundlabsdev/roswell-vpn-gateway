@@ -72,7 +72,7 @@ func (s *Server) backupsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate. Takes effect when committed."
+		p.Notice = "The change is saved to the candidate configuration. It takes effect when you commit."
 	}
 	p.Backups = s.backupsLoad(tok, &p)
 	s.render(w, http.StatusOK, "backups.html", p)
@@ -92,7 +92,7 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 	if v := f("port"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			p.Error = "The port is a number from 1 to 65535."
+			p.Error = "The port must be a number from 1 to 65535."
 		}
 		in.Port = n
 	}
@@ -152,7 +152,7 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 				p.Error = ans.Message
 			default:
 				d.HostKeys = ans.HostKeys
-				p.Notice = "Compare the fingerprint with the server's own (ssh-keygen -lf on its key), then pin the key that matches."
+				p.Notice = "Compare the fingerprint with the fingerprint on the server (ssh-keygen -lf on its key). Then pin the key with the same fingerprint."
 			}
 		case "test":
 			if ans, ok := act("test", map[string]any{}); ok {

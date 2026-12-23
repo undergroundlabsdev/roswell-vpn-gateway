@@ -43,7 +43,7 @@ func Hash(data []byte) string {
 func Check(data []byte) error {
 	switch {
 	case len(data) == 0:
-		return errors.New("no picture")
+		return errors.New("there is no picture")
 	case len(data) > Max:
 		return errors.New("the picture is too large")
 	case !kinds[http.DetectContentType(data)]:
@@ -76,7 +76,7 @@ func (s *Store) Put(data []byte) (string, error) {
 // says, and a picture.
 func (s *Store) Take(hash string, data []byte) error {
 	if !Valid(hash) || Hash(data) != hash {
-		return errors.New("the picture is not the one that was asked for")
+		return errors.New("the picture is not the picture that the gateway asked for")
 	}
 	_, err := s.Put(data)
 	return err
@@ -94,7 +94,7 @@ func (s *Store) Has(hash string) bool {
 // Get returns a picture.
 func (s *Store) Get(hash string) ([]byte, error) {
 	if !Valid(hash) {
-		return nil, errors.New("not the name of a picture")
+		return nil, errors.New("this is not the name of a picture")
 	}
 	return os.ReadFile(s.path(hash))
 }

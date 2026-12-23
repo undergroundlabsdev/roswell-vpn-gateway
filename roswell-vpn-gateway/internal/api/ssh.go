@@ -35,7 +35,7 @@ func sshAllowed(role string) bool {
 
 // sudoFailed is loginFailed for sudo, which has no address and is counted
 // by itself (D361).
-const sudoFailed = "the password is not right, or sudo is refused for this account for a while after too many wrong ones"
+const sudoFailed = "the password is not correct. Or, after too many wrong passwords, the gateway refuses sudo for this account for some time"
 
 // sshAnswer is what vgw-auth is told: ok (with the role), no (with why, for
 // the person at sudo's prompt), code (with the ticket the code comes back
@@ -77,7 +77,7 @@ func (s *Server) drop(token string) {
 
 func (s *Server) sshLogin(w http.ResponseWriter, r *http.Request) {
 	if uid, _ := peer(r); uid != 0 {
-		fail(w, http.StatusForbidden, "forbidden", "only root on the gateway may do this")
+		fail(w, http.StatusForbidden, "forbidden", "only root on the gateway can do this")
 		return
 	}
 	var in struct{ Step, Service, Name, Password, From, Ticket, Code, Key string }
@@ -98,7 +98,7 @@ func (s *Server) sshLogin(w http.ResponseWriter, r *http.Request) {
 	case "session":
 		s.keyLogin(w, in.Name, in.From, &in.Key)
 	default:
-		fail(w, http.StatusBadRequest, "bad_request", "the step is password, code, account or session")
+		fail(w, http.StatusBadRequest, "bad_request", "the step must be password, code, account or session")
 	}
 }
 
@@ -229,7 +229,7 @@ func (s *Server) keyLogin(w http.ResponseWriter, name, from string, proof *strin
 	}
 	// A store that was lost and made anew says nothing about who may (D364).
 	if known, err := s.Accounts.HasSuperuser(); err != nil || !known {
-		fail(w, http.StatusInternalServerError, "error", "the gateway's accounts are not there")
+		fail(w, http.StatusInternalServerError, "error", "the accounts of the gateway are not available")
 		return
 	}
 	a, err := s.Accounts.Get(name)

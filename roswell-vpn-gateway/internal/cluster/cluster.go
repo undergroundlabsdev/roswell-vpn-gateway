@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -468,7 +469,7 @@ func Proof(password string, exporter []byte, serverCert, role string) []byte {
 // and if not, why, in words for the admin.
 func PasswordOK(password string) error {
 	if n := utf8.RuneCountInString(password); n < MinPassword || n > MaxPassword {
-		return fmt.Errorf("the one-time password must have %d to %d characters; this one has %d", MinPassword, MaxPassword, n)
+		return fmt.Errorf("the one-time password must have %d to %d characters. This password has %d", MinPassword, MaxPassword, n)
 	}
 	return nil
 }
@@ -562,7 +563,7 @@ func (l *link) send(m message) error {
 		return err
 	}
 	if len(b) > maxMessage {
-		return errors.New("message too large")
+		return errors.New("the message is too large")
 	}
 	_, err = l.conn.Write(append(b, '\n'))
 	return err
@@ -573,13 +574,13 @@ func (l *link) send(m message) error {
 func (l *link) read(kind string) (message, error) {
 	var m message
 	if err := l.dec.Decode(&m); err != nil {
-		return m, fmt.Errorf("the other gateway closed the connection or sent something that is not a cluster message: %w", err)
+		return m, fmt.Errorf("the other gateway closed the connection, or it sent data that is not a cluster message: %w", err)
 	}
 	if m.Kind == kindRefused {
 		return m, fmt.Errorf("the other gateway refused: %s", m.Reason)
 	}
 	if m.Kind != kind {
-		return m, fmt.Errorf("the other gateway sent %q where %q was expected", m.Kind, kind)
+		return m, fmt.Errorf("the other gateway sent %q, but %q was expected", m.Kind, kind)
 	}
 	return m, nil
 }
@@ -601,11 +602,11 @@ func (l *link) refuse(format string, a ...any) error {
 func compatible(channel int, mine, theirs Info) error {
 	switch {
 	case channel != Channel:
-		return fmt.Errorf("the two gateways speak different versions of the cluster channel (%d here, %d there); bring both to the same software release", Channel, channel)
+		return fmt.Errorf("the two gateways use different versions of the cluster channel (%d here, %d there). Install the same software release on the two gateways", Channel, channel)
 	case mine.FIPS != theirs.FIPS:
-		return fmt.Errorf("FIPS mode differs (%s here, %s there); it must be the same on both gateways", onOff(mine.FIPS), onOff(theirs.FIPS))
+		return fmt.Errorf("the FIPS mode is different on the two gateways (%s here, %s there). It must be the same on the two gateways", onOff(mine.FIPS), onOff(theirs.FIPS))
 	case mine.Me.UUID == theirs.Me.UUID:
-		return errors.New("both ends have the same gateway UUID: a gateway cannot form a cluster with itself or with a copy of itself")
+		return errors.New("the two gateways have the same gateway UUID. A gateway cannot make a cluster with itself or with a copy of itself")
 	}
 	return nil
 }
@@ -618,7 +619,7 @@ func joinable(channel int, mine, theirs Info) error {
 		return err
 	}
 	if mine.Release != theirs.Release {
-		return fmt.Errorf("the two gateways run different software releases (%s here, %s there); bring both to the same release first", mine.Release, theirs.Release)
+		return fmt.Errorf("the two gateways run different software releases (%s here, %s there). First, install the same release on the two gateways", mine.Release, theirs.Release)
 	}
 	return nil
 }
@@ -627,8 +628,14 @@ func joinable(channel int, mine, theirs Info) error {
 // what it was sent. Between two releases the likely reason is a setting
 // only the newer one knows, and the answer to it is to upgrade.
 func notTaken(me, peer Info, reason string) string {
+	// The result of a visit that starts with "applied" or "taken" counts
+	// as taken (here, in vgw and on the Cluster page): a refusal must
+	// never start so, whatever the other member says.
+	if low := strings.ToLower(reason); strings.HasPrefix(low, "applied") || strings.HasPrefix(low, "taken") {
+		reason = "not taken: " + reason
+	}
 	if me.Release != "" && peer.Release != "" && me.Release != peer.Release {
-		return reason + ". The members run different releases (" + me.Release + " here, " + peer.Release + " there): what only the newer one knows cannot be taken by the other until both run the same"
+		return reason + ". The members run different releases (" + me.Release + " here, " + peer.Release + " there). The other member cannot take settings that only the newer release knows, until the two members run the same release"
 	}
 	return reason
 }
@@ -658,14 +665,14 @@ func ServeEnrol(c *tls.Conn, own *x509.Certificate, root Root) error {
 	fp := fingerprint(own)
 	token, err := root.Verify(exp, fp, RoleNewMember, hello.Proof, Host(c.RemoteAddr()))
 	if err != nil {
-		return l.refuse("the one-time password does not match, or this gateway no longer accepts a new member")
+		return l.refuse("the one-time password is not correct, or this gateway does not accept a new member now")
 	}
 	me, err := root.Info()
 	if err != nil {
 		return l.refuse("this gateway cannot answer now")
 	}
 	if hello.Info == nil {
-		return l.refuse("the hello carries nothing about the gateway")
+		return l.refuse("the hello message has no data about the gateway")
 	}
 	if err := joinable(hello.Channel, me, *hello.Info); err != nil {
 		return l.refuse("%v", err)
@@ -683,7 +690,7 @@ func ServeEnrol(c *tls.Conn, own *x509.Certificate, root Root) error {
 	}
 	cert, ca, err := root.Enrol(token, req.CSR, hello.Info.Me)
 	if err != nil {
-		return l.refuse("the certificate could not be issued: %v", err)
+		return l.refuse("the certificate was not issued: %v", err)
 	}
 	return l.send(message{Kind: kindEnrolled, Cert: cert, CA: ca})
 }
@@ -698,7 +705,7 @@ func Join(addr netip.Addr, code string, root Root) error {
 	d := &net.Dialer{Timeout: ioTimeout}
 	raw, err := d.Dial("tcp", netip.AddrPortFrom(addr, Port).String())
 	if err != nil {
-		return fmt.Errorf("the gateway at %s does not answer on the cluster port; is it set to Establish? (%w)", addr, err)
+		return fmt.Errorf("the gateway at %s does not answer on the cluster port. Make sure that its cluster mode is Establish (%w)", addr, err)
 	}
 	defer raw.Close()
 	return joinOver(raw, code, root)
@@ -708,16 +715,16 @@ func joinOver(raw net.Conn, code string, root Root) error {
 	c := tls.Client(raw, &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}) // #nosec: see Join
 	l := newLink(c)
 	if err := c.Handshake(); err != nil {
-		return fmt.Errorf("the gateway at %s does not speak the cluster channel: %w", raw.RemoteAddr(), err)
+		return fmt.Errorf("the gateway at %s does not use the cluster channel: %w", raw.RemoteAddr(), err)
 	}
 	certs := c.ConnectionState().PeerCertificates
 	if len(certs) == 0 {
-		return errors.New("the other gateway showed no certificate")
+		return errors.New("the other gateway did not show a certificate")
 	}
 	// The certificate first: the proof below could be guessed at by
 	// whoever received it.
 	if !matchesJoinCode(certs[0], code) {
-		return fmt.Errorf("the gateway at %s shows the fingerprint %s, not the one typed: this may not be the gateway you meant. Nothing was sent to it", raw.RemoteAddr(), JoinCode(certs[0]))
+		return fmt.Errorf("the gateway at %s shows the fingerprint %s, which is not the fingerprint that you typed. It is possible that this is not the correct gateway. Nothing was sent to it", raw.RemoteAddr(), JoinCode(certs[0]))
 	}
 	exp, err := exporter(c)
 	if err != nil {
@@ -740,10 +747,10 @@ func joinOver(raw net.Conn, code string, root Root) error {
 		return err
 	}
 	if _, err := root.Verify(exp, fp, RoleEstablished, hello.Proof, ""); err != nil {
-		return errors.New("the other gateway does not know the one-time password: this may not be the gateway you meant")
+		return errors.New("the other gateway does not know the one-time password. It is possible that this is not the correct gateway")
 	}
 	if hello.Info == nil {
-		return errors.New("the other gateway said nothing about itself")
+		return errors.New("the other gateway did not send data about itself")
 	}
 	if err := joinable(hello.Channel, me, *hello.Info); err != nil {
 		return err
@@ -769,7 +776,7 @@ func joinOver(raw net.Conn, code string, root Root) error {
 func verifyMember(ca *x509.Certificate, uuid string, usage x509.ExtKeyUsage) func([][]byte, [][]*x509.Certificate) error {
 	return func(raw [][]byte, _ [][]*x509.Certificate) error {
 		if len(raw) == 0 {
-			return errors.New("no certificate")
+			return errors.New("there is no certificate")
 		}
 		cert, err := x509.ParseCertificate(raw[0])
 		if err != nil {
@@ -778,10 +785,10 @@ func verifyMember(ca *x509.Certificate, uuid string, usage x509.ExtKeyUsage) fun
 		pool := x509.NewCertPool()
 		pool.AddCert(ca)
 		if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{usage}}); err != nil {
-			return fmt.Errorf("not a certificate of this cluster: %w", err)
+			return fmt.Errorf("the certificate is not a certificate of this cluster: %w", err)
 		}
 		if got := uuidOf(cert); got != uuid {
-			return fmt.Errorf("the certificate is for gateway %s, the other member is %s", got, uuid)
+			return fmt.Errorf("the certificate is for gateway %s, but the other member is %s", got, uuid)
 		}
 		return nil
 	}
@@ -821,7 +828,7 @@ func Serve(c *tls.Conn, root Root) error {
 		return l.refuse("this gateway cannot answer now")
 	}
 	if hello.Info == nil {
-		return l.refuse("the hello carries nothing about the gateway")
+		return l.refuse("the hello message has no data about the gateway")
 	}
 	if err := compatible(hello.Channel, me, *hello.Info); err != nil {
 		_ = root.Seen(false, *hello.Info, err.Error(), Sync{})
@@ -846,7 +853,7 @@ func Serve(c *tls.Conn, root Root) error {
 			}
 		case kindConfig:
 			if in.Bundle == nil {
-				return l.refuse("a configuration message without a configuration")
+				return l.refuse("a configuration message has no configuration")
 			}
 			_ = l.conn.SetDeadline(time.Now().Add(applyTimeout))
 			result, err := root.ConfigIn(*in.Bundle)
@@ -858,7 +865,7 @@ func Serve(c *tls.Conn, root Root) error {
 			}
 		case kindPKI:
 			if in.PKI == nil {
-				return l.refuse("a PKI message without a PKI")
+				return l.refuse("a PKI message has no PKI")
 			}
 			result, err := root.PKIIn(*in.PKI)
 			if err != nil {
@@ -873,7 +880,7 @@ func Serve(c *tls.Conn, root Root) error {
 			}
 		case kindAccounts:
 			if in.Accounts == nil {
-				return l.refuse("an accounts message without accounts")
+				return l.refuse("an accounts message has no accounts")
 			}
 			result, err := root.AccountsIn(*in.Accounts)
 			if err != nil {
@@ -888,7 +895,7 @@ func Serve(c *tls.Conn, root Root) error {
 		case kindStatus:
 			b, err := root.StatusOut()
 			if err != nil {
-				if err := l.send(message{Kind: kindRefused, Reason: "the status could not be read: " + err.Error()}); err != nil {
+				if err := l.send(message{Kind: kindRefused, Reason: "the gateway cannot read the status: " + err.Error()}); err != nil {
 					return err
 				}
 				continue
@@ -898,11 +905,11 @@ func Serve(c *tls.Conn, root Root) error {
 			}
 		case kindAsset:
 			if in.Asset == nil {
-				return l.refuse("a picture was asked for without its name")
+				return l.refuse("a request for a picture does not name the picture")
 			}
 			data, err := root.AssetOut(in.Asset.Hash)
 			if err != nil {
-				if err := l.send(message{Kind: kindRefused, Reason: "no such picture here"}); err != nil {
+				if err := l.send(message{Kind: kindRefused, Reason: "this gateway does not have that picture"}); err != nil {
 					return err
 				}
 				continue
@@ -912,7 +919,7 @@ func Serve(c *tls.Conn, root Root) error {
 			}
 		case kindDiag:
 			if len(in.Diag) == 0 {
-				return l.refuse("a tool was asked for without saying which")
+				return l.refuse("a request for a tool does not name the tool")
 			}
 			_ = l.conn.SetDeadline(time.Now().Add(diagTimeout + ioTimeout))
 			b, err := root.DiagOut(in.Diag)
@@ -927,7 +934,7 @@ func Serve(c *tls.Conn, root Root) error {
 			}
 		case kindUsedCodes:
 			if len(in.UsedCodes) > MaxUsedCodes {
-				return l.refuse("too many used codes at once")
+				return l.refuse("there are too many used codes in one message")
 			}
 			if err := root.UsedCodesIn(in.UsedCodes); err != nil {
 				if err := l.send(message{Kind: kindRefused, Reason: "the used codes were not taken: " + err.Error()}); err != nil {
@@ -941,7 +948,7 @@ func Serve(c *tls.Conn, root Root) error {
 		case kindDone:
 			return nil
 		default:
-			return l.refuse("%q is not something a member may ask", in.Kind)
+			return l.refuse("%q is not a request that a member can make", in.Kind)
 		}
 	}
 }
@@ -969,7 +976,7 @@ func Call(addrs []string, own tls.Certificate, ca *x509.Certificate, peerUUID st
 		last = err
 	}
 	if last == nil {
-		last = errors.New("no address of the other member is known")
+		last = errors.New("the address of the other member is not known")
 	}
 	return Info{}, Sync{}, last
 }
@@ -995,7 +1002,7 @@ func callOver(target string, cfg *tls.Config, me Info, giveCAKey bool, root Root
 		return Info{}, Sync{}, err
 	}
 	if hello.Info == nil {
-		return Info{}, Sync{}, errors.New("the other member said nothing about itself")
+		return Info{}, Sync{}, errors.New("the other member did not send data about itself")
 	}
 	peer := *hello.Info
 	sync := Sync{Revision: peer.Config.Revision, PKIRevision: peer.PKI.Revision}
@@ -1032,7 +1039,7 @@ func callOver(target string, cfg *tls.Config, me Info, giveCAKey bool, root Root
 		}
 		b, err := root.PKIOut(atLeast)
 		if err != nil {
-			sync.PKIResult = "not sent: " + err.Error()
+			sync.PKIResult = "the data was not sent: " + err.Error()
 			break
 		}
 		if err := l.send(message{Kind: kindPKI, PKI: &b}); err != nil {
@@ -1071,7 +1078,7 @@ func callOver(target string, cfg *tls.Config, me Info, giveCAKey bool, root Root
 			}
 			b, err := root.AccountsOut(atLeast, withKeys)
 			if err != nil {
-				sync.AccountsResult = "not sent: " + err.Error()
+				sync.AccountsResult = "the data was not sent: " + err.Error()
 				break
 			}
 			b.Merge = merge
@@ -1110,7 +1117,7 @@ func callOver(target string, cfg *tls.Config, me Info, giveCAKey bool, root Root
 		if err != nil {
 			// This member is not ready to send (a commit of its own waits
 			// to be confirmed): the other member is there all the same.
-			sync.Result = "not sent: " + err.Error()
+			sync.Result = "the data was not sent: " + err.Error()
 			_ = l.send(message{Kind: kindDone})
 			return peer, sync, nil
 		}
@@ -1165,7 +1172,7 @@ func FetchAssets(addrs []string, own tls.Certificate, ca *x509.Certificate, peer
 		last = err
 	}
 	if last == nil {
-		last = errors.New("no address of the other member is known")
+		last = errors.New("the address of the other member is not known")
 	}
 	return 0, last
 }
@@ -1190,7 +1197,7 @@ func assetsOver(target string, cfg *tls.Config, me Info, wanted []string, root R
 		return 0, hello.Kind == kindRefused, err
 	}
 	if hello.Info == nil {
-		return 0, true, errors.New("the other member said nothing about itself")
+		return 0, true, errors.New("the other member did not send data about itself")
 	}
 	if err := compatible(hello.Channel, me, *hello.Info); err != nil {
 		return 0, true, err
@@ -1240,7 +1247,7 @@ func AskStatus(addrs []string, own tls.Certificate, ca *x509.Certificate, peerUU
 		last = err
 	}
 	if last == nil {
-		last = errors.New("no address of the other member is known")
+		last = errors.New("the address of the other member is not known")
 	}
 	return nil, last
 }
@@ -1265,7 +1272,7 @@ func statusOver(target string, cfg *tls.Config, me Info) (status []byte, answere
 		return nil, hello.Kind == kindRefused, err
 	}
 	if hello.Info == nil {
-		return nil, true, errors.New("the other member said nothing about itself")
+		return nil, true, errors.New("the other member did not send data about itself")
 	}
 	if err := compatible(hello.Channel, me, *hello.Info); err != nil {
 		return nil, true, err
@@ -1298,7 +1305,7 @@ func AskDiag(addrs []string, own tls.Certificate, ca *x509.Certificate, peerUUID
 		last = err
 	}
 	if last == nil {
-		last = errors.New("no address of the other member is known")
+		last = errors.New("the address of the other member is not known")
 	}
 	return nil, last
 }
@@ -1323,7 +1330,7 @@ func diagOver(target string, cfg *tls.Config, me Info, request []byte) (answer [
 		return nil, hello.Kind == kindRefused, err
 	}
 	if hello.Info == nil {
-		return nil, true, errors.New("the other member said nothing about itself")
+		return nil, true, errors.New("the other member did not send data about itself")
 	}
 	if err := compatible(hello.Channel, me, *hello.Info); err != nil {
 		return nil, true, err

@@ -20,7 +20,7 @@ func TestConfirmConversionByLogin(t *testing.T) {
 	dir := t.TempDir()
 	d := &daemon{lx: &platform.Linux{StateDir: dir}}
 	req := control.Request{Op: control.OpConfirm, Sub: control.ConfirmConversion}
-	if r := d.opConfirm(req, nil); !r.OK || !strings.HasPrefix(r.Text, "Nothing") {
+	if r := d.opConfirm(req, nil); !r.OK || !strings.HasPrefix(r.Text, "There is nothing to confirm") {
 		t.Fatalf("nothing pending: %+v", r)
 	}
 	if err := confirm.Arm(dir, time.Now().Add(time.Minute)); err != nil {

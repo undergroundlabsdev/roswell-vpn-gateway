@@ -294,7 +294,7 @@ func Clean(scope Scope, in map[string]any) (Set, []string) {
 		o := byKey[scope][k]
 		if o == nil {
 			if why, was := removed[k]; was {
-				bad = append(bad, fmt.Sprintf("%q is no longer a setting: %s", k, why))
+				bad = append(bad, fmt.Sprintf("%q was a setting before, but it was removed: %s", k, why))
 				continue
 			}
 			bad = append(bad, fmt.Sprintf("%q is not a setting here", k))
@@ -307,7 +307,7 @@ func Clean(scope Scope, in map[string]any) (Set, []string) {
 		case Bool:
 			b, ok := v.(bool)
 			if !ok {
-				bad = append(bad, fmt.Sprintf("%s: true or false", o.Label))
+				bad = append(bad, fmt.Sprintf("%s: the value must be true or false", o.Label))
 			} else if b {
 				out[k] = true
 			}
@@ -320,7 +320,7 @@ func Clean(scope Scope, in map[string]any) (Set, []string) {
 				}
 			}
 			if !ok {
-				bad = append(bad, fmt.Sprintf("%s: on, off, or not set", o.Label))
+				bad = append(bad, fmt.Sprintf("%s: the value must be on or off, or must not be set", o.Label))
 			} else {
 				out[k] = b
 			}
@@ -330,7 +330,7 @@ func Clean(scope Scope, in map[string]any) (Set, []string) {
 			}
 			n, ok := toInt(v)
 			if !ok || n < o.Min || n > o.Max {
-				bad = append(bad, fmt.Sprintf("%s: a number from %d to %d", o.Label, o.Min, o.Max))
+				bad = append(bad, fmt.Sprintf("%s: the value must be a number from %d to %d", o.Label, o.Min, o.Max))
 			} else {
 				out[k] = n
 			}
@@ -344,7 +344,7 @@ func Clean(scope Scope, in map[string]any) (Set, []string) {
 				found = found || c.Value == s
 			}
 			if !ok || !found {
-				bad = append(bad, fmt.Sprintf("%s: %q is not one of its choices", o.Label, fmt.Sprint(v)))
+				bad = append(bad, fmt.Sprintf("%s: %q is not one of the available values", o.Label, fmt.Sprint(v)))
 			} else {
 				out[k] = s
 			}
@@ -353,22 +353,22 @@ func Clean(scope Scope, in map[string]any) (Set, []string) {
 			s = strings.TrimSpace(s)
 			switch {
 			case !ok || len(s) > 120 || strings.ContainsAny(s, "\r\n"):
-				bad = append(bad, fmt.Sprintf("%s: one line of up to 120 characters", o.Label))
+				bad = append(bad, fmt.Sprintf("%s: the value must be one line of 120 characters or fewer", o.Label))
 			case s != "" && o.Key != "shutdown_message" && !o.Words && strings.ContainsAny(s, " \t"):
-				bad = append(bad, fmt.Sprintf("%s: no spaces", o.Label))
+				bad = append(bad, fmt.Sprintf("%s: the value must not contain spaces", o.Label))
 			case s != "":
 				out[k] = s
 			}
 		case List:
 			l, ok := toList(v)
 			if !ok {
-				bad = append(bad, fmt.Sprintf("%s: a list", o.Label))
+				bad = append(bad, fmt.Sprintf("%s: the value must be a list", o.Label))
 				continue
 			}
 			for _, e := range l {
 				if o.Ref == "" {
 					if n, err := strconv.ParseInt(e, 10, 64); err != nil || n < o.Min || n > o.Max {
-						bad = append(bad, fmt.Sprintf("%s: numbers from %d to %d", o.Label, o.Min, o.Max))
+						bad = append(bad, fmt.Sprintf("%s: the values must be numbers from %d to %d", o.Label, o.Min, o.Max))
 						ok = false
 						break
 					}
@@ -484,6 +484,6 @@ func check(scope Scope, f func(Set) string) { checks[scope] = append(checks[scop
 // removed are settings the product had and took out, with the reason, so
 // that a configuration that still has one says why it is refused.
 var removed = map[string]string{
-	"import_vrf":           "a Virtual Router does not import the routes of another; Virtual Routers are kept apart (D257)",
-	"import_vrf_route_map": "a Virtual Router does not import the routes of another; Virtual Routers are kept apart (D257)",
+	"import_vrf":           "a Virtual Router does not import the routes of a different Virtual Router. Virtual Routers are kept separate (D257)",
+	"import_vrf_route_map": "a Virtual Router does not import the routes of a different Virtual Router. Virtual Routers are kept separate (D257)",
 }

@@ -213,7 +213,7 @@ t charon[9]: 07[ENC] <site-b|4> generating IKE_AUTH response
 	// F38 (D363): on a management interface for a superuser only, its file
 	// and what is shown of it too.
 	logged := len(f.Log)
-	if _, _, err = run(control.DiagRequest{Tool: control.DiagCapture, Interface: "Mgmt"}); err == nil || !strings.Contains(err.Error(), "for superusers") || len(f.Log) != logged {
+	if _, _, err = run(control.DiagRequest{Tool: control.DiagCapture, Interface: "Mgmt"}); err == nil || !strings.Contains(err.Error(), "only a superuser can do a packet capture on a management interface") || len(f.Log) != logged {
 		t.Errorf("a capture on Mgmt: %v, %v", err, f.Log[logged:])
 	}
 	if d, _, err = run(control.DiagRequest{Tool: control.DiagChoices}); err != nil || len(d.Interfaces) == 0 {

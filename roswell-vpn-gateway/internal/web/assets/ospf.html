@@ -3,7 +3,7 @@
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> ›</p>
   <h1>OSPF of {{$vr}}</h1>
   <p class="lead">{{if .Enabled}}<span class="state up">enabled</span>{{else}}<span class="state disabled">disabled</span>{{end}}
-    <span class="muted small">{{if .RouterID}}router ID {{.RouterID}}{{else}}router ID chosen automatically{{end}} · OSPFv2 for IPv4, OSPFv3 for IPv6</span></p></div></div>
+    <span class="muted small">{{if .RouterID}}router ID {{.RouterID}}{{else}}router ID set automatically{{end}} · OSPFv2 for IPv4, OSPFv3 for IPv6</span></p></div></div>
 {{template "notes" $}}
 <nav class="tabs" aria-label="Parts of OSPF">
   <a href="/routing/ospf?vr={{$vr}}&amp;tab=interfaces"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}</a>
@@ -18,7 +18,7 @@
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="action" value="switch">
   <fieldset>
     <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}} data-submit><span><strong>Administrative State</strong></span></label>
-    <p class="hint">While it is not enabled, OSPF can be set up in full and nothing runs. The switch is saved to the candidate at once.</p>
+    <p class="hint">When OSPF is disabled, you can set up all of OSPF and OSPF does not run. A change of this switch goes into the candidate configuration immediately.</p>
     <div class="actions nojs"><button class="small quiet" type="submit">Apply</button></div>
   </fieldset>
 </form>{{end}}
@@ -32,7 +32,7 @@
         <td>{{range $o.Live}}<div><span class="state {{.Class}}">{{.State}}</span> <code>{{.Neighbor}}</code>{{if .Detail}} <span class="muted small">{{.Detail}}</span>{{end}}{{if .Since}} <span class="muted small">{{.Since}}</span>{{end}}</div>{{else}}{{if $o.Passive}}<span class="muted">none: passive</span>{{else}}<span class="muted">none</span>{{end}}{{end}}</td></tr>
     {{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No interface in OSPF.</strong></div>{{end}}
+  {{else}}<div class="empty"><strong>No interface is in OSPF.</strong></div>{{end}}
   {{if $.CanWrite}}<form class="actions pad" method="post" action="/routing/ospf">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}">
     <a class="button small quiet" href="/routing/ospf/interface?vr={{$vr}}&amp;new=1">Add interface</a>
@@ -49,7 +49,7 @@
       <tr><td>{{if $.CanWrite}}<a href="/routing/ospf/area?vr={{$vr}}&amp;index={{$i}}"><strong>{{$a.Area}}</strong></a>{{else}}{{$a.Area}}{{end}}</td><td>{{$a.KindText}}</td><td>{{range $a.Ranges}}<code>{{.}}</code> {{end}}</td></tr>
     {{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No area has settings of its own.</strong>An area exists as soon as an interface is in it. It is listed here when it is a stub or NSSA area, is summarised by ranges, or has other settings.</div>{{end}}
+  {{else}}<div class="empty"><strong>No area has settings of its own.</strong>An area exists when an interface is in it. This list shows an area only if it is a stub or NSSA area, if ranges summarize it, or if it has other settings.</div>{{end}}
   {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing/ospf/area?vr={{$vr}}&amp;new=1">Add area settings</a></div>{{end}}
 </div>
 {{end}}
@@ -58,7 +58,7 @@
 <form method="post" action="/routing/ospf" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="form" value="redistribution">
   <fieldset>
-    <p class="muted">Routes of other protocols redistributed into OSPF as external routes. A route map filters or modifies them.</p>
+    <p class="muted">OSPF redistributes the routes of the selected protocols as external routes. A route map filters or changes them.</p>
     <div class="scroll"><table>
       <thead><tr><th>Redistribute</th><th>Source</th><th>Route map</th></tr></thead>
       <tbody>
@@ -73,7 +73,7 @@
       </tbody></table></div>
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
 </form>
 {{end}}
 
@@ -90,10 +90,10 @@
   <div class="panel" data-panel="general"{{if ne $.Sub "general"}} hidden{{end}}>
   <fieldset>
     <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
-    <p class="hint">While it is not enabled, OSPF can be set up in full and nothing runs.</p>
+    <p class="hint">When OSPF is disabled, you can set up all of OSPF and OSPF does not run.</p>
     <label for="rid">Router ID</label>
-    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="chosen automatically" value="{{.RouterID}}">
-    <p class="hint">In IPv4 address format, for OSPFv2 and OSPFv3 alike. Usually a loopback address.</p>
+    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="set automatically" value="{{.RouterID}}">
+    <p class="hint">Type the router ID in the format of an IPv4 address, for OSPFv2 and for OSPFv3. Usually, it is a loopback address.</p>
   </fieldset>
 {{opts "ospf" "general" .Options "o." "" $.Net $vr}}
   </div>
@@ -110,7 +110,7 @@
     <button type="submit" name="action" value="save">Save</button>
     {{if not $.OSPFNew}}<button class="danger right" type="submit" name="action" value="remove" formnovalidate>Remove OSPF</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed. A setting that only OSPFv2 has does not apply to IPv6.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit. A setting that is only in OSPFv2 has no effect on IPv6.</p>{{end}}
 </form>
 {{end}}
 {{end}}

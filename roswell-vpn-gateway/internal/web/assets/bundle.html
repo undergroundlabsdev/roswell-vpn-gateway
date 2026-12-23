@@ -1,28 +1,28 @@
 {{template "top" .}}
 {{with .Bundle}}
 <div class="pagehead"><div class="titles"><h1>Gateway Bundle</h1>
-  <p class="lead">One encrypted file that holds what this gateway is and has: its identity, the configuration, the admin accounts, and every certificate and key. A backup, and the way to move the gateway to other hardware.</p></div></div>
+  <p class="lead">One encrypted file that contains all the data of this gateway: its identity, the configuration, the admin accounts, and all certificates and keys. Use it as a backup and to move the gateway to other hardware.</p></div></div>
 {{template "notes" $}}
 {{if .Report}}<div class="card flush">
   <h2>{{if .Imported}}Imported{{else}}The bundle{{end}}</h2>
   <table class="facts"><tbody>{{range .Report}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table>
-  {{if .Imported}}<p class="note warn pad">The gateway service is restarting. Log in again with an account of the bundle.</p>{{end}}
+  {{if .Imported}}<p class="note warn pad">The gateway service restarts now. Log in again with an account from the bundle.</p>{{end}}
 </div>{{end}}
-{{if ne $.Role "superuser"}}<p class="note">Only a superuser may export or import a gateway bundle.</p>{{else}}
+{{if ne $.Role "superuser"}}<p class="note">Only a superuser can export or import a gateway bundle.</p>{{else}}
 <form method="post" action="/system/bundle" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <fieldset><legend>Export</legend>
     <label for="xp1">Passphrase for the Bundle</label>
     <input class="narrow" id="xp1" name="passphrase" type="password" autocomplete="new-password" minlength="12">
-    <p class="hint">12 characters at least. The file cannot be read without it, and it is kept nowhere on the gateway.</p>
+    <p class="hint">The passphrase must have at least 12 characters. Nobody can read the file without it. The gateway does not keep the passphrase.</p>
     <label for="xp2">Passphrase Again</label>
     <input class="narrow" id="xp2" name="passphrase2" type="password" autocomplete="new-password">
     <label for="xpw">Your Password</label>
     <input class="narrow" id="xpw" name="password" type="password" autocomplete="current-password">
-    <p class="hint">The password you log in with, typed again: the bundle holds every key of the gateway. An admin known in a directory, or to a RADIUS or TACACS+ server, types the one of there.</p>
+    <p class="hint">Type the password of your account again. The bundle contains all keys of the gateway. If a directory, a RADIUS server or a TACACS+ server knows your account, type your password from that server.</p>
   </fieldset>
   <div class="actions"><button type="submit" name="action" value="export">Export Bundle</button></div>
-  <p class="muted small gap-top">The browser saves the file. Keep the file and the passphrase apart.</p>
+  <p class="muted small gap-top">The browser saves the file. Keep the file and the passphrase in different places.</p>
 </form>
 <form method="post" action="/system/bundle" enctype="multipart/form-data" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -34,13 +34,13 @@
     <label for="ipw">Your Password</label>
     <input class="narrow" id="ipw" name="password" type="password" autocomplete="current-password">
     <label class="check"><input type="checkbox" name="sure" value="1" data-seg-yes><span>Replace This Gateway with the Bundle</span></label>
-    <p class="hint">Needed for Import only. This machine takes over the identity, configuration, certificates and admin accounts of the gateway the bundle was made on; the gateway service restarts, and you log in again with an account of the bundle. The gateway the bundle came from must not run beside this one. A member of a cluster cannot import.</p>
+    <p class="hint">This is necessary only for Import. This gateway takes the identity, configuration, certificates and admin accounts of the gateway that made the bundle. Then the gateway service restarts, and you must log in again with an account from the bundle. The gateway that made the bundle must not run at the same time as this gateway. A member of a cluster cannot import a bundle.</p>
   </fieldset>
   <div class="actions">
     <button type="submit" name="action" value="show">Inspect</button>
     <button class="danger" type="submit" name="action" value="import">Import</button>
   </div>
-  <p class="muted small gap-top">Inspect says what the bundle holds and changes nothing.</p>
+  <p class="muted small gap-top">Inspect shows what the bundle contains. It does not change anything.</p>
 </form>
 {{end}}
 {{end}}

@@ -1,6 +1,6 @@
 {{template "top" .}}
 {{template "mgmttabs" .}}
-<p class="lead">The gateway's log, the audit record included, sent to up to two syslog servers. TLS checks the server's certificate against a trusted CA and the name it carries. While a server cannot be reached, its messages wait on the gateway's disk, up to 100 MB.</p>
+<p class="lead">The gateway can send its log, with the audit record, to up to two syslog servers. With TLS, the gateway makes sure that a trusted CA issued the certificate of the server, and that the certificate has the correct name. If the gateway cannot reach a server, it keeps the messages for that server on its disk, up to 100 MB.</p>
 {{with .Syslog}}
 <form method="post" action="/management/syslog" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -13,7 +13,7 @@
     <h2>Server {{$n}}</h2>
     <label for="address{{$n}}">Address</label>
     <input class="narrow" id="address{{$n}}" name="address{{$n}}" type="text" spellcheck="false" autocapitalize="none" value="{{.Address}}"{{if not $.CanWrite}} disabled{{end}}>
-    <p class="hint">An IP address or a host name. Empty: no server {{$n}}.</p>
+    <p class="hint">Type an IP address or a host name. If the field is empty, there is no server {{$n}}.</p>
     <label for="transport{{$n}}">Transport</label>
     <div class="row narrow"><select id="transport{{$n}}" name="transport{{$n}}" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$t := or .Transport "tls"}}
       <option value="tls"{{if eq $t "tls"}} selected{{end}}>TLS (recommended)</option><option value="tcp"{{if eq $t "tcp"}} selected{{end}}>TCP, in clear text</option><option value="udp"{{if eq $t "udp"}} selected{{end}}>UDP, in clear text</option></select></div>
@@ -21,9 +21,10 @@
     <input class="narrow" id="port{{$n}}" name="port{{$n}}" type="text" inputmode="numeric" placeholder="6514 for TLS, 514 otherwise" value="{{if .Port}}{{.Port}}{{end}}"{{if not $.CanWrite}} disabled{{end}}>
     <label for="trusted_ca{{$n}}">Trusted CA</label>
     <div class="row narrow"><select id="trusted_ca{{$n}}" name="trusted_ca{{$n}}" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">–</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
-    <p class="hint">TLS only: the CA the server's certificate comes from. Add one under Certificates, Trusted CAs.</p>
+    <p class="hint">For TLS only: select the CA that issued the certificate of the server. To add a CA, go to Certificates, Trusted CAs.</p>
     <label for="name{{$n}}">Name in the Certificate</label>
     <input class="narrow" id="name{{$n}}" name="name{{$n}}" type="text" spellcheck="false" autocapitalize="none" placeholder="the address" value="{{.Name}}"{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">For TLS only: the name that the certificate of the server must have. If the field is empty, the gateway uses the address.</p>
   </div>
   {{end}}
   {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}

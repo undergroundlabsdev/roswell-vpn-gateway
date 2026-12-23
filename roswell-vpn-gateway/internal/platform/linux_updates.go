@@ -19,8 +19,9 @@ import (
 type Updates struct {
 	// Checked is when the package lists were last refreshed with success.
 	Checked time.Time
-	// Total and Security count the packages with a newer version; the
-	// security ones come from the distribution's security repository.
+	// Total and Security count the packages with a newer version and the
+	// new packages that they need (a new kernel); the security ones come
+	// from the distribution's security repository.
 	Total, Security int
 	// Packages names them, the security ones first.
 	Packages []string
@@ -39,16 +40,21 @@ func (l *Linux) CheckUpdates(ctx context.Context, refresh bool) Updates {
 	defer cancel()
 	if refresh {
 		if out, err := l.run(c, "apt-get", "update", "-q"); err != nil {
-			u.Problem = "the package lists could not be refreshed: " + lastLine(string(out), err)
+			u.Problem = "the gateway cannot refresh the package lists: " + lastLine(string(out), err)
 		} else {
 			u.Checked = time.Now()
 		}
 	}
 	// A simulation: it reads the lists and changes nothing.
-	out, err := l.run(c, "apt-get", "-s", "-o", "Debug::NoLocking=true", "upgrade")
+	// --with-new-pkgs: an update that needs a new package, as a new kernel
+	// does (linux-image-amd64 depends on a new linux-image-6.12.x), is
+	// counted too; a plain "upgrade" holds it back and does not list it.
+	// It is what "apt upgrade", the command the admin is told to use,
+	// installs. It still removes no package (not dist-upgrade).
+	out, err := l.run(c, "apt-get", "-s", "-o", "Debug::NoLocking=true", "upgrade", "--with-new-pkgs")
 	if err != nil {
 		if u.Problem == "" {
-			u.Problem = "what is waiting could not be worked out: " + lastLine(string(out), err)
+			u.Problem = "the gateway cannot find the waiting updates: " + lastLine(string(out), err)
 		}
 		return u
 	}
@@ -68,7 +74,8 @@ func lastLine(out string, err error) string {
 }
 
 // parseUpgrades reads the simulation of an upgrade: one line "Inst name
-// [old] (new origin ...)" per package that would be installed.
+// [old] (new origin ...)" per package that would be installed, without
+// "[old]" for a package that is new.
 func parseUpgrades(out string) (total, security int, packages []string) {
 	var sec, other []string
 	for _, line := range strings.Split(out, "\n") {

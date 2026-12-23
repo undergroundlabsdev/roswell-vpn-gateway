@@ -45,7 +45,7 @@ func parse(b []byte) (map[string]string, error) {
 	parts := strings.Split(string(b), "\x00")
 	n := len(parts) - 1
 	if n != len(fieldNames) && n != len(fieldNames)-1 || parts[n] != "" {
-		return nil, errors.New("not the fields of a login")
+		return nil, errors.New("the input does not have the correct fields of a login")
 	}
 	out := map[string]string{}
 	for i, p := range parts[:n] {
@@ -135,7 +135,7 @@ func main() {
 	// offers none (D337).
 	complete.Nothing()
 	if os.Geteuid() != 0 {
-		fmt.Println("no vgw-auth runs as root")
+		fmt.Println("no vgw-auth must run as root")
 		os.Exit(1)
 	}
 	b, _ := io.ReadAll(io.LimitReader(os.Stdin, 64<<10))

@@ -21,14 +21,15 @@ const diagUsage = `  vgw ping [--instance NAME] [--source ADDRESS] [--count N] [
   vgw traceroute [--instance NAME] [--source ADDRESS] [--icmp] ADDRESS|NAME
   vgw route-lookup [--instance NAME] [--source ADDRESS] ADDRESS|NAME
                                   NAME: a Virtual Router, an Outside interface, or Management (the default)
-  vgw show arp                    the ARP and neighbor discovery table
-  vgw show counters               the interfaces with their packet counters
+  vgw show arp                    shows the ARP and neighbor discovery table
+  vgw show counters               shows the interfaces with their packet counters
   vgw show ike-log VPN [--all] [--lines N] [--contains TEXT]
-                                  the IKE log of a VPN Connection; --all: of every VPN Connection of its Outside interface
+                                  shows the IKE log of a VPN Connection. --all: the log of all VPN Connections of its
+                                  Outside interface
   vgw show ike-log --interface OUT-nnnn [--lines N] [--contains TEXT]
-                                  the IKE log of an Outside interface
-  vgw show audit-log [--lines N] [--contains TEXT]     logins and what admins did (D319)
-  vgw show system-log [--lines N] [--contains TEXT]    the gateway's services
+                                  shows the IKE log of an Outside interface
+  vgw show audit-log [--lines N] [--contains TEXT]     shows the logins and what admins did (D319)
+  vgw show system-log [--lines N] [--contains TEXT]    shows the log of the services of the gateway
   vgw capture --interface LABEL [--filter TEXT] [--packets N] [--seconds N] [--write FILE]
 `
 
@@ -132,42 +133,42 @@ func diagCmd(args []string) int {
 			rest = append(rest, a)
 		}
 		if !ok {
-			return bad(a + " needs a value")
+			return bad(a + " must have a value")
 		}
 	}
 	one := len(rest) == 1 && rest[0] != ""
 	switch args[0] {
 	case "ping", "traceroute", "route-lookup":
 		if !one {
-			return bad("name one address")
+			return bad("give one address")
 		}
 		q.Target = rest[0]
 		q.Tool = map[string]string{"ping": control.DiagPing, "traceroute": control.DiagTraceroute, "route-lookup": control.DiagRoute}[args[0]]
 	case "arp", "counters":
 		if len(rest) > 0 {
-			return bad("this takes no name")
+			return bad("this command takes no name")
 		}
 		q.Tool = map[string]string{"arp": control.DiagNeighbors, "counters": control.DiagCounters}[args[0]]
 	case "ike-log":
 		if q.Interface != "" && q.All {
-			return bad("--all goes with the name of a VPN Connection; --interface shows all of them already")
+			return bad("use --all with the name of a VPN Connection. --interface already shows all VPN Connections")
 		}
 		if q.Interface != "" && len(rest) == 0 {
 			q.Tool = control.DiagIKELog
 			break
 		}
 		if !one {
-			return bad("name one VPN Connection, or an Outside interface with --interface")
+			return bad("give one VPN Connection, or an Outside interface with --interface")
 		}
 		q.Tool, q.VPN = control.DiagIKELog, rest[0]
 	case "audit-log", "system-log":
 		if len(rest) > 0 {
-			return bad("this takes no name")
+			return bad("this command takes no name")
 		}
 		q.Tool = map[string]string{"audit-log": control.DiagAuditLog, "system-log": control.DiagSystemLog}[args[0]]
 	case "capture":
 		if q.Interface == "" || len(rest) > 0 {
-			return bad("name the interface with --interface")
+			return bad("give the interface with --interface")
 		}
 		q.Tool = control.DiagCapture
 	default:
@@ -231,7 +232,7 @@ func diagCmd(args []string) int {
 			fmt.Println(plain.Text(d.Capture.Text))
 		}
 		if d.Capture.More {
-			fmt.Printf("(the first %d packets; the file has them all)\n", control.DiagTextShown)
+			fmt.Printf("(the first %d packets. The file contains all packets)\n", control.DiagTextShown)
 		}
 		fmt.Fprintln(os.Stderr, d.Capture.Said)
 		if write != "" {
@@ -247,7 +248,7 @@ func diagCmd(args []string) int {
 				fmt.Fprintln(os.Stderr, "vgw:", err)
 				return 1
 			}
-			fmt.Fprintf(os.Stderr, "written to %s (%d bytes)\n", write, len(file.Data))
+			fmt.Fprintf(os.Stderr, "the capture is written to %s (%d bytes)\n", write, len(file.Data))
 		}
 	}
 	return 0

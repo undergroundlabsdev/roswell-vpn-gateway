@@ -108,7 +108,7 @@ func (c *Config) DropMovedKeys(before map[string]map[string]bool, run *Config) (
 		one := &Config{VPNConnections: []VPNConnection{*v}, Addresses: c.Addresses}
 		if missing := one.restoreFlat(run); len(missing) > 0 {
 			v.Auth.PSK, v.Auth.PeerPSK = "", ""
-			lost = append(lost, "VPN Connection "+v.Name+": its peer is at another address now, so its pre-shared key is taken out: enter it again in the VPN Connection")
+			lost = append(lost, "VPN Connection "+v.Name+": the peer has a different address now, thus the gateway removed its pre-shared key. Type the key again in the VPN Connection")
 			continue
 		}
 		v.Auth = one.VPNConnections[0].Auth

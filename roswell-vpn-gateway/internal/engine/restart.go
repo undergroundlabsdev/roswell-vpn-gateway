@@ -45,7 +45,7 @@ func (e *Engine) RestartIKE(ctx context.Context, c *config.Config, st *localstat
 			}
 		}
 		if len(which) == 0 {
-			return nil, errors.New("no IKE daemon runs: no Outside interface has a VPN Connection")
+			return nil, errors.New("no IKE daemon runs, because no Outside interface has a VPN Connection")
 		}
 	}
 	for _, out := range outsides {
@@ -54,7 +54,7 @@ func (e *Engine) RestartIKE(ctx context.Context, c *config.Config, st *localstat
 			return nil, fmt.Errorf("%s is not an Outside interface (OUT-0001, ...)", out)
 		}
 		if !have[out] || !used[out] {
-			return nil, fmt.Errorf("%s has no IKE daemon: no VPN Connection uses it", out)
+			return nil, fmt.Errorf("%s has no IKE daemon, because no VPN Connection uses it", out)
 		}
 		which = append(which, out)
 	}

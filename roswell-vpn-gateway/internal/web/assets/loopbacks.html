@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Loopback Interfaces</h1>
-  <p class="lead">An address that is up whatever the links do. BGP and OSPF often use one as the router ID or as the address of a session.</p></div></div>
+  <p class="lead">An address that is always up, also when a link is down. BGP and OSPF often use a loopback address as the router ID or as the address of a session.</p></div></div>
 {{template "notes" .}}
 {{tagNote .Net.Tags .LoopOnly "Loopback Interfaces" "/interfaces/loopback"}}
 {{template "filterbox" .}}
@@ -16,7 +16,7 @@
     {{end}}
     </tbody>
   </table></div>
-  {{else}}<div class="empty"><strong>{{if .LoopOnly}}No Loopback Interface carries that tag.{{else if .Query}}No Loopback Interface matches.{{else}}No Loopback Interface.{{end}}</strong></div>{{end}}
+  {{else}}<div class="empty"><strong>{{if .LoopOnly}}No Loopback Interface has that tag.{{else if .Query}}No Loopback Interface matches.{{else}}No Loopback Interface.{{end}}</strong></div>{{end}}
   {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/interfaces/loopback/edit?new=1">Add Loopback Interface</a></div>{{end}}
 </div>
 {{template "bottom" .}}

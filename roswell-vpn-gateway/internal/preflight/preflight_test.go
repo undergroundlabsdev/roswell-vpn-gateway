@@ -60,7 +60,7 @@ func TestMemoryOfATwoGigabyteMachine(t *testing.T) {
 	}
 	// The finding says why 1.9 GB passes a requirement of 2 GB (D355).
 	for _, x := range r.Findings {
-		if x.Check == "Memory" && x.Detail != "found 1.9 GB usable; required 2 GB installed, which shows as 1.8 GB usable or more" {
+		if x.Check == "Memory" && x.Detail != "found 1.9 GB usable. 2 GB of installed memory is necessary, which shows as 1.8 GB usable or more" {
 			t.Fatalf("memory: %q", x.Detail)
 		}
 	}
@@ -73,18 +73,18 @@ func TestFailures(t *testing.T) {
 	}{
 		"SSH":            {func(f *platform.Fake) { f.HostInfo.SSH = "/etc/pam.d/sshd is not as Debian has it" }, "SSH server: /etc/pam.d/sshd"},
 		"not root":       {func(f *platform.Fake) { f.HostInfo.Root = false }, "Run as root"},
-		"debian 12":      {func(f *platform.Fake) { f.HostInfo.Version = "12" }, "required Debian 13"},
-		"ubuntu":         {func(f *platform.Fake) { f.HostInfo.ID = "ubuntu" }, "required Debian 13"},
+		"debian 12":      {func(f *platform.Fake) { f.HostInfo.Version = "12" }, "Debian 13 is necessary"},
+		"ubuntu":         {func(f *platform.Fake) { f.HostInfo.ID = "ubuntu" }, "Debian 13 is necessary"},
 		"32 bit":         {func(f *platform.Fake) { f.HostInfo.Architecture = "386" }, "supported: amd64"},
 		"arm64":          {func(f *platform.Fake) { f.HostInfo.Architecture = "arm64" }, "supported: amd64"},
-		"1 GB":           {func(f *platform.Fake) { f.HostInfo.Memory = 1 << 30 }, "required 2 GB"},
+		"1 GB":           {func(f *platform.Fake) { f.HostInfo.Memory = 1 << 30 }, "2 GB of installed memory is necessary"},
 		"full disk":      {func(f *platform.Fake) { f.HostInfo.Disk = 1 << 20 }, "Disk space"},
-		"two ports":      {func(f *platform.Fake) { f.PortList = f.PortList[:2] }, "required at least 3"},
+		"two ports":      {func(f *platform.Fake) { f.PortList = f.PortList[:2] }, "at least 3 are necessary"},
 		"two with link":  {func(f *platform.Fake) { f.PortList[1].AdminUp, f.PortList[1].LinkUp = true, true }, "A maximum of one interface with link up is allowed"},
 		"none with link": {func(f *platform.Fake) { f.PortList[0].LinkUp = false }, "no interface has link up"},
 		"default elsewhere": {func(f *platform.Fake) {
 			f.Routes = append(f.Routes, platform.DefaultRoute{Port: "enX2", V6: true})
-		}, "also leaves through enX2"},
+		}, "also goes through enX2"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

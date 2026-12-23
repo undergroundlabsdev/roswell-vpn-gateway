@@ -46,10 +46,10 @@ func (l *Linux) ApplyFilter(ctx context.Context, ruleset string) (bool, error) {
 	// Checked first: a ruleset the kernel would refuse must not replace
 	// the one in force, in the kernel or on disk.
 	if out, err := l.run(ctx, "nft", "-c", "-f", tmp); err != nil {
-		return false, fmt.Errorf("the packet filter was refused and the earlier one stays in force: %s", strings.TrimSpace(string(out)))
+		return false, fmt.Errorf("the packet filter was refused. The previous packet filter stays in use: %s", strings.TrimSpace(string(out)))
 	}
 	if out, err := l.run(ctx, "nft", "-f", tmp); err != nil {
-		return false, fmt.Errorf("the packet filter could not be loaded: %s", strings.TrimSpace(string(out)))
+		return false, fmt.Errorf("the gateway cannot load the packet filter: %s", strings.TrimSpace(string(out)))
 	}
 	return true, os.Rename(tmp, path)
 }

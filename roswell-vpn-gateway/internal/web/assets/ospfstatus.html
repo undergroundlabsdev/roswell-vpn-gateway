@@ -3,7 +3,7 @@
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/ospf?vr={{$vr}}">OSPF</a> ›</p>
   <h1>OSPF status of {{$vr}}</h1>
   <p class="lead">{{if .Running}}<span class="state up">running</span>{{else}}<span class="state disabled">not running</span>{{end}}
-    <span class="muted small">{{range .Instances}}OSPFv{{.Version}} router ID {{.RouterID}} · {{end}}{{.Full}} of {{len .Neighbors}} neighbors full · what is running now, not the candidate</span></p></div>
+    <span class="muted small">{{range .Instances}}OSPFv{{.Version}} router ID {{.RouterID}} · {{end}}{{.Full}} of {{len .Neighbors}} neighbors full · what runs now, not the candidate configuration</span></p></div>
   <a class="button small quiet" href="/routing/ospf/status?vr={{$vr}}&amp;tab={{$.Tab}}">Refresh</a></div>
 {{template "notes" $}}
 <nav class="tabs" aria-label="Parts of the OSPF status">
@@ -47,20 +47,20 @@
 {{end}}
 {{if eq $.Tab "routes"}}
 <div class="card flush">
-  {{if .Routes}}  <div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line.</span></div>
+  {{if .Routes}}  <div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type any word of a line.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Destination</th><th>Version</th><th>Type</th><th class="num">Cost</th><th>Area</th><th>Next hop</th><th>Interface</th></tr></thead>
     <tbody>{{range .Routes}}
       <tr data-find="{{.Find}}"><td><code>{{.Destination}}</code></td><td>{{.V}}</td><td>{{.Kind}}</td><td class="num">{{.Cost}}</td><td>{{.Area}}</td>
         <td>{{if eq .NextHop "directly connected"}}<span class="muted">directly connected</span>{{else}}<code>{{.NextHop}}</code>{{end}}</td><td>{{if .Interface}}<span class="{{chipOf "chip" .Interface}}">{{.Interface}}</span>{{end}}</td></tr>{{end}}
     </tbody></table></div>
-  <p class="muted pad small">What OSPF computed. Whether a route is used is in the routing table of {{$vr}}: another protocol may have a better one.</p>
-  {{else}}<div class="empty"><strong>OSPF has computed no route.</strong></div>{{end}}
+  <p class="muted pad small">These are the routes that OSPF calculated. The routing table of {{$vr}} shows if the gateway uses a route. A different protocol can have a better route.</p>
+  {{else}}<div class="empty"><strong>OSPF calculated no route.</strong></div>{{end}}
 </div>
 {{end}}
 {{if eq $.Tab "database"}}
 <div class="card flush">
-  {{if .LSAs}}  <div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line.</span></div>
+  {{if .LSAs}}  <div class="filter"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type any word of a line.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Scope</th><th>Version</th><th>LSA type</th><th>Link state ID</th><th>Advertising router</th><th class="num">Age</th><th>Sequence</th><th>Detail</th></tr></thead>
     <tbody>{{range .LSAs}}

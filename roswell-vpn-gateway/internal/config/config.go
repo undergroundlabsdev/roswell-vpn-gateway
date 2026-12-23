@@ -1099,7 +1099,7 @@ func (p *PeerAddrs) UnmarshalYAML(n *yaml.Node) error {
 		*p = l
 		return nil
 	}
-	return fmt.Errorf("line %d: the peer address is an address, a host name or a list of them", n.Line)
+	return fmt.Errorf("line %d: the peer address must be an address, a host name or a list of addresses and host names", n.Line)
 }
 
 // MarshalYAML writes one address as a value and several as a list.
@@ -1132,7 +1132,7 @@ func (p *PeerAddrs) UnmarshalJSON(b []byte) error {
 	}
 	var l []string
 	if err := json.Unmarshal(b, &l); err != nil {
-		return errors.New("peer_address is a string or an array of strings")
+		return errors.New("peer_address must be a string or an array of strings")
 	}
 	*p = l
 	return nil
@@ -1289,7 +1289,7 @@ func parseFlat(data []byte) (*Config, error) {
 		c.SchemaVersion = SchemaVersion
 	}
 	if c.SchemaVersion != SchemaVersion {
-		return nil, fmt.Errorf("configuration has schema version %d, this program reads version %d", c.SchemaVersion, SchemaVersion)
+		return nil, fmt.Errorf("the configuration has schema version %d, but this program reads version %d", c.SchemaVersion, SchemaVersion)
 	}
 	c.moveNAT()
 	c.settleBGP()
@@ -1357,11 +1357,11 @@ func Parse(data []byte) (*Config, error) {
 	}
 	switch len(s.Gateways) {
 	case 0:
-		return nil, fmt.Errorf("the configuration names no gateway; it cannot be read without knowing whose it is")
+		return nil, fmt.Errorf("the configuration names no gateway. The program cannot read it if it does not know which gateway it is for")
 	case 1:
 		return s.View(s.Gateways[0].UUID, s.Gateways[0].Name), nil
 	}
-	return nil, fmt.Errorf("the configuration holds %d gateways; it cannot be read without knowing whose view is wanted", len(s.Gateways))
+	return nil, fmt.Errorf("the configuration has %d gateways. The program cannot read it if it does not know which gateway view is necessary", len(s.Gateways))
 }
 
 // ParseFor reads a configuration as the gateway with the given UUID sees
@@ -1818,7 +1818,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			}
 		}
 		if l.BindPassword == "" {
-			missing = append(missing, "LDAP authentication: enter the password of the account to search with; none is known for it")
+			missing = append(missing, "LDAP authentication: type the password of the search account. The gateway does not have it")
 		}
 		a := *c.AdminAuth
 		a.LDAP = &l
@@ -1835,7 +1835,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			}
 		}
 		if r.Secret == "" {
-			missing = append(missing, "RADIUS authentication: enter the shared secret; none is known")
+			missing = append(missing, "RADIUS authentication: type the shared secret. The gateway does not have it")
 		}
 		a := *c.AdminAuth
 		a.RADIUS = &r
@@ -1852,7 +1852,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			}
 		}
 		if t.Secret == "" {
-			missing = append(missing, "TACACS+ authentication: enter the shared key; none is known")
+			missing = append(missing, "TACACS+ authentication: type the shared key. The gateway does not have it")
 		}
 		a := *c.AdminAuth
 		a.TACACS = &t
@@ -1881,7 +1881,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 					}
 				}
 				if *pw.at == "" {
-					missing = append(missing, "SNMP user "+u.Name+": enter its "+pw.what+" passphrase; none is known for it")
+					missing = append(missing, "SNMP user "+u.Name+": type its "+pw.what+" passphrase. The gateway does not have it")
 				}
 			}
 		}
@@ -1896,7 +1896,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			}
 		}
 		if b.Passphrase == "" {
-			missing = append(missing, "Backups: enter the passphrase; none is known")
+			missing = append(missing, "Backups: type the passphrase. The gateway does not have it")
 		}
 		c.Backups = &b
 	}
@@ -1916,7 +1916,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			}
 		}
 		if p.Password == "" {
-			missing = append(missing, "BGP peer profile "+p.Name+": enter its password; none is known for it")
+			missing = append(missing, "BGP peer profile "+p.Name+": type its password. The gateway does not have it")
 		}
 	}
 	for i := range c.VPNConnections {
@@ -1927,7 +1927,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			what  string
 		}{
 			{func(x *VPNConnection) *string { return &x.Auth.PSK }, "its pre-shared key"},
-			{func(x *VPNConnection) *string { return &x.Auth.PeerPSK }, "the pre-shared key the peer sends"},
+			{func(x *VPNConnection) *string { return &x.Auth.PeerPSK }, "the pre-shared key that the peer sends"},
 		} {
 			if *k.field(v) != Redacted {
 				continue
@@ -1952,9 +1952,9 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			switch {
 			case found:
 			case other:
-				missing = append(missing, "VPN Connection "+v.Name+": enter "+k.what+" again: the one that is kept is for another peer address, or another identity")
+				missing = append(missing, "VPN Connection "+v.Name+": type "+k.what+" again. The key that the gateway kept is for a different peer address or a different identity")
 			default:
-				missing = append(missing, "VPN Connection "+v.Name+": enter "+k.what+"; none is known for it")
+				missing = append(missing, "VPN Connection "+v.Name+": type "+k.what+". The gateway does not have it")
 			}
 		}
 	}
@@ -1976,7 +1976,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 				}
 			}
 			if o.Key == "" {
-				missing = append(missing, "Virtual Router "+v.Name+", OSPF on "+o.Interface+": enter its key; none is known for it")
+				missing = append(missing, "Virtual Router "+v.Name+", OSPF on "+o.Interface+": type its key. The gateway does not have it")
 			}
 		}
 	}
@@ -1997,7 +1997,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 				}
 			}
 			if p.Password == "" {
-				missing = append(missing, "Virtual Router "+v.Name+", BGP "+what+": enter its password; none is known for it")
+				missing = append(missing, "Virtual Router "+v.Name+", BGP "+what+": type its password. The gateway does not have it")
 			}
 		}
 		for j := range v.BGP.Neighbors {

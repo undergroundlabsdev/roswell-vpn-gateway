@@ -19,10 +19,10 @@ import (
 // out stays on trial until it is confirmed (package trial).
 func (d *daemon) commit(st *localstate.State, req control.Request) control.Response {
 	if m, err := trial.Pending(d.lx.StateDir); m != nil || err != nil {
-		return fail("the last commit still waits to be confirmed; confirm it first, or wait until it is undone")
+		return fail("the last commit is not confirmed yet. Confirm it first, or wait until the gateway undoes it")
 	}
 	if d.store.Stale() {
-		return fail("the other member of the cluster committed after this candidate was begun: committing it would undo that change. Discard the candidate and make your change again")
+		return fail("the other member of the cluster committed after this candidate was started. If you commit this candidate, that change will be undone. Discard the candidate and make your change again")
 	}
 	old, err := d.store.Running()
 	if err != nil {
@@ -37,7 +37,7 @@ func (d *daemon) commit(st *localstate.State, req control.Request) control.Respo
 		ps = append(ps, d.cluster.refusedThere(c)...)
 	}
 	if len(ps) > 0 {
-		return control.Response{Error: "the candidate has problems; nothing was changed", Problems: ps}
+		return control.Response{Error: "the candidate configuration has problems. Nothing changed", Problems: ps}
 	}
 	// Nobody to ask about algorithms while no IKE daemon runs: asked
 	// again once this commit has started one.
@@ -52,7 +52,7 @@ func (d *daemon) commit(st *localstate.State, req control.Request) control.Respo
 		}
 		now := time.Now()
 		if err := trial.Arm(d.lx.StateDir, trial.Marker{Deadline: now.Add(trial.Timeout), Since: now.Add(trial.Timeout), Previous: string(prev)}); err != nil {
-			return fail("the commit needs a confirmation, and that could not be prepared: %v; nothing was changed", err)
+			return fail("the commit must have a confirmation, but the gateway could not prepare it: %v. Nothing changed", err)
 		}
 	}
 	report, err := d.apply(c, st)
@@ -62,15 +62,15 @@ func (d *daemon) commit(st *localstate.State, req control.Request) control.Respo
 		msg := fmt.Sprintf("commit failed: %v", err)
 		if old, rerr := d.store.Running(); rerr == nil {
 			if _, rerr := d.apply(old, st); rerr != nil {
-				msg += fmt.Sprintf("; returning to the running configuration also failed: %v", rerr)
+				msg += fmt.Sprintf(". The return to the running configuration also failed: %v", rerr)
 			} else {
-				msg += "; the running configuration was applied again"
+				msg += ". The running configuration was applied again"
 			}
 		}
 		return control.Response{Error: msg, Report: report}
 	}
 	if err := d.store.Promote(c, time.Now(), committer(req)); err != nil {
-		return control.Response{Error: fmt.Sprintf("applied, but could not be saved as the running configuration: %v", err), Report: report}
+		return control.Response{Error: fmt.Sprintf("the configuration was applied, but the gateway could not save it as the running configuration: %v", err), Report: report}
 	}
 	resp := control.Response{OK: true, Report: report}
 	if !algsKnown {
@@ -94,7 +94,7 @@ func (d *daemon) commit(st *localstate.State, req control.Request) control.Respo
 		go d.trialWait(m.Deadline)
 		resp.ConfirmSeconds = int(trial.Timeout.Seconds())
 		resp.Report = append(resp.Report, fmt.Sprintf(
-			"The admin networks or the management addresses and routes changed. CONFIRM before %s that you can still reach the gateway, over a new connection, or the change is undone.",
+			"The admin networks or the management addresses and routes changed. Before %s, open a new connection and CONFIRM that you can still reach the gateway. If you do not, the gateway undoes the change.",
 			m.Deadline.Local().Format("15:04:05")))
 		log.Printf("the commit changed the admin networks and is undone at %s unless it is confirmed", m.Deadline.Local().Format("15:04:05"))
 	}
@@ -110,10 +110,10 @@ func (d *daemon) confirmTrial(req control.Request) control.Response {
 		return fail("%v", err)
 	}
 	if m == nil {
-		return control.Response{OK: true, Text: "Nothing waits to be confirmed."}
+		return control.Response{OK: true, Text: "There is nothing to confirm."}
 	}
 	if req.Since != 0 && !m.Fresh(time.Unix(0, req.Since)) {
-		return fail("this connection was open before the commit, so it does not show that the gateway can still be reached; try again over a new connection")
+		return fail("this connection was open before the commit. Thus it does not show that the gateway can still be reached. Try again through a new connection")
 	}
 	if err := trial.Clear(d.lx.StateDir); err != nil {
 		return fail("%v", err)
@@ -122,7 +122,7 @@ func (d *daemon) confirmTrial(req control.Request) control.Response {
 	if st, err := localstate.Load(d.lx.StateDir); err == nil {
 		d.clearGivenUp(st)
 	}
-	return control.Response{OK: true, Text: "Confirmed. The change stays."}
+	return control.Response{OK: true, Text: "The change is confirmed. It stays."}
 }
 
 // confirmConversion keeps a first conversion that waits for its
@@ -132,10 +132,10 @@ func (d *daemon) confirmTrial(req control.Request) control.Response {
 func (d *daemon) confirmConversion() control.Response {
 	deadline, pending, err := confirm.Pending(d.lx.StateDir)
 	if !pending {
-		return control.Response{OK: true, Text: "Nothing waits to be confirmed."}
+		return control.Response{OK: true, Text: "There is nothing to confirm."}
 	}
 	if err != nil || !time.Now().Before(deadline) {
-		return fail("too late: the time ran out and the setup is being undone")
+		return fail("too late: the time expired. The gateway now undoes the setup")
 	}
 	if err := confirm.Confirm(d.lx.StateDir); err != nil {
 		return fail("%v", err)

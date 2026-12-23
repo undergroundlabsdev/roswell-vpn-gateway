@@ -67,7 +67,7 @@ func (s *Server) loginPageGet(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) loginImageGet(w http.ResponseWriter, r *http.Request) {
 	which := r.PathValue("which")
 	if _, ok := imageLimit(which); !ok {
-		fail(w, http.StatusNotFound, "not_found", "no such picture")
+		fail(w, http.StatusNotFound, "not_found", "there is no picture with this name")
 		return
 	}
 	resp, err := s.Backend(control.Request{Op: control.OpLoginNotice})
@@ -98,7 +98,7 @@ func (s *Server) loginNoticePut(w http.ResponseWriter, r *http.Request, sess *se
 	}
 	text := strings.TrimSpace(strings.ReplaceAll(req.Notice, "\r\n", "\n"))
 	if !req.Default && (len(text) > config.MaxLoginNotice || !utf8.ValidString(text) || strings.ContainsRune(text, 0)) {
-		fail(w, http.StatusBadRequest, "bad_request", "the notice may have up to 2000 characters of text")
+		fail(w, http.StatusBadRequest, "bad_request", "the notice can have up to 2000 characters of text")
 		return
 	}
 	// Into the candidate: in force, on every member, after a commit (D239).
@@ -139,7 +139,7 @@ func (s *Server) loginImagePut(w http.ResponseWriter, r *http.Request, sess *ses
 	which := r.PathValue("which")
 	limit, ok := imageLimit(which)
 	if !ok {
-		fail(w, http.StatusNotFound, "not_found", "no such picture")
+		fail(w, http.StatusNotFound, "not_found", "there is no picture with this name")
 		return
 	}
 	var req struct {
@@ -149,7 +149,7 @@ func (s *Server) loginImagePut(w http.ResponseWriter, r *http.Request, sess *ses
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, int64(limit)*4/3+4096))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the picture is too large, or the request was not understood")
+		fail(w, http.StatusBadRequest, "bad_request", "the picture is too large, or the gateway did not understand the request")
 		return
 	}
 	data, err := base64.StdEncoding.DecodeString(req.Data)
@@ -192,7 +192,7 @@ func (s *Server) loginImageDelete(w http.ResponseWriter, r *http.Request, sess *
 	}
 	which := r.PathValue("which")
 	if _, ok := imageLimit(which); !ok {
-		fail(w, http.StatusNotFound, "not_found", "no such picture")
+		fail(w, http.StatusNotFound, "not_found", "there is no picture with this name")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")

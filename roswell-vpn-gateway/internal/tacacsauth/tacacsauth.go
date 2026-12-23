@@ -125,7 +125,7 @@ const (
 // remAddr is where the admin logs in from.
 func Check(s Settings, name, password, remAddr string) (Result, string, error) {
 	if password == "" || len(password) > maxField || name == "" || len(name) > maxField {
-		return Result{}, "a name or a password the protocol cannot carry", ErrCredentials
+		return Result{}, "the protocol cannot send this name or this password", ErrCredentials
 	}
 	if len(remAddr) > maxField {
 		remAddr = ""
@@ -145,7 +145,7 @@ func Check(s Settings, name, password, remAddr string) (Result, string, error) {
 		return res, why, err
 	}
 	if last == "" {
-		last = "no server is named"
+		last = "no server is configured"
 	}
 	return Result{}, "", &Unreachable{last}
 }
@@ -162,11 +162,11 @@ func ask(s Settings, server, name, password, remAddr string) (Result, string, er
 		return Result{}, "", err
 	}
 	if len(reply) < 6 {
-		return Result{}, "", &Unreachable{"an authentication reply that is too short"}
+		return Result{}, "", &Unreachable{"an authentication reply is too short"}
 	}
 	msgLen, dataLen := int(binary.BigEndian.Uint16(reply[2:4])), int(binary.BigEndian.Uint16(reply[4:6]))
 	if 6+msgLen+dataLen != len(reply) {
-		return Result{}, "", &Unreachable{"an authentication reply whose lengths are not what it says: the shared key differs, or it is not from the server"}
+		return Result{}, "", &Unreachable{"the lengths in an authentication reply are not correct. The shared key is different, or the reply is not from the server"}
 	}
 	msg := printable(reply[6 : 6+msgLen])
 	switch reply[0] {
@@ -174,15 +174,15 @@ func ask(s Settings, server, name, password, remAddr string) (Result, string, er
 	case authenFail:
 		return Result{}, said("the server rejected the name or the password", msg), ErrCredentials
 	case authenGetData, authenGetUser, authenGetPass:
-		return Result{}, said("the server asks for more than the password (a second step of its own), which the gateway does not take part in", msg), ErrCredentials
+		return Result{}, said("the server asks for more than the password (a second step of its own). The gateway does not support this step", msg), ErrCredentials
 	case authenRestart:
-		return Result{}, said("the server asks for another kind of login than PAP", msg), ErrCredentials
+		return Result{}, said("the server asks for a type of login that is not PAP", msg), ErrCredentials
 	case authenError:
 		return Result{}, "", &Unreachable{said("the server reports an error", msg)}
 	case authenFollow:
-		return Result{}, "", &Unreachable{"the server sends the gateway to another server, which it does not follow: name that one"}
+		return Result{}, "", &Unreachable{"the server sends the gateway to a different server. The gateway does not go to that server. Configure that server here"}
 	default:
-		return Result{}, "", &Unreachable{fmt.Sprintf("an authentication reply of an unknown kind (%d)", reply[0])}
+		return Result{}, "", &Unreachable{fmt.Sprintf("an authentication reply of an unknown type (%d)", reply[0])}
 	}
 	// Authorization: a session of its own.
 	args := []string{"service=" + s.Service}
@@ -196,20 +196,20 @@ func ask(s Settings, server, name, password, remAddr string) (Result, string, er
 		return Result{}, "", err
 	}
 	if len(reply) < 6 {
-		return Result{}, "", &Unreachable{"an authorization reply that is too short"}
+		return Result{}, "", &Unreachable{"an authorization reply is too short"}
 	}
 	count := int(reply[1])
 	msgLen, dataLen = int(binary.BigEndian.Uint16(reply[2:4])), int(binary.BigEndian.Uint16(reply[4:6]))
 	at := 6 + count
 	if at > len(reply) {
-		return Result{}, "", &Unreachable{"an authorization reply that is too short"}
+		return Result{}, "", &Unreachable{"an authorization reply is too short"}
 	}
 	total := at + msgLen + dataLen
 	for _, l := range reply[6:at] {
 		total += int(l)
 	}
 	if total != len(reply) {
-		return Result{}, "", &Unreachable{"an authorization reply whose lengths are not what it says: the shared key differs, or it is not from the server"}
+		return Result{}, "", &Unreachable{"the lengths in an authorization reply are not correct. The shared key is different, or the reply is not from the server"}
 	}
 	msg = printable(reply[at : at+msgLen])
 	res := Result{}
@@ -232,9 +232,9 @@ func ask(s Settings, server, name, password, remAddr string) (Result, string, er
 	case authorError:
 		return Result{}, "", &Unreachable{said("the server reports an error in authorization", msg)}
 	case authorFollow:
-		return Result{}, "", &Unreachable{"the server sends the gateway to another server, which it does not follow: name that one"}
+		return Result{}, "", &Unreachable{"the server sends the gateway to a different server. The gateway does not go to that server. Configure that server here"}
 	default:
-		return Result{}, "", &Unreachable{fmt.Sprintf("an authorization reply of an unknown kind (%d)", reply[0])}
+		return Result{}, "", &Unreachable{fmt.Sprintf("an authorization reply of an unknown type (%d)", reply[0])}
 	}
 	return res, "", nil
 }
@@ -271,27 +271,27 @@ func Send(s Settings, r Record) (string, error) {
 			continue
 		}
 		if len(reply) < 5 {
-			last = srv + ": an accounting reply that is too short"
+			last = srv + ": an accounting reply is too short"
 			continue
 		}
 		msgLen, dataLen := int(binary.BigEndian.Uint16(reply[0:2])), int(binary.BigEndian.Uint16(reply[2:4]))
 		if 5+msgLen+dataLen != len(reply) {
-			last = srv + ": an accounting reply whose lengths are not what it says"
+			last = srv + ": the lengths in an accounting reply are not correct"
 			continue
 		}
 		switch reply[4] {
 		case acctSuccess:
 			return srv, nil
 		case acctError:
-			last = srv + ": " + said("the server did not take the record", printable(reply[5:5+msgLen]))
+			last = srv + ": " + said("the server did not accept the record", printable(reply[5:5+msgLen]))
 		case acctFollow:
-			last = srv + ": the server sends the gateway to another server, which it does not follow"
+			last = srv + ": the server sends the gateway to a different server. The gateway does not go to that server"
 		default:
-			last = fmt.Sprintf("%s: an accounting reply of an unknown kind (%d)", srv, reply[4])
+			last = fmt.Sprintf("%s: an accounting reply of an unknown type (%d)", srv, reply[4])
 		}
 	}
 	if last == "" {
-		last = "no server is named"
+		last = "no server is configured"
 	}
 	return "", errors.New(last)
 }
@@ -301,7 +301,7 @@ func Send(s Settings, r Record) (string, error) {
 func withFields(body []byte, fields ...string) ([]byte, error) {
 	for _, f := range fields {
 		if len(f) > maxField {
-			return nil, errors.New("a field is longer than the protocol can carry")
+			return nil, errors.New("a field is longer than the protocol can send")
 		}
 		body = append(body, byte(len(f)))
 	}
@@ -319,14 +319,14 @@ func withArgs(body []byte, user, port, remAddr string, args []string) ([]byte, e
 	}
 	for _, f := range []string{user, port, remAddr} {
 		if len(f) > maxField {
-			return nil, errors.New("a field is longer than the protocol can carry")
+			return nil, errors.New("a field is longer than the protocol can send")
 		}
 		body = append(body, byte(len(f)))
 	}
 	body = append(body, byte(len(args)))
 	for _, a := range args {
 		if len(a) > maxField {
-			return nil, errors.New("an argument is longer than the protocol can carry")
+			return nil, errors.New("an argument is longer than the protocol can send")
 		}
 		body = append(body, byte(len(a)))
 	}
@@ -364,19 +364,19 @@ func exchange(s Settings, server string, version, kind byte, body []byte) ([]byt
 	}
 	var h [headerLen]byte
 	if _, err := io.ReadFull(conn, h[:]); err != nil {
-		return nil, &Unreachable{"no answer (" + err.Error() + "): check the address, the shared key, and that the server knows this gateway as a client"}
+		return nil, &Unreachable{"no answer (" + err.Error() + "). Make sure that the address and the shared key are correct, and that the server knows this gateway as a client"}
 	}
 	switch {
 	case h[0]&0xf0 != majorVersion:
 		return nil, &Unreachable{"the answer is not TACACS+"}
 	case h[1] != kind:
-		return nil, &Unreachable{"the answer is of another kind than the request"}
+		return nil, &Unreachable{"the answer is of a different type than the request"}
 	case h[2] != 2:
 		return nil, &Unreachable{"the answer is not the second packet of the session"}
 	case !bytes.Equal(h[4:8], id[:]):
 		return nil, &Unreachable{"the answer is for another session"}
 	case h[3]&flagUnencrypted != 0:
-		return nil, &Unreachable{"the answer is not hidden with the shared key: the server must be given the key for this gateway"}
+		return nil, &Unreachable{"the answer is not encrypted with the shared key. Give the server the key for this gateway"}
 	}
 	n := binary.BigEndian.Uint32(h[8:12])
 	if n > maxBody {
@@ -384,7 +384,7 @@ func exchange(s Settings, server string, version, kind byte, body []byte) ([]byt
 	}
 	reply := make([]byte, n)
 	if _, err := io.ReadFull(conn, reply); err != nil {
-		return nil, &Unreachable{"the answer was cut short: " + err.Error()}
+		return nil, &Unreachable{"the answer is not complete: " + err.Error()}
 	}
 	hide(reply, h[4:8], key, h[0], h[2])
 	return reply, nil

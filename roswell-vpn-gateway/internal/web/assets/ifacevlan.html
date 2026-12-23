@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Add VLAN</h1>
-  <p class="lead">A VLAN is an interface of its own on an Ethernet interface. Once made, it takes a label and addresses like any interface.</p></div></div>
+  <p class="lead">A VLAN is a separate interface on an Ethernet interface. After you make it, you can give it a label and addresses, as for all other interfaces.</p></div></div>
 {{template "notes" .}}
 {{with .Net}}
 <form method="post" action="/interfaces/vlan" autocomplete="off">
@@ -12,7 +12,7 @@
     </select>
     <label for="vlan">VLAN number</label>
     <input id="vlan" name="vlan" type="text" inputmode="numeric" maxlength="4" value="{{.VLANText}}" required>
-    <p class="hint">1 to 4094. The switch port must carry this VLAN tagged.</p>
+    <p class="hint">Use 1 to 4094. The switch port must carry this VLAN as a tagged VLAN.</p>
     <label for="type">Type</label>
     <select id="type" name="type" data-seg>
       <option value="out"{{if eq .Type "out"}} selected{{end}}>Outside: faces the peers</option>
@@ -23,7 +23,7 @@
     <button type="submit">Add</button>
     <a class="button quiet" href="/interfaces">Cancel</a>
   </div>
-  <p class="muted small gap-top">The VLAN is made at once and is unused until it has a label.</p>
+  <p class="muted small gap-top">The gateway makes the VLAN immediately. The VLAN is not used until it has a label.</p>
 </form>
 {{end}}
 {{template "bottom" .}}

@@ -26,7 +26,7 @@ import (
 var version = "dev"
 
 func main() {
-	webUID := flag.Uint("web-uid", 0, "the user the web server runs as")
+	webUID := flag.Uint("web-uid", 0, "the user that the web server runs as")
 	dir := flag.String("dir", "", "the directory of the account store")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	complete.Flags(flag.CommandLine) // the shell's completion (D337)

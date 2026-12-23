@@ -1,6 +1,6 @@
 {{define "authtabs"}}
 <div class="pagehead"><div class="titles"><h1>Authentication</h1>
-  <p class="lead">Admins that a server outside the gateway knows. An account of the gateway's own always comes first and works while no server answers.</p></div></div>
+  <p class="lead">Admins that a server outside the gateway knows. The gateway always tries its own accounts first. Its own accounts work when no server answers.</p></div></div>
 {{template "notes" .}}
 <nav class="tabs" aria-label="Kinds of server">
   <a href="/authentication/ldap"{{if eq $.Tab "ldap"}} aria-current="page"{{end}}>LDAP</a>
@@ -10,9 +10,9 @@
 {{end}}
 {{template "top" .}}
 {{template "authtabs" .}}
-<p class="lead">An LDAP directory, or Active Directory through LDAP. Asked before RADIUS when both are enabled.</p>
+<p class="lead">An LDAP directory, or Active Directory through LDAP. If LDAP and RADIUS are both enabled, the gateway asks LDAP first.</p>
 {{with .LDAP}}{{if .Forbidden}}
-<div class="card"><div class="empty"><strong>Only a superuser sets who may log in.</strong></div></div>
+<div class="card"><div class="empty"><strong>Only a superuser can set who can log in.</strong></div></div>
 {{else}}{{$d := .}}{{$l := .LDAP}}
 <form method="post" action="/authentication/ldap" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -23,7 +23,7 @@
       <option value="0"{{if not $l.Enabled}} selected{{end}}>Disabled</option></select></div>
     <label>Servers</label>
     {{listbox "servers" "" $l.Servers true}}
-    <p class="hint">Host name or IP address, tried in order. With a port after a colon when it is not 636 (LDAPS) or 389 (StartTLS). The name must be in the server's certificate.</p>
+    <p class="hint">Type a host name or an IP address. The gateway tries the servers in sequence. If the port is not 636 (LDAPS) or 389 (StartTLS), add the port after a colon. The name must be in the certificate of the server.</p>
     <label for="security">Connection Security</label>
     <div class="row"><select id="security" name="security" data-seg>
       <option value="ldaps"{{if eq $l.Security "ldaps"}} selected{{end}}>LDAPS</option>
@@ -32,38 +32,38 @@
     <select id="trusted_ca" name="trusted_ca">
       <option value=""{{if not $l.TrustedCA}} selected{{end}}>Operating system's certificate authorities</option>
       {{range .TrustedCAs}}<option value="{{.}}"{{if eq . $l.TrustedCA}} selected{{end}}>{{.}}</option>{{end}}</select>
-    <p class="hint">The CA that signed the servers' certificates. The certificate is always verified. While a CA of this gateway is chosen here, only a superuser signs or issues certificates with it; one that admins have signed with before is better not chosen.</p>
+    <p class="hint">The CA that signed the certificates of the servers. The gateway always verifies the certificate. While a CA of this gateway is selected here, only a superuser can sign or issue certificates with it. Do not select a CA that admins used before to sign certificates.</p>
   </fieldset>
   <fieldset><legend>Search</legend>
     <label for="bind_dn">Bind DN</label>
     <input id="bind_dn" name="bind_dn" type="text" value="{{$l.BindDN}}" spellcheck="false" autocapitalize="none">
     <label for="bind_password">Bind Password</label>
     <input id="bind_password" name="bind_password" type="password" autocomplete="new-password">
-    <p class="hint">The account the gateway searches with; it needs to read admins and groups only, also whether an admin's account is disabled, locked or expired (Active Directory, OpenLDAP with ppolicy, 389 and FreeIPA): an admin whose account is, is refused, and logged out within about five minutes. What it may not read, the gateway does not notice before the next login. {{if $l.BindPassword}}A password is set; leave the field empty to keep it.{{else}}Both empty: search without an account.{{end}}</p>
+    <p class="hint">The account that the gateway uses to search. It must read only admins and groups, and if the account of an admin is disabled, locked or expired (Active Directory, OpenLDAP with ppolicy, 389 and FreeIPA). If the account of an admin is disabled, locked or expired, the gateway refuses that admin. The gateway asks again every five minutes and logs out such an admin. If the search account cannot read this, the gateway sees it only at the next login. {{if $l.BindPassword}}A password is set. To keep it, leave the field empty.{{else}}If the two fields are empty, the gateway searches without an account.{{end}}</p>
     <label for="base_dn">Base DN</label>
     <input id="base_dn" name="base_dn" type="text" value="{{$l.BaseDN}}" spellcheck="false" autocapitalize="none">
     <label for="login_attribute">Login Attribute</label>
     <input id="login_attribute" name="login_attribute" type="text" value="{{$l.LoginAttribute}}" spellcheck="false" autocapitalize="none">
-    <p class="hint">The attribute that holds the name an admin logs in with: uid, or sAMAccountName or userPrincipalName in Active Directory.</p>
+    <p class="hint">The attribute that contains the login name of an admin: uid, or sAMAccountName or userPrincipalName in Active Directory.</p>
     <label for="second_factor">Two-Step Login</label>
     <div class="row"><select id="second_factor" name="second_factor" data-seg>
       <option value="1"{{if $l.SecondFactor}} selected{{end}}>Enabled</option>
       <option value="0"{{if not $l.SecondFactor}} selected{{end}}>Disabled</option></select></div>
-    <p class="hint">The gateway's own code after the directory's password. A directory password carries no second factor.</p>
+    <p class="hint">After the password of the directory, the admin must type a code of the gateway. A directory password does not include a second factor.</p>
   </fieldset>
   <fieldset><legend>Role Mapping</legend>
     <label for="nested_groups">Nested Groups</label>
     <div class="row"><select id="nested_groups" name="nested_groups" data-seg>
       <option value="1"{{if $l.NestedGroups}} selected{{end}}>Enabled</option>
       <option value="0"{{if not $l.NestedGroups}} selected{{end}}>Disabled</option></select></div>
-    <p class="hint">Also counts groups an admin is in through other groups. Active Directory only.</p>
+    <p class="hint">The gateway also counts the groups that an admin is in through other groups. This is only for Active Directory.</p>
     {{range .Roles}}<label for="group-{{.}}">{{.}}</label>
     <input id="group-{{.}}" name="group-{{.}}" type="text" value="{{$d.GroupsOf .}}" spellcheck="false" autocapitalize="none">
     {{end}}
-    <p class="hint">The DN of the group whose members get the role; several groups with a semicolon between. An admin in several groups gets the highest role; one in none cannot log in.</p>
+    <p class="hint">The DN of the group whose members get the role. For more than one group, put a semicolon between the groups. An admin in more than one group gets the highest role. An admin in none of the groups cannot log in.</p>
   </fieldset>
   <div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster.</p>
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit.</p>
 </form>
 <form method="post" action="/authentication/ldap" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -72,7 +72,7 @@
       <div><label for="test_name">Name</label><input id="test_name" name="test_name" type="text" value="{{with .Test}}{{.Name}}{{end}}" spellcheck="false" autocapitalize="none" required></div>
       <div><label for="test_password">Password</label><input id="test_password" name="test_password" type="password" autocomplete="off"></div>
     </div>
-    <p class="hint">Asks the directory with the saved settings, before a commit. Without a password it looks the admin up; with one it also proves it. Nobody is logged in.</p>
+    <p class="hint">Test asks the directory with the saved settings, before a commit. Without a password, it finds the admin. With a password, it also tests the password. Test does not log anybody in.</p>
     {{with .Test}}
     {{if .Message}}<p class="note {{if and .OK .Role}}ok{{else}}bad{{end}}" role="status">{{.Message}}</p>{{end}}
     {{if .DN}}<table class="facts"><tbody>

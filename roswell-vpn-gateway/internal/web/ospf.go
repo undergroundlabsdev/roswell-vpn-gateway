@@ -136,7 +136,7 @@ func (s *Server) ospfPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Tab, p.Sub = ospfTab(q.Get("tab")), ospfSub(q.Get("sub"))
 	if q.Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	if p.Tab == "interfaces" {
 		s.neighborStates(tok, p.Net)
@@ -199,7 +199,7 @@ func (s *Server) ospfPost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if action == "save" && s.ospfSave(tok, &p) {
@@ -303,12 +303,12 @@ func (s *Server) ospfIfPost(w http.ResponseWriter, r *http.Request) {
 		// Asked for here, so that the admin is told in words (the old form
 		// let an interface without a name through).
 		if form.Interface == "" {
-			p.Error = "Choose the interface."
+			p.Error = "Select the interface."
 			again()
 			return
 		}
 		if len(form.Families) == 0 {
-			p.Error = "Choose OSPFv2 (IPv4), OSPFv3 (IPv6), or both."
+			p.Error = "Select OSPFv2 (IPv4), OSPFv3 (IPv6), or both."
 			again()
 			return
 		}
@@ -318,7 +318,7 @@ func (s *Server) ospfIfPost(w http.ResponseWriter, r *http.Request) {
 			o.Interfaces[form.Index] = form.netOSPFIface
 		}
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if s.ospfSave(tok, &p) {
@@ -397,7 +397,7 @@ func (s *Server) ospfAreaPost(w http.ResponseWriter, r *http.Request) {
 		}
 	case "save":
 		if form.Area == "" {
-			p.Error = "Give the area: a number, or written like an address."
+			p.Error = "Type the area as a number, or in the format of an address."
 			p.OSPFArea = form
 			s.render(w, http.StatusOK, "ospfarea.html", p)
 			return
@@ -408,7 +408,7 @@ func (s *Server) ospfAreaPost(w http.ResponseWriter, r *http.Request) {
 			o.Areas[form.Index] = form.netOSPFArea
 		}
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if s.ospfSave(tok, &p) {

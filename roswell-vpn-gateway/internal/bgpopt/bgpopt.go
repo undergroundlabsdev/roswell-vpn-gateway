@@ -60,7 +60,7 @@ type Neighbor struct {
 func timers(keepalive, hold int) string {
 	switch {
 	case (keepalive == 0) != (hold == 0):
-		return "give the keepalive and the hold time together, or neither"
+		return "set the keepalive and the hold time together, or set neither of them"
 	case hold != 0 && (keepalive < 1 || hold < 3 || hold > 65535 || keepalive*3 > hold):
 		return "the hold time must be 3 to 65535 seconds and at least three times the keepalive"
 	}
@@ -74,7 +74,7 @@ func (o Instance) Check() []string {
 		out = append(out, msg)
 	}
 	if o.GracefulRestart != GRDefault && o.GracefulRestart != GRFull && o.GracefulRestart != GROff {
-		out = append(out, fmt.Sprintf("graceful restart %q is not one of: (default), full, off", o.GracefulRestart))
+		out = append(out, fmt.Sprintf("graceful restart %q is not correct. Use one of these values: (default), full, off", o.GracefulRestart))
 	}
 	if o.RestartTime < 0 || o.RestartTime > 4095 {
 		out = append(out, "the restart time must be 1 to 4095 seconds")
@@ -83,10 +83,10 @@ func (o Instance) Check() []string {
 		out = append(out, "the stale path time must be 1 to 4095 seconds")
 	}
 	if o.GracefulRestart == GROff && (o.RestartTime != 0 || o.StalePathTime != 0) {
-		out = append(out, "graceful restart is off: leave its times empty")
+		out = append(out, "graceful restart is off. Do not set its times")
 	}
 	if o.MaxPaths < 0 || o.MaxPaths > 64 {
-		out = append(out, "the number of equal routes used at once must be 1 to 64")
+		out = append(out, "the number of equal routes used at the same time must be 1 to 64")
 	}
 	if o.LocalPreference < 0 {
 		out = append(out, "the local preference cannot be negative")
@@ -98,7 +98,7 @@ func (o Instance) Check() []string {
 func (o Neighbor) Check() []string {
 	var out []string
 	if o.ConnectRetry < 0 || o.ConnectRetry > 65535 {
-		out = append(out, "the time between connection attempts must be 1 to 65535 seconds")
+		out = append(out, "the time between two tries to connect must be 1 to 65535 seconds")
 	}
 	if o.AdvertisementInterval < 0 || o.AdvertisementInterval > 600 {
 		out = append(out, "the time between updates must be 0 to 600 seconds")
@@ -106,7 +106,7 @@ func (o Neighbor) Check() []string {
 	switch o.GracefulRestart {
 	case GRDefault, GRFull, GRHelper, GROff:
 	default:
-		out = append(out, fmt.Sprintf("graceful restart %q is not one of: (as the instance), full, helper, off", o.GracefulRestart))
+		out = append(out, fmt.Sprintf("graceful restart %q is not correct. Use one of these values: (as the instance), full, helper, off", o.GracefulRestart))
 	}
 	return out
 }

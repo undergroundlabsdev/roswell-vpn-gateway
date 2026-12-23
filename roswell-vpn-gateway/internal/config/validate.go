@@ -37,7 +37,7 @@ func parseAddrs(ps *problems, where string, list []string) []netip.Prefix {
 		case err != nil:
 			ps.add(where, "address %q is not an address with a prefix length, such as 192.0.2.1/24", s)
 		case seen[p]:
-			ps.add(where, "address %s is listed twice", s)
+			ps.add(where, "address %s is in the list two times", s)
 		default:
 			seen[p] = true
 			out = append(out, p)
@@ -106,7 +106,7 @@ func (vd *validation) virtualRouters() {
 			ps.add(where, "the name must be VR- and a number of at least two digits, such as VR-01")
 		}
 		if vrs[v.Name] {
-			ps.add(where, "defined twice")
+			ps.add(where, "this name is defined two times")
 		}
 		vrs[v.Name] = true
 	}
@@ -116,7 +116,7 @@ func (vd *validation) virtualRouters() {
 		if err != nil {
 			ps.add("management", "admin network %q is not a network, such as 172.30.0.0/16", n)
 		} else if p != p.Masked() {
-			ps.add("management", "admin network %s has host bits set; did you mean %s?", n, p.Masked())
+			ps.add("management", "admin network %s has host bits set. Did you mean %s?", n, p.Masked())
 		}
 	}
 	vd.vrs = vrs
@@ -147,18 +147,18 @@ func (vd *validation) interfaces() {
 		}
 		isOut := ref.Outside
 		if labels[in.Label] {
-			ps.add(where, "defined twice")
+			ps.add(where, "this name is defined two times")
 		}
 		labels[in.Label] = true
 		addrs := parseAddrs(ps, where, in.Addresses)
 		claim(where, addrs)
 		if in.MTU != 0 && (in.MTU < 1280 || in.MTU > 9216) {
-			ps.add(where, "MTU %d is outside 1280 to 9216", in.MTU)
+			ps.add(where, "MTU %d is not in the range 1280 to 9216", in.MTU)
 		}
 		if isOut {
 			outside[in.Label] = addrs
 			if in.VirtualRouter != "" {
-				ps.add(where, "an Outside interface is in its own outside routing instance; remove the Virtual Router")
+				ps.add(where, "an Outside interface is in its own outside routing instance. Remove the Virtual Router")
 			}
 			fam := map[bool]bool{}
 			for _, g := range in.Gateways {
@@ -168,7 +168,7 @@ func (vd *validation) interfaces() {
 					continue
 				}
 				if fam[a.Is4()] {
-					ps.add(where, "more than one gateway for %s", famName(a.Is4()))
+					ps.add(where, "there is more than one gateway for %s", famName(a.Is4()))
 				}
 				fam[a.Is4()] = true
 				onLink := false
@@ -181,7 +181,7 @@ func (vd *validation) interfaces() {
 			}
 		} else {
 			if len(in.Gateways) > 0 {
-				ps.add(where, "gateways belong to an Outside interface; use a static route in the Virtual Router")
+				ps.add(where, "only an Outside interface can have gateways. Use a static route in the Virtual Router")
 			}
 			if !vrs[in.VirtualRouter] {
 				ps.add(where, "Virtual Router %q does not exist", in.VirtualRouter)
@@ -205,7 +205,7 @@ func (vd *validation) loopbacks() {
 			continue
 		}
 		if loops[l.Label()] != nil {
-			ps.add(where, "defined twice")
+			ps.add(where, "this name is defined two times")
 		}
 		loops[l.Label()] = l
 		if !vrs[l.VirtualRouter] {
@@ -229,7 +229,7 @@ func (vd *validation) tunnelInterfaces() {
 			continue
 		}
 		if tunnels[t.Label()] != nil {
-			ps.add(where, "defined twice")
+			ps.add(where, "this name is defined two times")
 		}
 		tunnels[t.Label()] = t
 		if !vrs[t.VirtualRouter] {
@@ -237,7 +237,7 @@ func (vd *validation) tunnelInterfaces() {
 		}
 		claim(where, parseAddrs(ps, where, t.Addresses))
 		if t.MTU != 0 && (t.MTU < 1280 || t.MTU > 9216) {
-			ps.add(where, "MTU %d is outside 1280 to 9216", t.MTU)
+			ps.add(where, "MTU %d is not in the range 1280 to 9216", t.MTU)
 		}
 	}
 	vd.tunnels = tunnels
@@ -257,7 +257,7 @@ func (vd *validation) staticRoutes() {
 				continue
 			}
 			if dst != dst.Masked() {
-				ps.add(where, "the destination has host bits set; did you mean %s?", dst.Masked())
+				ps.add(where, "the destination has host bits set. Did you mean %s?", dst.Masked())
 			}
 			inVR := func(label string) bool {
 				if t := tunnels[label]; t != nil {
@@ -283,7 +283,7 @@ func (vd *validation) staticRoutes() {
 					}
 				}
 			default:
-				ps.add(where, "next hop must be ip, interface or discard")
+				ps.add(where, "the next hop must be ip, interface or discard")
 			}
 		}
 	}
@@ -306,16 +306,16 @@ func (vd *validation) natRules() {
 		// a VPN Connection when the configuration was read (D164).
 		for _, n := range v.NAT {
 			ps.add(fmt.Sprintf("Virtual Router %s, NAT rule %s", v.Name, n.Name),
-				"is on %s, which is not the Tunnel Interface of a VPN Connection; NAT rules belong to a VPN Connection and apply on its Tunnel Interface: remove this rule, or add it to the VPN Connection", n.Interface)
+				"the rule is on %s, which is not the Tunnel Interface of a VPN Connection. A NAT rule is part of a VPN Connection and applies on its Tunnel Interface. Remove this rule, or add it to the VPN Connection", n.Interface)
 		}
 		for _, pn := range c.NATOf(v.Name) {
 			n := pn.NATRule
 			where := fmt.Sprintf("VPN Connection %s, NAT rule %s", pn.VPN, n.Name)
 			if !reName.MatchString(n.Name) {
-				ps.add(where, "the name may hold letters, digits, dot, dash and underscore, and must start with a letter or digit")
+				ps.add(where, "the name must start with a letter or digit. It can have letters, digits, dots, dashes and underscores")
 			}
 			if seenName[n.Name] {
-				ps.add(where, "defined twice; a rule's name is used once in a Virtual Router")
+				ps.add(where, "this name is defined two times. A rule name can occur only one time in a Virtual Router")
 			}
 			seenName[n.Name] = true
 			inVR := false
@@ -333,14 +333,14 @@ func (vd *validation) natRules() {
 				continue
 			}
 			if real != real.Masked() {
-				ps.add(where, "the real network has host bits set; did you mean %s?", real.Masked())
+				ps.add(where, "the real network has host bits set. Did you mean %s?", real.Masked())
 				continue
 			}
 			side := n.NATSide()
 			switch n.Type {
 			case NATStatic:
 				if side != NATLocal && side != NATPeer {
-					ps.add(where, "side must be local or peer")
+					ps.add(where, "the side must be local or peer")
 				}
 				seen, err := netip.ParsePrefix(n.SeenAs)
 				switch {
@@ -348,16 +348,16 @@ func (vd *validation) natRules() {
 					ps.add(where, "\"seen as\" %q is not a network, such as 172.16.1.0/24", n.SeenAs)
 					continue
 				case seen != seen.Masked():
-					ps.add(where, "\"seen as\" has host bits set; did you mean %s?", seen.Masked())
+					ps.add(where, "\"seen as\" has host bits set. Did you mean %s?", seen.Masked())
 					continue
 				case seen.Addr().Is4() != real.Addr().Is4():
 					ps.add(where, "the real network and \"seen as\" are of different address families")
 					continue
 				case seen.Bits() != real.Bits():
-					ps.add(where, "the real network is a /%d and \"seen as\" a /%d; a static rule maps address for address, so both must be the same size", real.Bits(), seen.Bits())
+					ps.add(where, "the real network is a /%d and \"seen as\" is a /%d. A static rule maps each address to one other address, thus the two networks must have the same size", real.Bits(), seen.Bits())
 					continue
 				case seen == real:
-					ps.add(where, "the real network and \"seen as\" are the same; the rule would do nothing")
+					ps.add(where, "the real network and \"seen as\" are the same. The rule has no effect")
 					continue
 				}
 				for _, o := range spans {
@@ -365,10 +365,10 @@ func (vd *validation) natRules() {
 						continue
 					}
 					if o.real.Overlaps(real) {
-						ps.add(where, "its real network overlaps that of rule %s on the same interface", o.name)
+						ps.add(where, "its real network overlaps the real network of rule %s on the same interface", o.name)
 					}
 					if o.seen.IsValid() && o.seen.Overlaps(seen) {
-						ps.add(where, "its \"seen as\" network overlaps that of rule %s on the same interface", o.name)
+						ps.add(where, "its \"seen as\" network overlaps the \"seen as\" network of rule %s on the same interface", o.name)
 					}
 				}
 				spans = append(spans, span{n.Interface, side, real, seen, n.Name})
@@ -376,26 +376,26 @@ func (vd *validation) natRules() {
 				// Connection state is kept apart per Virtual Router, in a
 				// zone with its number; the kernel has 65535 of them.
 				if num, ok := VRNumber(v.Name); ok && num > 65535 {
-					ps.add(where, "a port rule needs a Virtual Router numbered 65535 or below")
+					ps.add(where, "a port rule must be in a Virtual Router with a number of 65535 or less")
 				}
 				if n.Side != "" && n.Side != NATLocal {
-					ps.add(where, "a port rule always translates this site's addresses; remove the side")
+					ps.add(where, "a port rule always translates the addresses of this site. Remove the side")
 				}
 				a, err := ParseAddr(n.SeenAs)
 				switch {
 				case err != nil:
-					ps.add(where, "\"seen as\" %q is not an IP address; a port rule hides the network behind one address", n.SeenAs)
+					ps.add(where, "\"seen as\" %q is not an IP address. A port rule hides the network behind one address", n.SeenAs)
 				case a.Is4() != real.Addr().Is4():
 					ps.add(where, "the real network and \"seen as\" are of different address families")
 				}
 				for _, o := range spans {
 					if o.iface == n.Interface && o.side == NATLocal && o.real.Overlaps(real) {
-						ps.add(where, "its real network overlaps that of rule %s on the same interface", o.name)
+						ps.add(where, "its real network overlaps the real network of rule %s on the same interface", o.name)
 					}
 				}
 				spans = append(spans, span{n.Interface, NATLocal, real, netip.Prefix{}, n.Name})
 			default:
-				ps.add(where, "type must be static or port")
+				ps.add(where, "the type must be static or port")
 			}
 		}
 	}
@@ -409,10 +409,10 @@ func (vd *validation) tagsAndAddresses() {
 	for _, t := range c.Tags {
 		where := "Tag " + t.Name
 		if !objectName.MatchString(t.Name) {
-			ps.add(where, "the name must begin with a letter and have up to 63 letters, digits, - _ and .")
+			ps.add(where, "the name must start with a letter. It can have up to 63 letters, digits, - _ and .")
 		}
 		if seenTag[t.Name] {
-			ps.add(where, "there are two tags of this name")
+			ps.add(where, "there are two tags with this name")
 		}
 		seenTag[t.Name] = true
 		good := false
@@ -420,7 +420,7 @@ func (vd *validation) tagsAndAddresses() {
 			good = good || col == t.Color
 		}
 		if !good {
-			ps.add(where, "the colour must be one of %s", strings.Join(TagColors, ", "))
+			ps.add(where, "the color must be one of %s", strings.Join(TagColors, ", "))
 		}
 	}
 	tagged := func(where string, tags []string) {
@@ -434,10 +434,10 @@ func (vd *validation) tagsAndAddresses() {
 	for _, a := range c.Addresses {
 		where := "Address " + a.Name
 		if !objectName.MatchString(a.Name) {
-			ps.add(where, "the name must begin with a letter and have up to 63 letters, digits, - _ and .")
+			ps.add(where, "the name must start with a letter. It can have up to 63 letters, digits, - _ and .")
 		}
 		if seenAddr[a.Name] {
-			ps.add(where, "there are two addresses of this name")
+			ps.add(where, "there are two addresses with this name")
 		}
 		seenAddr[a.Name] = true
 		switch a.Kind() {
@@ -445,7 +445,7 @@ func (vd *validation) tagsAndAddresses() {
 			ps.add(where, "%q is not an address (192.0.2.5), a network (10.1.0.0/16) or a host name (vpn.example.net)", a.Value)
 		case AddressNetwork:
 			if p, _ := netip.ParsePrefix(a.Value); p != p.Masked() {
-				ps.add(where, "%s has bits set beyond its length; did you mean %s, or the one address %s?", a.Value, p.Masked(), p.Addr())
+				ps.add(where, "%s has bits set after its prefix length. Did you mean %s, or the single address %s?", a.Value, p.Masked(), p.Addr())
 			}
 		}
 		tagged(where, a.Tags)
@@ -494,11 +494,11 @@ func (vd *validation) cryptoProfiles() {
 		where := kind + " " + name
 		switch {
 		case !reName.MatchString(name):
-			ps.add(where, "the name must begin with a letter or digit and have up to 63 letters, digits, - _ and .")
+			ps.add(where, "the name must start with a letter or digit. It can have up to 63 letters, digits, - _ and .")
 		case builtin[name]:
-			ps.add(where, "this is the name of a built-in profile; give the copy a name of its own")
+			ps.add(where, "this is the name of a built-in profile. Give the copy a different name")
 		case seen[name]:
-			ps.add(where, "there are two profiles of this name")
+			ps.add(where, "there are two profiles with this name")
 		}
 		seen[name] = true
 		for _, i := range issues {
@@ -524,19 +524,19 @@ func (vd *validation) prefixLists() {
 	for _, l := range c.PrefixLists {
 		where := "Prefix list " + l.Name
 		if !policyName.MatchString(l.Name) {
-			ps.add(where, "the name must begin with a letter and have up to 32 letters, digits, - and _")
+			ps.add(where, "the name must start with a letter. It can have up to 32 letters, digits, - and _")
 		}
 		if seenPL[l.Name] {
-			ps.add(where, "there are two prefix lists of this name")
+			ps.add(where, "there are two prefix lists with this name")
 		}
 		seenPL[l.Name] = true
 		if len(l.Entries) == 0 {
-			ps.add(where, "has no entry; add a network or delete the list")
+			ps.add(where, "the list has no entry. Add a network or delete the list")
 		}
 		for i, e := range l.Entries {
 			ew := fmt.Sprintf("%s, entry %d", where, i+1)
 			if e.Action != "" && e.Action != Permit && e.Action != Deny {
-				ps.add(ew, "the action is permit or deny")
+				ps.add(ew, "the action must be permit or deny")
 			}
 			p, err := netip.ParsePrefix(e.Prefix)
 			if err != nil {
@@ -544,7 +544,7 @@ func (vd *validation) prefixLists() {
 				continue
 			}
 			if p != p.Masked() {
-				ps.add(ew, "%s has bits set beyond its length; did you mean %s?", e.Prefix, p.Masked())
+				ps.add(ew, "%s has bits set after its prefix length. Did you mean %s?", e.Prefix, p.Masked())
 			}
 			max := p.Addr().BitLen()
 			if e.GE != 0 && (e.GE <= p.Bits() || e.GE > max) {
@@ -554,7 +554,7 @@ func (vd *validation) prefixLists() {
 				ps.add(ew, "the longest length must be from %d to %d", p.Bits()+1, max)
 			}
 			if e.GE != 0 && e.LE != 0 && e.GE > e.LE {
-				ps.add(ew, "the shortest length cannot be above the longest")
+				ps.add(ew, "the shortest length cannot be more than the longest length")
 			}
 		}
 	}
@@ -574,13 +574,13 @@ func (vd *validation) loginPage() {
 	c, ps := vd.c, &vd.ps
 	// The notice of the login page (D239).
 	if n := c.LoginNotice; n != nil && (len(*n) > MaxLoginNotice || strings.ContainsRune(*n, 0)) {
-		ps.add("Login page", "the notice may have up to %d characters of text", MaxLoginNotice)
+		ps.add("Login page", "the notice can have up to %d characters of text", MaxLoginNotice)
 	}
 	for which, hash := range c.LoginImages {
 		if which != "background" && which != "logo" {
 			ps.add("Login page", "%q is not a picture of the login page (background, logo)", which)
 		} else if !loginImageName.MatchString(hash) {
-			ps.add("Login page", "the %s is named by the SHA-256 of its content, 64 hexadecimal digits", which)
+			ps.add("Login page", "the name of the %s must be the SHA-256 of its content (64 hexadecimal digits)", which)
 		}
 	}
 }
@@ -592,15 +592,15 @@ func (vd *validation) bgpLists() {
 	seenAP, seenCL := map[string]bool{}, map[string]string{}
 	entries := func(where string, list []ListEntry, ok func(string) string) {
 		if len(list) == 0 {
-			ps.add(where, "has no entry; add one or delete the list")
+			ps.add(where, "the list has no entry. Add an entry or delete the list")
 		}
 		if len(list) > 200 {
-			ps.add(where, "has more than 200 entries")
+			ps.add(where, "the list has more than 200 entries. The maximum is 200")
 		}
 		for i, e := range list {
 			ew := fmt.Sprintf("%s, entry %d", where, i+1)
 			if e.Action != "" && e.Action != Permit && e.Action != Deny {
-				ps.add(ew, "the action is permit or deny")
+				ps.add(ew, "the action must be permit or deny")
 			}
 			if msg := ok(strings.TrimSpace(e.Value)); msg != "" {
 				ps.add(ew, "%s", msg)
@@ -609,7 +609,7 @@ func (vd *validation) bgpLists() {
 	}
 	expression := func(v string) string {
 		if !listRegex.MatchString(v) {
-			return fmt.Sprintf("%q is not a regular expression the gateway takes: up to 120 of digits, letters, spaces and ^ $ _ . * + ? ( ) [ ] | : -", v)
+			return fmt.Sprintf("%q is not a regular expression that the gateway accepts. It can have up to 120 digits, letters, spaces and these characters: ^ $ _ . * + ? ( ) [ ] | : -", v)
 		}
 		if _, err := regexp.Compile(strings.ReplaceAll(v, "_", " ")); err != nil {
 			return fmt.Sprintf("%q is not a regular expression", v)
@@ -619,10 +619,10 @@ func (vd *validation) bgpLists() {
 	for _, l := range c.ASPathLists {
 		where := "AS path list " + l.Name
 		if !policyName.MatchString(l.Name) {
-			ps.add(where, "the name must begin with a letter and have up to 32 letters, digits, - and _")
+			ps.add(where, "the name must start with a letter. It can have up to 32 letters, digits, - and _")
 		}
 		if seenAP[l.Name] {
-			ps.add(where, "there are two AS path lists of this name")
+			ps.add(where, "there are two AS path lists with this name")
 		}
 		seenAP[l.Name] = true
 		entries(where, l.Entries, expression)
@@ -630,15 +630,15 @@ func (vd *validation) bgpLists() {
 	for _, l := range c.CommunityLists {
 		where := "Community list " + l.Name
 		if !policyName.MatchString(l.Name) {
-			ps.add(where, "the name must begin with a letter and have up to 32 letters, digits, - and _")
+			ps.add(where, "the name must start with a letter. It can have up to 32 letters, digits, - and _")
 		}
 		if _, dup := seenCL[l.Name]; dup {
-			ps.add(where, "there are two community lists of this name")
+			ps.add(where, "there are two community lists with this name")
 		}
 		kind := l.KindOf()
 		seenCL[l.Name] = kind
 		if kind != CommunityStandard && kind != CommunityLarge && kind != CommunityExtended {
-			ps.add(where, "the kind is standard, large or extended")
+			ps.add(where, "the type must be standard, large or extended")
 			continue
 		}
 		entries(where, l.Entries, func(v string) string {
@@ -647,29 +647,29 @@ func (vd *validation) bgpLists() {
 			}
 			words := strings.Fields(v)
 			if len(words) == 0 || len(words) > 16 {
-				return "an entry holds 1 to 16 communities"
+				return "an entry must have 1 to 16 communities"
 			}
 			for i, w := range words {
 				switch kind {
 				case CommunityStandard:
 					if !ValidCommunity(w) {
-						return fmt.Sprintf("%q is not a community; write two numbers such as 65001:100, or no-export, no-advertise or local-AS", w)
+						return fmt.Sprintf("%q is not a community. Write two numbers, such as 65001:100, or no-export, no-advertise or local-AS", w)
 					}
 				case CommunityLarge:
 					if !bgpopt.ValidLargeCommunity(w) {
-						return fmt.Sprintf("%q is not a large community; write three numbers such as 65001:100:1", w)
+						return fmt.Sprintf("%q is not a large community. Write three numbers, such as 65001:100:1", w)
 					}
 				case CommunityExtended:
 					// "rt 65001:100" or "soo 65001:100", one or more pairs.
 					if i%2 == 0 {
 						if w != "rt" && w != "soo" {
-							return "an extended community is written rt 65001:100 or soo 65001:100"
+							return "write an extended community as rt 65001:100 or soo 65001:100"
 						}
 						if i == len(words)-1 {
-							return "an extended community is written rt 65001:100 or soo 65001:100"
+							return "write an extended community as rt 65001:100 or soo 65001:100"
 						}
 					} else if !bgpopt.ValidExtCommunity(w) {
-						return fmt.Sprintf("%q is not written like 65001:100 or 10.0.0.1:100", w)
+						return fmt.Sprintf("%q does not have the format 65001:100 or 10.0.0.1:100", w)
 					}
 				}
 			}
@@ -687,19 +687,19 @@ func (vd *validation) routeMaps() {
 	for _, m := range c.RouteMaps {
 		where := "Route map " + m.Name
 		if !policyName.MatchString(m.Name) {
-			ps.add(where, "the name must begin with a letter and have up to 32 letters, digits, - and _")
+			ps.add(where, "the name must start with a letter. It can have up to 32 letters, digits, - and _")
 		}
 		if seenRM[m.Name] {
-			ps.add(where, "there are two route maps of this name")
+			ps.add(where, "there are two route maps with this name")
 		}
 		seenRM[m.Name] = true
 		if len(m.Rules) == 0 {
-			ps.add(where, "has no rule and would refuse every route; add a rule or delete the route map")
+			ps.add(where, "the route map has no rule, thus it refuses every route. Add a rule or delete the route map")
 		}
 		for i, r := range m.Rules {
 			rw := fmt.Sprintf("%s, rule %d", where, i+1)
 			if r.Action != "" && r.Action != Permit && r.Action != Deny {
-				ps.add(rw, "the action is permit or deny")
+				ps.add(rw, "the action must be permit or deny")
 			}
 			if r.PrefixList != "" && !seenPL[r.PrefixList] {
 				ps.add(rw, "there is no prefix list %q", r.PrefixList)
@@ -721,7 +721,7 @@ func (vd *validation) routeMaps() {
 					if k, ok := seenCL[ref[1]]; !ok {
 						ps.add(rw, "there is no community list %q", ref[1])
 					} else if k != kindOf[ref[0]] {
-						ps.add(rw, "community list %s is a %s one, and a %s one is needed here", ref[1], k, kindOf[ref[0]])
+						ps.add(rw, "community list %s is of the type %s, but the type %s is necessary here", ref[1], k, kindOf[ref[0]])
 					}
 				case bgpopt.RefRouteMap:
 					if ref[1] == m.Name {
@@ -743,7 +743,7 @@ func (vd *validation) routeMaps() {
 				}
 			}
 			if len(r.Prepend) > 10 {
-				ps.add(rw, "at most 10 AS numbers can be added to the path")
+				ps.add(rw, "you can add a maximum of 10 AS numbers to the path")
 			}
 			for _, as := range r.Prepend {
 				if as == 0 {
@@ -754,18 +754,18 @@ func (vd *validation) routeMaps() {
 				ps.add(rw, "a rule that refuses routes cannot also change them")
 			}
 			if r.Community != "" && !ValidCommunity(r.Community) {
-				ps.add(rw, "%q is not a community; write two numbers such as 65001:100, or no-export, no-advertise or local-AS", r.Community)
+				ps.add(rw, "%q is not a community. Write two numbers, such as 65001:100, or no-export, no-advertise or local-AS", r.Community)
 			}
 			if len(r.Communities) > 16 {
-				ps.add(rw, "at most 16 communities can be put on a route")
+				ps.add(rw, "a rule can put a maximum of 16 communities on a route")
 			}
 			for _, cm := range r.Communities {
 				if !ValidCommunity(cm) {
-					ps.add(rw, "%q is not a community; write two numbers such as 65001:100, or no-export, no-advertise or local-AS", cm)
+					ps.add(rw, "%q is not a community. Write two numbers, such as 65001:100, or no-export, no-advertise or local-AS", cm)
 				}
 			}
 			if r.ReplaceCommunities && len(r.Communities) == 0 {
-				ps.add(rw, "the communities of the routes are to be replaced, but none is given to put in their place")
+				ps.add(rw, "the rule replaces the communities of the routes, but it gives no community to put in their place")
 			}
 		}
 	}
@@ -790,14 +790,14 @@ func (vd *validation) redistribution() {
 				found = found || r == what
 			}
 			if !found {
-				ps.add(where, "a route map is named for %s routes, which are not announced", what)
+				ps.add(where, "a route map is set for %s routes, but these routes are not announced", what)
 			}
 			if !seenRM[name] {
 				ps.add(where, "there is no route map %q (named for %s routes)", name, what)
 			} else if m := c.RouteMap(name); ospf && m != nil && m.BGPOnly() {
 				// OSPF's program drops a match it does not know, and a
 				// rule without its match accepts every route (D148).
-				ps.add(where, "route map %s has a rule about a community or the AS path, which only BGP knows of a route; OSPF cannot announce through it", name)
+				ps.add(where, "route map %s has a rule about a community or the AS path. Only BGP knows these properties of a route. OSPF cannot announce routes through this route map", name)
 			}
 		}
 	}
@@ -815,16 +815,16 @@ func (vd *validation) peerProfiles() {
 		gw := "BGP peer profile " + g.Name
 		switch {
 		case !policyName.MatchString(g.Name):
-			ps.add(gw, "the name has letters, digits, hyphens and underscores, up to 32, and starts with a letter")
+			ps.add(gw, "the name must start with a letter. It can have up to 32 letters, digits, hyphens and underscores")
 		case seenProfile[g.Name]:
-			ps.add(gw, "defined twice")
+			ps.add(gw, "this name is defined two times")
 		}
 		seenProfile[g.Name] = true
 		if g.UpdateSource != "" {
-			ps.add(gw, "the update source interface is set on each neighbor: an interface belongs to one Virtual Router")
+			ps.add(gw, "set the update source interface on each neighbor, not in the peer profile. An interface is in only one Virtual Router")
 		}
 		if (g.Keepalive == 0) != (g.Hold == 0) {
-			ps.add(gw, "set the keepalive and the hold time together, or neither")
+			ps.add(gw, "set the keepalive and the hold time together, or set neither of them")
 		} else if g.Hold != 0 && (g.Keepalive < 1 || g.Hold < 3 || g.Hold > 65535 || g.Keepalive*3 > g.Hold) {
 			ps.add(gw, "the hold time must be 3 to 65535 seconds and at least three times the keepalive")
 		}
@@ -835,10 +835,10 @@ func (vd *validation) peerProfiles() {
 			ps.add(gw, "multihop must be 0 to 255")
 		}
 		if g.Password != "" && (len(g.Password) > 80 || strings.ContainsAny(g.Password, " \t\r\n")) {
-			ps.add(gw, "the password may have up to 80 characters and no spaces")
+			ps.add(gw, "the password can have up to 80 characters and no spaces")
 		}
 		if len(g.Description) > 80 || strings.ContainsAny(g.Description, "\r\n") {
-			ps.add(gw, "the description may have up to 80 characters on one line")
+			ps.add(gw, "the description can have up to 80 characters on one line")
 		}
 		for _, set := range []struct {
 			scope bgpopt.Scope
@@ -866,11 +866,11 @@ func (vd *validation) bfdProfiles() {
 		fw := "BFD profile " + f.Name
 		switch {
 		case !policyName.MatchString(f.Name):
-			ps.add(fw, "the name has letters, digits, hyphens and underscores, up to 32, and starts with a letter")
+			ps.add(fw, "the name must start with a letter. It can have up to 32 letters, digits, hyphens and underscores")
 		case seenBFD[f.Name]:
-			ps.add(fw, "defined twice")
+			ps.add(fw, "this name is defined two times")
 		case IsBuiltinBFD(f.Name):
-			ps.add(fw, "is the name of a built-in BFD profile; give this one another name")
+			ps.add(fw, "this is the name of a built-in BFD profile. Give this profile a different name")
 		}
 		seenBFD[f.Name] = true
 	}
@@ -889,11 +889,11 @@ func (vd *validation) bgp() {
 		b := v.BGP
 		// BGP that is switched off may wait for its AS number (D210).
 		if b.ASN == 0 && b.IsEnabled() {
-			ps.add(where, "BGP is enabled and needs the AS number of this gateway, 1 to 4294967295")
+			ps.add(where, "BGP is enabled. Give the AS number of this gateway (1 to 4294967295)")
 		}
 		if b.RouterID != "" {
 			if a, err := ParseAddr(b.RouterID); err != nil || !a.Is4() {
-				ps.add(where, "router ID %q must be written like an IPv4 address, such as 10.255.0.1", b.RouterID)
+				ps.add(where, "router ID %q must have the format of an IPv4 address, such as 10.255.0.1", b.RouterID)
 			}
 		}
 		refs := func(at string, scope bgpopt.Scope, set bgpopt.Set) {
@@ -906,7 +906,7 @@ func (vd *validation) bgp() {
 				case r[0] == bgpopt.RefBFD && c.BFDProfile(r[1]) == nil:
 					ps.add(at, "there is no BFD profile %q", r[1])
 				case r[0] == bgpopt.RefVR && (c.VR(r[1]) == nil || r[1] == v.Name):
-					ps.add(at, "%q is not another Virtual Router of this gateway", r[1])
+					ps.add(at, "%q is not a different Virtual Router of this gateway", r[1])
 				}
 			}
 		}
@@ -916,9 +916,9 @@ func (vd *validation) bgp() {
 			case err != nil:
 				ps.add(at, "%s %q is not a network, such as 10.1.0.0/24", what, text)
 			case p != p.Masked():
-				ps.add(at, "%s %s has host bits set; did you mean %s?", what, text, p.Masked())
+				ps.add(at, "%s %s has host bits set. Did you mean %s?", what, text, p.Masked())
 			case seen[p]:
-				ps.add(at, "%s %s is listed twice", what, text)
+				ps.add(at, "%s %s is in the list two times", what, text)
 			default:
 				seen[p] = true
 			}
@@ -939,7 +939,7 @@ func (vd *validation) bgp() {
 		seenRed := map[string]bool{}
 		for _, r := range b.Redistribute {
 			if (r != "connected" && r != "static" && r != "ospf" && r != "kernel" && r != "local") || seenRed[r] {
-				ps.add(where, "redistribute takes connected, static, ospf, kernel and local, each once")
+				ps.add(where, "redistribute accepts connected, static, ospf, kernel and local, each one time only")
 			}
 			if r == "ospf" && v.OSPF == nil {
 				ps.add(where, "redistribute ospf: this Virtual Router has no OSPF")
@@ -948,7 +948,7 @@ func (vd *validation) bgp() {
 		}
 		for r := range b.RedistributeMetrics {
 			if !seenRed[r] {
-				ps.add(where, "a metric is given for %s routes, which are not redistributed", r)
+				ps.add(where, "a metric is given for %s routes, but these routes are not redistributed", r)
 			}
 		}
 		refs(where, bgpopt.ScopeInstance, bgpopt.Set(b.Options))
@@ -978,6 +978,40 @@ func (vd *validation) bgp() {
 				ifaceInVR[l.Label()] = true
 			}
 		}
+		// The addresses of this gateway in this Virtual Router, and its
+		// cluster addresses there. The routing daemon refuses a neighbor
+		// at one of them, and then writes each later line of that
+		// neighbor into the journal, the password line in clear (F42).
+		self := map[netip.Addr]string{}
+		ownAddrs := func(label string, list []string, format string) {
+			for _, p := range prefixesOf(list) {
+				if _, seen := self[p.Addr()]; !seen {
+					self[p.Addr()] = fmt.Sprintf(format, p.Addr(), label)
+				}
+			}
+		}
+		for _, in := range c.Interfaces {
+			if in.VirtualRouter == v.Name {
+				ownAddrs(in.Label, in.Addresses, "%s is an address of this gateway on %s")
+			}
+		}
+		for _, t := range c.TunnelInterfaces {
+			if t.VirtualRouter == v.Name {
+				ownAddrs(t.Label(), t.Addresses, "%s is an address of this gateway on %s")
+			}
+		}
+		for _, l := range c.Loopbacks {
+			if l.VirtualRouter == v.Name {
+				ownAddrs(l.Label(), l.Addresses, "%s is an address of this gateway on %s")
+			}
+		}
+		if c.ClusterAddresses != nil {
+			for _, in := range c.ClusterAddresses.Interfaces {
+				if ifaceInVR[in.Label] {
+					ownAddrs(in.Label, in.Addresses, "%s is a cluster address on %s")
+				}
+			}
+		}
 		for _, msg := range b.Instance.Check() {
 			ps.add(where, "%s", msg)
 		}
@@ -991,11 +1025,11 @@ func (vd *validation) bgp() {
 			if internal {
 				switch {
 				case n.LocalAS != 0:
-					ps.add(nw, "an AS number shown to the neighbor is for a neighbor in another AS")
+					ps.add(nw, "an AS number shown to the neighbor is only for a neighbor in a different AS")
 				case opt.Has("ttl_security_hops"):
-					ps.add(nw, "TTL security is for a neighbor in another AS")
+					ps.add(nw, "TTL security is only for a neighbor in a different AS")
 				case opt.Has("connected_check"):
-					ps.add(nw, "the setting for a neighbor that is not directly connected is for a neighbor in another AS")
+					ps.add(nw, "the setting for a neighbor that is not directly connected is only for a neighbor in a different AS")
 				}
 			}
 			if n.Multihop < 0 || n.Multihop > 255 {
@@ -1015,7 +1049,7 @@ func (vd *validation) bgp() {
 				}
 			}
 			if (n.Keepalive == 0) != (n.Hold == 0) {
-				ps.add(nw, "set the keepalive and the hold time together, or neither")
+				ps.add(nw, "set the keepalive and the hold time together, or set neither of them")
 			} else if n.Hold != 0 && (n.Keepalive < 1 || n.Hold < 3 || n.Hold > 65535 || n.Keepalive*3 > n.Hold) {
 				ps.add(nw, "the hold time must be 3 to 65535 seconds and at least three times the keepalive")
 			}
@@ -1023,32 +1057,32 @@ func (vd *validation) bgp() {
 				ps.add(nw, "%s", msg)
 			}
 			if n.LocalAS != 0 && (n.LocalAS == b.ASN || (remoteAS != 0 && n.LocalAS == remoteAS)) {
-				ps.add(nw, "the AS number shown to it must be neither this gateway's own nor the neighbor's")
+				ps.add(nw, "the AS number shown to the neighbor must not be the AS number of this gateway or of the neighbor")
 			}
 			if n.LocalAS == 0 && opt.Bool("local_as_no_prepend") {
-				ps.add(nw, "the settings of the shown AS need an AS number shown to this neighbor")
+				ps.add(nw, "the settings of the shown AS are set, but there is no AS number shown to this neighbor")
 			}
 			if n.Password != "" && (len(n.Password) > 80 || strings.ContainsAny(n.Password, " \t\r\n")) {
-				ps.add(nw, "the password may have up to 80 characters and no spaces")
+				ps.add(nw, "the password can have up to 80 characters and no spaces")
 			}
 			if len(n.Description) > 80 || strings.ContainsAny(n.Description, "\r\n") {
-				ps.add(nw, "the description may have up to 80 characters on one line")
+				ps.add(nw, "the description can have up to 80 characters on one line")
 			}
 			if len(n.OldFamilies) > 0 {
-				ps.add(nw, "address families are ipv4 and ipv6")
+				ps.add(nw, "the address family must be ipv4 or ipv6")
 			}
 			refs(nw, bgpopt.ScopePeer, opt)
 			for _, fam := range []string{FamilyIPv4, FamilyIPv6} {
 				set := n.Family(fam)
 				refs(nw+" "+fam, bgpopt.ScopePeerAF, set)
 				if set.Bool("as_override") && internal {
-					ps.add(nw, "replacing the neighbor's AS number is for a neighbor in another AS")
+					ps.add(nw, "you can replace the AS number of the neighbor only for a neighbor in a different AS")
 				}
 				if set.Has("remove_private_as") && internal {
-					ps.add(nw, "%s: private AS numbers are removed only for a neighbor in another AS", fam)
+					ps.add(nw, "%s: private AS numbers are removed only for a neighbor in a different AS", fam)
 				}
 				if set.Bool("route_reflector_client") && external {
-					ps.add(nw, "%s: a route reflector client is a neighbor in the own AS", fam)
+					ps.add(nw, "%s: a route reflector client must be a neighbor in the AS of this gateway", fam)
 				}
 			}
 		}
@@ -1076,7 +1110,7 @@ func (vd *validation) bgp() {
 				id = a.String()
 			}
 			if seenNb[id] {
-				ps.add(nw, "defined twice")
+				ps.add(nw, "this name is defined two times")
 			}
 			seenNb[id] = true
 			g := c.PeerProfile(n.Profile)
@@ -1088,32 +1122,34 @@ func (vd *validation) bgp() {
 				remoteAS, byKind, kind = g.RemoteAS, g.Opt().Has("remote_as_type"), g.Opt().Str("remote_as_type")
 			}
 			if remoteAS == 0 && !byKind {
-				ps.add(nw, "give the AS of the neighbor: a number from 1 to 4294967295, or its kind")
+				ps.add(nw, "give the AS of the neighbor as a number from 1 to 4294967295, or give its type")
 			}
 			// The routing daemon takes one AS: the profile's, when it has one.
 			if g != nil && (g.RemoteAS != 0 || g.Opt().Has("remote_as_type")) &&
 				((n.RemoteAS != 0 && n.RemoteAS != g.RemoteAS) || (n.Opt().Has("remote_as_type") && n.Opt().Str("remote_as_type") != g.Opt().Str("remote_as_type"))) {
-				ps.add(nw, "peer profile %s gives the Remote AS; leave it empty on the neighbor, or set it to the same", g.Name)
+				ps.add(nw, "peer profile %s gives the Remote AS. On the neighbor, leave the Remote AS empty or set it to the same value", g.Name)
 			}
 			if n.RemoteAS != 0 && n.Opt().Has("remote_as_type") {
-				ps.add(nw, "give the AS of the neighbor as a number or by kind, not both")
+				ps.add(nw, "give the AS of the neighbor as a number or by type, not both")
 			}
 			multihop := n.Multihop > 0 || n.UpdateSource != "" || n.Opt().Has("ttl_security_hops") || n.Opt().Has("update_source_address") || n.Opt().Has("connected_check")
 			if g != nil {
 				multihop = multihop || g.Multihop > 0 || g.UpdateSource != "" || g.Opt().Has("ttl_security_hops") || g.Opt().Has("connected_check")
 			}
-			if a.IsValid() && !multihop {
+			if what, isSelf := self[a]; a.IsValid() && isSelf {
+				ps.add(nw, "%s. A BGP neighbor must be a different router", what)
+			} else if a.IsValid() && !multihop {
 				onLink := false
 				for _, p := range own {
 					onLink = onLink || (p.Contains(a) && p.Addr() != a)
 				}
 				if !onLink {
 					// Among others the Tunnel Interface without a tunnel IP (D63).
-					ps.add(nw, "is not in a network of any interface of this Virtual Router; give the interface towards it an address (a Tunnel Interface needs a tunnel IP for BGP), or set multihop for a neighbor further away")
+					ps.add(nw, "the neighbor is not in a network of an interface of this Virtual Router. Give an address to the interface that goes to the neighbor. For BGP, a Tunnel Interface must have a tunnel IP. If the neighbor is farther away, set multihop")
 				}
 			}
 			if b.IsEnabled() && n.IsEnabled() && !c.BGPActive(n, FamilyIPv4) && !c.BGPActive(n, FamilyIPv6) {
-				ps.add(nw, "exchanges neither IPv4 nor IPv6 routes: activate a family")
+				ps.add(nw, "the neighbor does not exchange IPv4 or IPv6 routes. Enable an address family")
 			}
 			peer(nw, &n.BGPPeer, remoteAS, kind)
 		}
@@ -1148,7 +1184,7 @@ func (vd *validation) ospf() {
 		for _, a := range o.Areas {
 			ospfRefs(where+" area "+a.Area, bgpopt.ScopeOSPFArea, bgpopt.Set(a.Options))
 			if a.Type != AreaNSSA && (a.Options["nssa_translate"] != nil || a.Options["nssa_default_originate"] != nil || a.Options["nssa_suppress_fa"] != nil) {
-				ps.add(where+" area "+a.Area, "the NSSA options are for an area of the type NSSA")
+				ps.add(where+" area "+a.Area, "the NSSA options are only for an area of the type NSSA")
 			}
 		}
 		for _, oi := range o.Interfaces {
@@ -1157,19 +1193,19 @@ func (vd *validation) ospf() {
 				ps.add(where+" on "+oi.Interface, "give the hello and dead intervals or the fast hello multiplier, not both")
 			}
 			if oi.Interface == "" {
-				ps.add(where, "an interface in OSPF needs its name")
+				ps.add(where, "an interface in OSPF must have a name")
 			}
 		}
 		if o.RouterID != "" {
 			if a, err := ParseAddr(o.RouterID); err != nil || !a.Is4() {
-				ps.add(where, "router ID %q must be written like an IPv4 address, such as 10.255.0.1", o.RouterID)
+				ps.add(where, "router ID %q must have the format of an IPv4 address, such as 10.255.0.1", o.RouterID)
 			}
 		}
 		redMaps(where, o.Redistribute, o.RedistributeMaps, true)
 		seenRed := map[string]bool{}
 		for _, r := range o.Redistribute {
 			if (r != "connected" && r != "static" && r != "bgp") || seenRed[r] {
-				ps.add(where, "redistribute takes connected, static and bgp, each once")
+				ps.add(where, "redistribute accepts connected, static and bgp, each one time only")
 			}
 			if r == "bgp" && v.BGP == nil {
 				ps.add(where, "redistribute bgp: this Virtual Router has no BGP")
@@ -1199,27 +1235,27 @@ func (vd *validation) ospf() {
 			aw := where + " area " + a.Area
 			id, ok := a.ID()
 			if !ok {
-				ps.add(aw, "the area must be a number or dotted, such as 1 or 0.0.0.1")
+				ps.add(aw, "the area must be a number or a dotted number, such as 1 or 0.0.0.1")
 				continue
 			}
 			if seenArea[id] {
-				ps.add(aw, "the area is set up twice")
+				ps.add(aw, "the area is set up two times")
 			}
 			seenArea[id] = true
 			switch a.Type {
 			case AreaNormal:
 				if a.NoSummary {
-					ps.add(aw, "only a stub or NSSA area can keep the other areas' routes out")
+					ps.add(aw, "only a stub or NSSA area can keep out the routes of the other areas")
 				}
 			case AreaStub, AreaNSSA:
 				if id == "0.0.0.0" {
 					ps.add(aw, "area 0 is the backbone and cannot be a %s area", a.Type)
 				}
 			default:
-				ps.add(aw, "the kind of area is stub or nssa, or nothing for an ordinary area")
+				ps.add(aw, "the type of area must be stub or nssa, or empty for an ordinary area")
 			}
 			if a.Type == AreaNormal && len(a.Ranges) == 0 {
-				ps.add(aw, "nothing is set for it; an ordinary area needs no entry")
+				ps.add(aw, "nothing is set for this area. An entry is not necessary for an ordinary area")
 			}
 			used := false
 			for _, oi := range o.Interfaces {
@@ -1237,9 +1273,9 @@ func (vd *validation) ospf() {
 				case err != nil:
 					ps.add(aw, "range %q is not a network, such as 10.1.0.0/16", r)
 				case p != p.Masked():
-					ps.add(aw, "range %s has bits set beyond its length; did you mean %s?", r, p.Masked())
+					ps.add(aw, "range %s has bits set after its prefix length. Did you mean %s?", r, p.Masked())
 				case seenRange[p]:
-					ps.add(aw, "range %s is listed twice", r)
+					ps.add(aw, "range %s is in the list two times", r)
 				default:
 					seenRange[p] = true
 				}
@@ -1250,19 +1286,19 @@ func (vd *validation) ospf() {
 			iw := where + " on " + oi.Interface
 			addrs, inVR := addrsOf[oi.Interface]
 			if !inVR {
-				ps.add(iw, "is not an interface of this Virtual Router")
+				ps.add(iw, "this is not an interface of this Virtual Router")
 				continue
 			}
 			if seenIf[oi.Interface] {
-				ps.add(iw, "defined twice")
+				ps.add(iw, "this name is defined two times")
 			}
 			seenIf[oi.Interface] = true
 			if _, ok := oi.AreaID(); !ok {
-				ps.add(iw, "area %q must be a number or dotted, such as 0 or 0.0.0.0", oi.Area)
+				ps.add(iw, "area %q must be a number or a dotted number, such as 0 or 0.0.0.0", oi.Area)
 			}
 			for _, f := range oi.Families {
 				if f != FamilyIPv4 && f != FamilyIPv6 {
-					ps.add(iw, "address families are ipv4 and ipv6")
+					ps.add(iw, "the address family must be ipv4 or ipv6")
 				}
 			}
 			if oi.Has(FamilyIPv4) {
@@ -1271,22 +1307,22 @@ func (vd *validation) ospf() {
 					has4 = has4 || a.Addr().Is4()
 				}
 				if !has4 {
-					ps.add(iw, "OSPF for IPv4 needs an IPv4 address on the interface (on a Tunnel Interface: a tunnel IP)")
+					ps.add(iw, "for OSPF for IPv4, the interface must have an IPv4 address. On a Tunnel Interface, this is a tunnel IP")
 				}
 			}
 			if oi.Cost < 0 || oi.Cost > 65535 {
 				ps.add(iw, "the cost must be 1 to 65535")
 			}
 			if oi.Network != "" && oi.Network != "point-to-point" && oi.Network != "broadcast" {
-				ps.add(iw, "network must be point-to-point or broadcast")
+				ps.add(iw, "the network must be point-to-point or broadcast")
 			}
 			if (oi.Hello == 0) != (oi.Dead == 0) {
 				ps.add(iw, "set the hello and the dead time together, or neither")
 			} else if oi.Hello != 0 && (oi.Hello < 1 || oi.Dead > 65535 || oi.Dead < 2*oi.Hello) {
-				ps.add(iw, "the dead time must be at least twice the hello time, and at most 65535 seconds")
+				ps.add(iw, "the dead time must be at least two times the hello time, and not more than 65535 seconds")
 			}
 			if oi.Key != "" && (len(oi.Key) > 64 || strings.ContainsAny(oi.Key, " \t\r\n")) {
-				ps.add(iw, "the key may have up to 64 characters and no spaces")
+				ps.add(iw, "the key can have up to 64 characters and no spaces")
 			}
 			if oi.Key == "" && (oi.KeyID != 0 || oi.Algorithm != "") {
 				ps.add(iw, "a key ID or an algorithm is set, but no key")
@@ -1298,7 +1334,7 @@ func (vd *validation) ospf() {
 				ps.add(iw, "the algorithm must be hmac-sha-256 or md5")
 			}
 			if oi.Algorithm == OSPFMD5 && len(oi.Key) > 16 {
-				ps.add(iw, "with md5 the key may have up to 16 characters")
+				ps.add(iw, "with md5, the key can have up to 16 characters")
 			}
 		}
 	}
@@ -1317,10 +1353,10 @@ func (vd *validation) vpnConnections() {
 		v := &c.VPNConnections[i]
 		where := "VPN Connection " + v.Name
 		if !reName.MatchString(v.Name) {
-			ps.add(where, "the name may hold letters, digits, dot, dash and underscore, and must start with a letter or digit")
+			ps.add(where, "the name must start with a letter or digit. It can have letters, digits, dots, dashes and underscores")
 		}
 		if names[v.Name] {
-			ps.add(where, "defined twice")
+			ps.add(where, "this name is defined two times")
 		}
 		names[v.Name] = true
 
@@ -1360,14 +1396,14 @@ func (vd *validation) vpnConnections() {
 		dupPeer := map[string]bool{}
 		switch n := len(v.PeerAddresses); {
 		case n == 0:
-			ps.add(where, "no peer address")
+			ps.add(where, "there is no peer address")
 		case n > MaxPeerAddresses:
-			ps.add(where, "a peer has up to %d addresses", MaxPeerAddresses)
+			ps.add(where, "a peer can have up to %d addresses", MaxPeerAddresses)
 		case n > 1 && v.PeerID.Value == "":
 			// The address a peer comes from does not say who it is: with
 			// one address it stands for the peer's ID, with several it
 			// cannot.
-			ps.add(where, "a peer with several addresses needs a peer ID")
+			ps.add(where, "a peer with more than one address must have a peer ID")
 		}
 		for _, name := range v.PeerAddresses {
 			peerValue := c.Peer(name)
@@ -1375,11 +1411,11 @@ func (vd *validation) vpnConnections() {
 			peerName := perr != nil && IsHostName(peerValue)
 			switch {
 			case perr != nil && !peerName && c.Address(name) != nil:
-				ps.add(where, "the address object %s is a network (%s); a peer address is one address or a host name", name, peerValue)
+				ps.add(where, "the address object %s is a network (%s). A peer address must be one address or a host name", name, peerValue)
 			case perr != nil && !peerName:
-				ps.add(where, "peer address %q is neither an IP address, a host name nor an address object", name)
+				ps.add(where, "peer address %q is not an IP address, a host name or an address object", name)
 			case perr == nil && lerr == nil && peer.Is4() != local.Is4():
-				ps.add(where, "the peer address %s is %s but the local address is %s; both must be of one family",
+				ps.add(where, "the peer address %s is %s, but the local address is %s. The two addresses must be of the same family",
 					peer, famName(peer.Is4()), famName(local.Is4()))
 			}
 			e := peerEnd{text: lower(peerValue), ok: perr == nil || peerName}
@@ -1387,7 +1423,7 @@ func (vd *validation) vpnConnections() {
 				e.text = peer.String()
 			}
 			if e.ok && dupPeer[e.text] {
-				ps.add(where, "the peer address %s is given twice", peerValue)
+				ps.add(where, "the peer address %s is given two times", peerValue)
 			}
 			dupPeer[e.text] = true
 			peers = append(peers, e)
@@ -1407,9 +1443,9 @@ func (vd *validation) vpnConnections() {
 		lm, pm := v.Auth.Local.Method, v.Auth.Peer.Method
 		switch {
 		case (lm != "psk" && lm != "certificate") || (pm != "psk" && pm != "certificate"):
-			ps.add(where, "authentication method must be psk or certificate, on each side")
+			ps.add(where, "the authentication method on each side must be psk or certificate")
 		case lm != pm:
-			ps.add(where, "both sides authenticate the same way: with pre-shared keys, or both with certificates")
+			ps.add(where, "the two sides must use the same authentication method: pre-shared keys or certificates")
 		}
 		if lm == "psk" || pm == "psk" {
 			if len(v.Auth.PSK) < 8 {
@@ -1420,10 +1456,10 @@ func (vd *validation) vpnConnections() {
 			// whether it is the other, which is stored.
 			if k := v.Auth.PeerPSK; k != "" {
 				if len(k) < 8 {
-					ps.add(where, "the pre-shared key the peer sends must have at least 8 characters")
+					ps.add(where, "the pre-shared key that the peer sends must have at least 8 characters")
 				}
 				if ike != nil && ike.Version != 2 {
-					ps.add(where, "a pre-shared key for each direction needs an IKE Crypto Profile of IKEv2 only; IKEv1 has one key for both")
+					ps.add(where, "a pre-shared key for each direction is possible only with an IKE Crypto Profile of IKEv2 only. IKEv1 has one key for the two directions")
 				}
 			}
 		} else if v.Auth.PSK != "" || v.Auth.PeerPSK != "" {
@@ -1432,16 +1468,16 @@ func (vd *validation) vpnConnections() {
 		// Which certificate is this gateway's own is asked only where the
 		// gateway has an end of the VPN Connection.
 		if lm == "certificate" && v.Auth.Local.Cert == "" && !v.unplaced {
-			ps.add(where, "local authentication by certificate needs the name of this gateway's certificate")
+			ps.add(where, "for local authentication by certificate, give the name of the certificate of this gateway")
 		}
 		if pm == "certificate" && v.Auth.Peer.CA == "" && v.Auth.Peer.Cert == "" {
-			ps.add(where, "peer authentication by certificate needs a trusted CA or the peer's own certificate")
+			ps.add(where, "for peer authentication by certificate, give a trusted CA or the certificate of the peer")
 		}
 		// Every object of the PKI has a name of this form (model.CheckName):
 		// one of another form names nothing, and is refused here rather
 		// than when the IKE daemon's file is written (S2, D296).
 		for _, n := range []struct{ what, name string }{
-			{"this gateway's certificate", v.Auth.Local.Cert},
+			{"the certificate of this gateway", v.Auth.Local.Cert},
 			{"the trusted CA", v.Auth.Peer.CA},
 			{"the peer's certificate", v.Auth.Peer.Cert},
 		} {
@@ -1466,7 +1502,7 @@ func (vd *validation) vpnConnections() {
 		// Proxy IDs (D105).
 		fam := v.Family()
 		if fam != FamilyIPv4 && fam != FamilyIPv6 && fam != FamilyBoth {
-			ps.add(where, "proxy ID address family must be ipv4, ipv6 or both")
+			ps.add(where, "the proxy ID address family must be ipv4, ipv6 or both")
 		}
 		for _, sl := range []struct {
 			side string
@@ -1476,11 +1512,11 @@ func (vd *validation) vpnConnections() {
 			for i, s := range c.Proxies(sl.list) {
 				p, err := netip.ParsePrefix(s)
 				if a := c.Address(sl.list[i]); err != nil && a != nil {
-					ps.add(where, "%s proxy ID: the address object %s is a host name (%s); a proxy ID is a network or one address", side, a.Name, a.Value)
+					ps.add(where, "%s proxy ID: the address object %s is a host name (%s). A proxy ID must be a network or one address", side, a.Name, a.Value)
 					continue
 				}
 				if err != nil {
-					ps.add(where, "%s proxy ID %q is not a network, such as 10.0.0.0/8, nor an address object", side, s)
+					ps.add(where, "%s proxy ID %q is not a network (such as 10.0.0.0/8) or an address object", side, s)
 					continue
 				}
 				if (p.Addr().Is4() && fam == FamilyIPv6) || (!p.Addr().Is4() && fam == FamilyIPv4) {
@@ -1491,7 +1527,7 @@ func (vd *validation) vpnConnections() {
 		switch v.Negotiation {
 		case "", model_NegInitiate, model_NegOnDemand, model_NegWait:
 		default:
-			ps.add(where, "negotiation must be initiate, on_demand or wait")
+			ps.add(where, "the negotiation must be initiate, on_demand or wait")
 		}
 
 		// Two different VPN Connections with the same ends cannot be told
@@ -1512,8 +1548,8 @@ func (vd *validation) vpnConnections() {
 				}
 				k := endpoints{v.OutsideInterface, local.String(), p.text, lower(lid), lower(id)}
 				if other, dup := seen[k]; dup && other != v.Name {
-					ps.add(where, "has the same Outside interface, local address, peer address and IDs as VPN Connection %s; "+
-						"give one of them a different address or ID", other)
+					ps.add(where, "this connection has the same Outside interface, local address, peer address and IDs as VPN Connection %s. "+
+						"Give one of them a different address or ID", other)
 				}
 				seen[k] = v.Name
 			}
@@ -1596,7 +1632,7 @@ func (c *Config) ValidateAll() []Problem {
 		if failover {
 			for _, e := range ends[1:] {
 				if e.OutsideInterface != ends[0].OutsideInterface || e.LocalAddress != ends[0].LocalAddress || e.LocalID != ends[0].LocalID || e.LocalCert != ends[0].LocalCert {
-					ps = append(ps, Problem{Where: "VPN Connection " + v.Name, Text: "a tunnel on a cluster address is the same on both members: the same Outside interface, Local Address, Local ID and certificate"})
+					ps = append(ps, Problem{Where: "VPN Connection " + v.Name, Text: "a tunnel on a cluster address must be the same on the two members. It must have the same Outside interface, Local Address, Local ID and certificate"})
 					break
 				}
 			}
@@ -1616,7 +1652,7 @@ func (c *Config) ValidateAll() []Problem {
 				}
 				if other, dup := said[lower(id)]; dup {
 					ps = append(ps, Problem{Where: "VPN Connection " + v.Name, Text: fmt.Sprintf(
-						"gateways %s and %s would both give the local ID %s; give one of them a Local ID of its own", other, g.label(), id)})
+						"gateways %s and %s both give the local ID %s. Give one of them a different Local ID", other, g.label(), id)})
 				}
 				said[lower(id)] = g.label()
 			}
@@ -1635,7 +1671,7 @@ var (
 
 func (s *Shared) misplaced() []Problem {
 	var ps problems
-	const where = "belongs in a gateway's section, under \"gateways\", not in the common part"
+	const where = "must be in the section of a gateway, under \"gateways\", not in the common part"
 	labels, vrs, vpns := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	tunnels, loops := map[uint32]bool{}, map[uint32]bool{}
 	for _, in := range s.Interfaces {
@@ -1669,7 +1705,7 @@ func (s *Shared) misplaced() []Problem {
 		}
 		for _, n := range v.NAT {
 			if n.Type == NATPort {
-				ps.add("VPN Connection "+v.Name+", NAT rule "+n.Name, "a rule that hides a network behind one address names an address of one gateway; it %s", where)
+				ps.add("VPN Connection "+v.Name+", NAT rule "+n.Name, "a rule that hides a network behind one address names an address of one gateway. Thus it %s", where)
 			}
 		}
 	}
@@ -1709,7 +1745,7 @@ func (s *Shared) misplaced() []Problem {
 			}
 			for _, n := range v.NAT {
 				if n.Type != NATPort {
-					ps.add(w+", VPN Connection "+v.Name+", NAT rule "+n.Name, "a rule that maps a network onto another of the same size is the same on every gateway; it belongs in the common part")
+					ps.add(w+", VPN Connection "+v.Name+", NAT rule "+n.Name, "a rule that maps a network to a network of the same size is the same on every gateway. Put it in the common part")
 				}
 			}
 		}

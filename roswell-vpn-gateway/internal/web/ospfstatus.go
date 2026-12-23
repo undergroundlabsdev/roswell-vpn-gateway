@@ -151,7 +151,7 @@ func (s *Server) ospfStatusPage(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		p.Error = "The state of OSPF could not be read."
 	case status == http.StatusForbidden:
-		p.Error = "Your role may not see the routing tables."
+		p.Error = "Your role does not let you see the routing tables."
 	case status != http.StatusOK:
 		p.Error = "The state of OSPF could not be read."
 	}

@@ -91,7 +91,7 @@ type Incoming struct {
 }
 
 // ErrChanged: the accounts are no longer those that were to be replaced.
-var ErrChanged = errors.New("the accounts have just changed here")
+var ErrChanged = errors.New("the accounts on this gateway changed during this operation")
 
 // Import replaces the accounts by the other member's. It returns the
 // names of the accounts that are gone or are no longer what they were,
@@ -119,13 +119,13 @@ func (s *Store) ImportWithKeys(data, keys []byte, merge bool) (changed []string,
 func (s *Store) Take(in Incoming) (changed []string, err error) {
 	data, keys := in.Data, in.Keys
 	if len(data) > MaxExport {
-		return nil, errors.New("too large")
+		return nil, errors.New("the account data is too large")
 	}
 	var recs []record
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&recs); err != nil {
-		return nil, fmt.Errorf("not understood: %w", err)
+		return nil, fmt.Errorf("the account data cannot be read: %w", err)
 	}
 	// A member of an earlier release may still hold accounts of single
 	// sign-on, which is gone (D299): they are left out.
@@ -137,7 +137,7 @@ func (s *Store) Take(in Incoming) (changed []string, err error) {
 	}
 	recs = kept
 	if len(recs) > maxAccounts {
-		return nil, fmt.Errorf("%d accounts; at most %d", len(recs), maxAccounts)
+		return nil, fmt.Errorf("%d accounts. The maximum is %d", len(recs), maxAccounts)
 	}
 	seen, super := map[string]bool{}, false
 	for _, r := range recs {
@@ -145,27 +145,27 @@ func (s *Store) Take(in Incoming) (changed []string, err error) {
 		case !reName.MatchString(r.Name) && !(r.Source != "" && reExternal.MatchString(r.Name)):
 			return nil, fmt.Errorf("%q is not an account name", r.Name)
 		case seen[r.Name]:
-			return nil, fmt.Errorf("account %q is there twice", r.Name)
+			return nil, fmt.Errorf("account %q occurs two times", r.Name)
 		case !validRole(r.Role):
 			return nil, fmt.Errorf("account %q: unknown role %q", r.Name, r.Role)
 		case len(r.Salt) != saltBytes || len(r.Hash) != keyBytes:
-			return nil, fmt.Errorf("account %q: the stored password is not in this product's form", r.Name)
+			return nil, fmt.Errorf("account %q: the stored password does not have the format of this product", r.Name)
 		case r.Iterations < 1 || r.Iterations > maxIter:
-			return nil, fmt.Errorf("account %q: %d iterations", r.Name, r.Iterations)
+			return nil, fmt.Errorf("account %q: the number of iterations (%d) is not correct", r.Name, r.Iterations)
 		case !validTheme(r.Theme):
 			return nil, fmt.Errorf("account %q: unknown theme %q", r.Name, r.Theme)
 		case len(r.Secret) > 128:
-			return nil, fmt.Errorf("account %q: the second factor is not in this product's form", r.Name)
+			return nil, fmt.Errorf("account %q: the second factor does not have the format of this product", r.Name)
 		case !KnownSource(r.Source):
 			return nil, fmt.Errorf("account %q: unknown source %q", r.Name, r.Source)
 		case r.TOTPOK && len(r.Secret) == 0:
-			return nil, fmt.Errorf("account %q: a second factor in force without a secret", r.Name)
+			return nil, fmt.Errorf("account %q: a second factor is in use but has no secret", r.Name)
 		}
 		seen[r.Name] = true
 		super = super || (r.Role == RoleSuperuser && r.Source == "")
 	}
 	if !super {
-		return nil, errors.New("it holds no superuser account of the gateway's own")
+		return nil, errors.New("it contains no local superuser account of the gateway")
 	}
 	var theirs []keyRecord
 	if keys != nil {

@@ -153,7 +153,7 @@ func (s *Server) bgpPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if q.Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	if p.Tab == "neighbors" {
 		s.neighborStates(tok, p.Net)
@@ -227,13 +227,13 @@ func (s *Server) bgpPost(w http.ResponseWriter, r *http.Request) {
 			if m := f("metric_" + what); m != "" {
 				n, err := strconv.ParseUint(m, 10, 32)
 				if err != nil {
-					p.Error = "The metric of " + what + " routes is a number."
+					p.Error = "The metric of " + what + " routes must be a number."
 				}
 				b.RedMetrics[what] = uint32(n)
 			}
 		}
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if action == "save" && p.Error == "" && s.bgpSave(tok, &p) {
@@ -346,7 +346,7 @@ func (s *Server) bgpPeerPost(w http.ResponseWriter, r *http.Request) {
 			b.Neighbors[form.Index] = form.netNeighbor
 		}
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if s.bgpSave(tok, &p) {
@@ -516,7 +516,7 @@ func (s *Server) bgpEntryPost(w http.ResponseWriter, r *http.Request) {
 			b.Aggregates[i] = form.netEntry
 		}
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if s.bgpSave(tok, &p) {

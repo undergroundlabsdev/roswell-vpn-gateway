@@ -34,10 +34,10 @@ type SSHKey struct {
 
 // Errors a caller may show.
 var (
-	ErrKeyRole = errors.New("only a superuser logs in over SSH: an account with another role has no SSH keys")
+	ErrKeyRole = errors.New("only a superuser logs in over SSH. An account with a different role cannot have SSH keys")
 	ErrKeyHad  = errors.New("the account has that key already")
-	ErrNoKey   = errors.New("the account has no such key")
-	ErrKeysMax = fmt.Errorf("an account has %d SSH keys at most; remove one first", MaxKeys)
+	ErrNoKey   = errors.New("the account does not have that key")
+	ErrKeysMax = fmt.Errorf("an account can have a maximum of %d SSH keys. Remove a key first", MaxKeys)
 )
 
 // keySchema: born is when the account was created, which tells it from
@@ -183,11 +183,11 @@ func keyRecords(db querier) ([]keyRecord, error) {
 // accounts.
 func parseKeys(data []byte, accounts []record) ([]keyRecord, error) {
 	if len(data) > MaxExport {
-		return nil, errors.New("the SSH keys: too large")
+		return nil, errors.New("the SSH key data is too large")
 	}
 	var recs []keyRecord
 	if err := json.Unmarshal(data, &recs); err != nil {
-		return nil, fmt.Errorf("the SSH keys: not understood: %w", err)
+		return nil, fmt.Errorf("the SSH key data cannot be read: %w", err)
 	}
 	super := map[string]bool{}
 	for _, a := range accounts {
@@ -200,13 +200,13 @@ func parseKeys(data []byte, accounts []record) ([]keyRecord, error) {
 		case err != nil:
 			return nil, fmt.Errorf("an SSH key of %q: %w", r.Name, err)
 		case k.Text() != r.Key || sshkey.Comment(r.Comment) != r.Comment:
-			return nil, fmt.Errorf("an SSH key of %q is not in this product's form", r.Name)
+			return nil, fmt.Errorf("an SSH key of %q does not have the format of this product", r.Name)
 		case !super[r.Name]:
-			return nil, fmt.Errorf("an SSH key of %q, who is no superuser", r.Name)
+			return nil, fmt.Errorf("an SSH key of %q: the account is not a superuser", r.Name)
 		case r.Added < 0 || r.Removed < 0:
-			return nil, fmt.Errorf("an SSH key of %q: its times are none", r.Name)
+			return nil, fmt.Errorf("an SSH key of %q has a time that is not correct", r.Name)
 		case seen[r.Name+" "+r.Key]:
-			return nil, fmt.Errorf("an SSH key of %q is there twice", r.Name)
+			return nil, fmt.Errorf("an SSH key of %q occurs two times", r.Name)
 		}
 		seen[r.Name+" "+r.Key] = true
 	}

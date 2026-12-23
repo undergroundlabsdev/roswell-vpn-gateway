@@ -386,7 +386,7 @@ func TestProbeAndLimit(t *testing.T) {
 		t.Fatalf("a fourth restart within the hour: %v", sys.did)
 	}
 	st := w.Status()
-	if len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Text, "left to an admin") {
+	if len(st.Problems) != 1 || !strings.Contains(st.Problems[0].Text, "An admin must do the next action") {
 		t.Fatalf("%+v", st.Problems)
 	}
 	if len(st.Events) != 3 || st.Events[0].Did != "restarted" || !strings.Contains(st.Events[0].Why, "did not answer for 45 seconds") {
@@ -1007,8 +1007,8 @@ func TestRestartThatDoesNotHelpIsHeldOff(t *testing.T) {
 		}
 		ps := w.Status().Problems
 		if len(ps) != 1 || ps[0].What != ike ||
-			!strings.Contains(ps[0].Text, "after the watchdog restarted it for that at "+hhmm(sys.at[0])+": the restart did not help") ||
-			!strings.Contains(ps[0].Text, "Left to an admin (vgw restart ike OUT-0002)") {
+			!strings.Contains(ps[0].Text, "The watchdog restarted it for this reason at "+hhmm(sys.at[0])+", but the restart did not help") ||
+			!strings.Contains(ps[0].Text, "An admin must do the next action (vgw restart ike OUT-0002)") {
 			t.Fatalf("new process %v: %+v", newProcess, ps)
 		}
 		scanUntil(w, c, want, sys.at[0].Add(StaleAgain+2*FullScanEvery))

@@ -12,7 +12,7 @@ import (
 // not written to the routing daemon.
 func TestRemovedSettingSaysWhy(t *testing.T) {
 	_, bad := Clean(ScopeInstanceAF, map[string]any{"import_vrf": "VR-02"})
-	if len(bad) != 1 || !strings.Contains(bad[0], "no longer a setting") || !strings.Contains(bad[0], "kept apart") {
+	if len(bad) != 1 || !strings.Contains(bad[0], "was a setting before, but it was removed") || !strings.Contains(bad[0], "kept separate") {
 		t.Errorf("%v", bad)
 	}
 	for _, o := range Options(ScopeInstanceAF) {

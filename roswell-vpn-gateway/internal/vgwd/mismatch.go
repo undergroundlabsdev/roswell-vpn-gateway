@@ -86,10 +86,10 @@ func (d *daemon) mismatch(req control.Request, st *localstate.State) control.Res
 		return fail("%s is not a gateway of the configuration that this one can become", req.Name)
 	}
 	if d.store.Pending() {
-		return fail("changes are waiting in the candidate; commit or discard them first")
+		return fail("the candidate configuration has changes that are not committed. Commit or discard them first")
 	}
 	if p, _ := trial.Pending(d.lx.StateDir); p != nil {
-		return fail("a commit waits to be confirmed; confirm it first, or wait until it is undone")
+		return fail("a commit is not confirmed yet. Confirm it first, or wait until the gateway undoes it")
 	}
 	next, err := run.TakeOver(req.Name)
 	if err != nil {
@@ -100,7 +100,7 @@ func (d *daemon) mismatch(req control.Request, st *localstate.State) control.Res
 		problems = append(problems, p.String())
 	}
 	if len(problems) > 0 {
-		return control.Response{Error: "that gateway's configuration has problems in this release; nothing was changed", Problems: problems}
+		return control.Response{Error: "the configuration of that gateway has problems in this release. Nothing changed", Problems: problems}
 	}
 	// It becomes the running configuration, as a commit does it (the one
 	// before is kept as a revision), but it is not held back by labels
@@ -111,10 +111,10 @@ func (d *daemon) mismatch(req control.Request, st *localstate.State) control.Res
 		return fail("%v", err)
 	}
 	log.Printf("configuration mismatch resolved: this gateway (%s) took over what belonged to gateway %s", m.UUID, req.Name)
-	resp := control.Response{OK: true, Report: []string{"This gateway now owns what belonged to gateway " + req.Name + "."}}
+	resp := control.Response{OK: true, Report: []string{"This gateway now has the values that gateway " + req.Name + " had before."}}
 	if missing, err := engine.Dangling(d.ctx, d.lx, next, st); err == nil && len(missing) > 0 {
-		resp.Report = append(resp.Report, "It is applied once every label of the configuration is on an interface of this machine. Give them under Network, Interfaces, Ethernet: "+strings.Join(missing, "; ")+".",
-			"The management settings of that gateway (host name, addresses, routes) are applied with it: change them first if this machine is to keep its own.")
+		resp.Report = append(resp.Report, "The gateway applies it when every label of the configuration is on an interface of this machine. Give the labels to interfaces under Network, Interfaces, Ethernet: "+strings.Join(missing, "; ")+".",
+			"The gateway also applies the management settings of that gateway (host name, addresses, routes). If this machine must keep its own settings, change them first.")
 		return resp
 	}
 	report, err := d.apply(next, st)

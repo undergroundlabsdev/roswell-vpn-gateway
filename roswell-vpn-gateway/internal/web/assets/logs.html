@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Logs</h1>
-  <p class="lead">The logs of {{with .Logs}}<strong>{{.Gateway}}</strong>{{end}}{{if gt (len .Over.Members) 1}}, the gateway chosen with Gateway above{{end}}, newest last.</p></div></div>
+  <p class="lead">The logs of {{with .Logs}}<strong>{{.Gateway}}</strong>{{end}}{{if gt (len .Over.Members) 1}}, the gateway selected with Gateway above{{end}}, newest last.</p></div></div>
 {{template "notes" .}}
 <nav class="tabs" aria-label="Logs">
   <a href="/logs/audit"{{if eq .Tab "audit"}} aria-current="page"{{end}}>Audit</a>
@@ -10,21 +10,21 @@
 {{with .Logs}}
 <div class="card">
   <form method="get" action="/logs/{{$.Tab}}">
-    {{if eq $.Tab "audit"}}<p class="muted">Logins, refused or not, and what admins did: commits, revisions loaded, certificates, gateway bundles, accounts.</p>{{end}}
-    {{if eq $.Tab "system"}}<p class="muted">The gateway's own services, its routing daemon and the daemon of the cluster addresses. The audit record is on its own tab.</p>{{end}}
+    {{if eq $.Tab "audit"}}<p class="muted">Logins, refused or accepted, and what admins did: commits, revisions loaded, certificates, gateway bundles and accounts.</p>{{end}}
+    {{if eq $.Tab "system"}}<p class="muted">The services of the gateway, its routing daemon and the daemon of the cluster addresses. The audit record is on a separate tab.</p>{{end}}
     {{if eq $.Tab "ike"}}
     <label for="interface">IKE Daemon</label>
     <div class="row narrow"><select id="interface" name="interface" data-noseg>{{$cur := .Interface}}{{range .Outsides}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
     <p class="hint">Each Outside interface has an IKE daemon of its own.</p>
     <label for="vpn">VPN Connection</label>
     <div class="row narrow"><select id="vpn" name="vpn" data-noseg><option value="">All of the IKE daemon</option>{{$v := .VPN}}{{range .VPNs}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select></div>
-    <p class="hint">Only the lines of one VPN Connection, from the IKE daemon of its Outside interface.</p>
+    <p class="hint">This shows only the lines of one VPN Connection, from the IKE daemon of its Outside interface.</p>
     {{end}}
     <label for="contains">Containing</label>
     <input class="narrow" id="contains" name="contains" type="text" value="{{.Contains}}" spellcheck="false" autocapitalize="none" placeholder="any line">
     <label for="lines">Lines</label>
     <input class="narrow" id="lines" name="lines" type="text" inputmode="numeric" value="{{.Lines}}">
-    <p class="hint">The last lines, at most 2000.</p>
+    <p class="hint">The number of last lines to show. The maximum is 2000.</p>
     <div class="actions"><button type="submit">Show</button></div>
   </form>
 </div>

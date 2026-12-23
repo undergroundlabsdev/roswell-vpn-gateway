@@ -117,14 +117,14 @@ func TestProblems(t *testing.T) {
 		"local address not on the interface": {"local_address: 192.0.2.1", "local_address: 192.0.2.77", "is not an address of OUT-0001"},
 		"second address of the interface":    {"local_address: 192.0.2.1", "local_address: 192.0.2.9", ""},
 		"unknown outside interface":          {"outside_interface: OUT-0001", "outside_interface: OUT-0002", "does not exist"},
-		"peer of the other family":           {"peer_address: 192.0.2.3", "peer_address: 2001:db8::3", "both must be of one family"},
+		"peer of the other family":           {"peer_address: 192.0.2.3", "peer_address: 2001:db8::3", "The two addresses must be of the same family"},
 		"peer host name":                     {"peer_address: 192.0.2.3", "peer_address: vpn.example.com", ""},
-		"peer neither address nor name":      {"peer_address: 192.0.2.3", "peer_address: 192.0.2", "neither an IP address, a host name nor an address object"},
-		"peer single label":                  {"peer_address: 192.0.2.3", "peer_address: gateway", "neither an IP address, a host name nor an address object"},
+		"peer neither address nor name":      {"peer_address: 192.0.2.3", "peer_address: 192.0.2", "not an IP address, a host name or an address object"},
+		"peer single label":                  {"peer_address: 192.0.2.3", "peer_address: gateway", "not an IP address, a host name or an address object"},
 		"unknown profile":                    {"p1-Roswell-Default", "nope", "IKE Crypto Profile"},
 		"short key":                          {"correct-horse-battery", "short", "at least 8 characters"},
-		"certificate without a name":         {"local: {method: psk}", "local: {method: certificate}", "needs the name of this gateway's certificate"},
-		"peer certificate without a CA":      {"peer: {method: psk}", "peer: {method: certificate}", "needs a trusted CA or the peer's own certificate"},
+		"certificate without a name":         {"local: {method: psk}", "local: {method: certificate}", "give the name of the certificate of this gateway"},
+		"peer certificate without a CA":      {"peer: {method: psk}", "peer: {method: certificate}", "give a trusted CA or the certificate of the peer"},
 		"unknown method":                     {"peer: {method: psk}", "peer: {method: eap}", "must be psk or certificate"},
 		"certificates on both sides":         {"{local: {method: psk}, peer: {method: psk}, psk: correct-horse-battery}", "{local: {method: certificate, cert: gw1}, peer: {method: certificate, ca: lab-ca}}", ""},
 		"unknown tunnel interface":           {"tunnel_interface: TUN-0001", "tunnel_interface: TUN-0009", "does not exist"},
@@ -132,7 +132,7 @@ func TestProblems(t *testing.T) {
 		"gateway off the network":            {"gateways: [192.0.2.254]", "gateways: [198.51.100.1]", "not in a network of this interface"},
 		"address used twice":                 {"[10.201.20.1/24]", "[192.0.2.1/24]", "is already on"},
 		"route through a foreign interface":  {"interface: TUN-0001}", "interface: OUT-0001}", "not an interface of this Virtual Router"},
-		"route with host bits":               {"destination: 10.203.10.0/24", "destination: 10.203.10.5/24", "did you mean 10.203.10.0/24"},
+		"route with host bits":               {"destination: 10.203.10.0/24", "destination: 10.203.10.5/24", "Did you mean 10.203.10.0/24?"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -299,7 +299,7 @@ func TestPreSharedKeysAreNeverShown(t *testing.T) {
 	}
 	// A new VPN Connection left with the placeholder has no key to restore.
 	edited = parse(t, strings.Replace(string(out), "name: site-b-2", "name: brand-new", 1))
-	if missing := edited.RestoreSecrets(c); len(missing) != 1 || !strings.HasPrefix(missing[0], "VPN Connection brand-new: enter its pre-shared key") {
+	if missing := edited.RestoreSecrets(c); len(missing) != 1 || !strings.HasPrefix(missing[0], "VPN Connection brand-new: type its pre-shared key") {
 		t.Fatalf("missing %v", missing)
 	}
 	// A key the admin typed is kept as typed.
@@ -314,7 +314,7 @@ func TestAdminNetworks(t *testing.T) {
 	if ps := parse(t, good+"management:\n  admin_networks: [172.30.0.0/16, \"fd00::/8\"]\n").Validate(); len(ps) != 0 {
 		t.Fatalf("problems:\n%s", text(ps))
 	}
-	if ps := parse(t, good+"management:\n  admin_networks: [172.30.103.5/16]\n").Validate(); !strings.Contains(text(ps), "did you mean 172.30.0.0/16") {
+	if ps := parse(t, good+"management:\n  admin_networks: [172.30.103.5/16]\n").Validate(); !strings.Contains(text(ps), "Did you mean 172.30.0.0/16?") {
 		t.Fatalf("problems:\n%s", text(ps))
 	}
 	if ps := parse(t, good+"management:\n  admin_networks: [everyone]\n").Validate(); !strings.Contains(text(ps), "is not a network") {
@@ -369,17 +369,17 @@ func TestNATRules(t *testing.T) {
 		}
 	}
 	for rule, want := range map[string]string{
-		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 172.16.0.0/16}`:        "must be the same size",
+		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 172.16.0.0/16}`:        "must have the same size",
 		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: "fd00::/24"}`:          "different address families",
-		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.5/24, seen_as: 172.16.1.0/24}`:        "did you mean 10.1.0.0/24",
-		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 10.1.0.0/24}`:          "would do nothing",
+		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.5/24, seen_as: 172.16.1.0/24}`:        "Did you mean 10.1.0.0/24?",
+		`{name: a, type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 10.1.0.0/24}`:          "The rule has no effect",
 		`{name: a, type: static, interface: TUN-0009, real: 10.1.0.0/24, seen_as: 172.16.1.0/24}`:        "which is not the Tunnel Interface of a VPN Connection",
 		`{name: a, type: static, interface: OUT-0001, real: 10.1.0.0/24, seen_as: 172.16.1.0/24}`:        "which is not the Tunnel Interface of a VPN Connection",
 		`{name: a, type: static, interface: TUN-0001, side: up, real: 10.1.0.0/24, seen_as: 1.0.0.0/24}`: "side must be local or peer",
 		`{name: a, type: port, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 172.16.1.0/24}`:          "hides the network behind one address",
-		`{name: a, type: port, interface: TUN-0001, side: peer, real: 10.1.0.0/24, seen_as: 172.16.1.1}`: "remove the side",
+		`{name: a, type: port, interface: TUN-0001, side: peer, real: 10.1.0.0/24, seen_as: 172.16.1.1}`: "Remove the side",
 		`{name: a, type: masq, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 172.16.1.1}`:             "type must be static or port",
-		`{name: "a b", type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 172.16.1.0/24}`:    "the name may hold",
+		`{name: "a b", type: static, interface: TUN-0001, real: 10.1.0.0/24, seen_as: 172.16.1.0/24}`:    "It can have letters, digits, dots, dashes and underscores",
 	} {
 		ps := with("      - " + rule + "\n")
 		found := false
@@ -401,8 +401,8 @@ func TestNATRules(t *testing.T) {
 	for _, p := range ps {
 		text += p.String() + "\n"
 	}
-	for _, want := range []string{"NAT rule b: its real network overlaps that of rule a", "NAT rule c: its \"seen as\" network overlaps that of rule a",
-		"NAT rule d: its real network overlaps", "NAT rule a: defined twice"} {
+	for _, want := range []string{"NAT rule b: its real network overlaps the real network of rule a", "NAT rule c: its \"seen as\" network overlaps the \"seen as\" network of rule a",
+		"NAT rule d: its real network overlaps", "NAT rule a: this name is defined two times"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -435,20 +435,21 @@ func TestBGP(t *testing.T) {
 		t.Fatalf("a good BGP configuration is refused: %v", ps)
 	}
 	for change, want := range map[string]string{
-		"asn: 65001|asn: 0":                                     "needs the AS number",
-		"router_id: 10.255.0.1|router_id: one":                  "written like an IPv4 address",
-		"networks: [10.201.20.0/24]|networks: [10.201.20.5/24]": "did you mean 10.201.20.0/24",
-		"[connected, static]|[connected, rip]":                  "redistribute takes connected, static, ospf, kernel and local",
+		"asn: 65001|asn: 0":                                     "Give the AS number of this gateway",
+		"router_id: 10.255.0.1|router_id: one":                  "must have the format of an IPv4 address",
+		"networks: [10.201.20.0/24]|networks: [10.201.20.5/24]": "Did you mean 10.201.20.0/24?",
+		"[connected, static]|[connected, rip]":                  "redistribute accepts connected, static, ospf, kernel and local",
 		"remote_as: 64512, bfd|remote_as: 0, bfd":               "give the AS of the neighbor",
 		// D63: BGP over a Tunnel Interface needs a tunnel IP.
-		"addresses: [169.254.1.1/30, \"fd00:ffff:1::1/64\"]|addresses: []": "a Tunnel Interface needs a tunnel IP for BGP",
-		"address: 169.254.1.2,|address: 169.254.1.1,":                      "is not in a network of any interface",
+		"addresses: [169.254.1.1/30, \"fd00:ffff:1::1/64\"]|addresses: []": "For BGP, a Tunnel Interface must have a tunnel IP",
+		"address: 169.254.1.2,|address: 169.254.1.1,":                      "is an address of this gateway on TUN-0001",
+		"address: 169.254.1.2,|address: 169.254.9.2,":                      "is not in a network of an interface of this Virtual Router",
 		"update_source: LO-0001|update_source: LO-0009":                    "is not an interface of this Virtual Router",
 		"keepalive: 10, hold: 30|keepalive: 20, hold: 30":                  "at least three times the keepalive",
-		"keepalive: 10, hold: 30|keepalive: 10":                            "together, or neither",
+		"keepalive: 10, hold: 30|keepalive: 10":                            "together, or set neither of them",
 		"password: s3cret-md5|password: \"two words\"":                     "no spaces",
-		"address_families: [ipv6]|address_families: [ipx]":                 "address families are ipv4 and ipv6",
-		"address: 10.99.0.1,|address: 169.254.1.2,":                        "defined twice",
+		"address_families: [ipv6]|address_families: [ipx]":                 "the address family must be ipv4 or ipv6",
+		"address: 10.99.0.1,|address: 169.254.1.2,":                        "this name is defined two times",
 	} {
 		from, to, _ := strings.Cut(change, "|")
 		if !strings.Contains(withBGP, from) {
@@ -462,6 +463,76 @@ func TestBGP(t *testing.T) {
 		if !found {
 			t.Errorf("%s\n  wanted %q, got %v", to, want, ps)
 		}
+	}
+}
+
+// A BGP neighbor at an address of this gateway in its Virtual Router is
+// refused, with multihop too (F42): the routing daemon refuses the
+// neighbor, and then writes each later line of it into the journal, the
+// password line in clear. An address of the other member, or of another
+// Virtual Router, is a different router there.
+func TestBGPNeighborAtAnOwnAddress(t *testing.T) {
+	const want = "A BGP neighbor must be a different router"
+	cluster := withBGP + "cluster_addresses:\n  interfaces:\n    - {label: IN-0001, addresses: [10.201.20.9/24]}\n"
+	for _, tc := range []struct{ text, from, to, addr string }{
+		{withBGP, "address: 10.99.0.1,", "address: 10.201.20.1,", "10.201.20.1 is an address of this gateway on IN-0001"},
+		{withBGP, "address: 10.99.0.1,", "address: 10.255.0.1,", "10.255.0.1 is an address of this gateway on LO-0001"},
+		{withBGP, "address: 10.99.0.1,", "address: 169.254.1.1,", "169.254.1.1 is an address of this gateway on TUN-0001"},
+		{withBGP, `address: "fd00:ffff:1::2"`, `address: "fd00:ffff:1::1"`, "fd00:ffff:1::1 is an address of this gateway on TUN-0001"},
+		{cluster, "address: 10.99.0.1,", "address: 10.201.20.9,", "10.201.20.9 is a cluster address on IN-0001"},
+	} {
+		if !strings.Contains(tc.text, tc.from) {
+			t.Fatalf("the test text lacks %q", tc.from)
+		}
+		ps := parse(t, strings.Replace(tc.text, tc.from, tc.to, 1)).Validate()
+		found := false
+		for _, p := range ps {
+			found = found || (strings.Contains(p.String(), tc.addr) && strings.Contains(p.String(), want))
+			if strings.Contains(p.String(), "is not in a network of an interface") {
+				t.Errorf("%s: an own address is also told as off the link: %v", tc.to, p)
+			}
+		}
+		if !found {
+			t.Errorf("%s\n  wanted %q, got %v", tc.to, tc.addr+" ... "+want, ps)
+		}
+	}
+	// Another Virtual Router's address is another router for BGP here.
+	other := strings.Replace(withBGP, "interfaces:\n  - {label: IN-0001", "interfaces:\n  - {label: IN-0002, virtual_router: VR-02, addresses: [10.202.20.1/24]}\n  - {label: IN-0001", 1)
+	other = strings.Replace(other, "virtual_routers:\n", "virtual_routers:\n  - name: VR-02\n", 1)
+	other = strings.Replace(other, "address: 10.99.0.1,", "address: 10.202.20.1,", 1)
+	if ps := parse(t, other).Validate(); len(ps) != 0 {
+		t.Errorf("a neighbor at an address of another Virtual Router is refused: %v", ps)
+	}
+
+	// In a cluster: each member's BGP is checked against its own
+	// addresses, also when the other member's section is changed here.
+	const neighbor2 = "neighbors: [{address: 169.254.2.2, remote_as: 65003, password: gw2-secret}]"
+	if !strings.Contains(twoGateways, neighbor2) {
+		t.Fatal("the fixture lacks gw2's neighbor")
+	}
+	text := strings.Replace(twoGateways, neighbor2, "neighbors: [{address: 10.201.20.2, remote_as: 65003, multihop: 2, password: gw2-secret}]", 1)
+	a, err := ParseFor([]byte(text), gw1, "roswell-gw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range a.ValidateAll() {
+		found = found || (strings.Contains(p.String(), "Gateway roswell-gw2") && strings.Contains(p.String(), "10.201.20.2 is an address of this gateway on IN-0001"))
+	}
+	if !found {
+		t.Errorf("gw2's neighbor at gw2's own address is not refused on gw1: %v", a.ValidateAll())
+	}
+	// gw1's neighbor at gw2's address is BGP between the members.
+	const neighbor1 = "neighbors: [{address: 169.254.1.2, remote_as: 65003, password: gw1-secret}]"
+	text = strings.Replace(twoGateways, neighbor1, "neighbors: [{address: 10.201.20.2, remote_as: 65001, password: gw1-secret}]", 1)
+	if text == twoGateways {
+		t.Fatal("the fixture lacks gw1's neighbor")
+	}
+	if a, err = ParseFor([]byte(text), gw1, "roswell-gw1"); err != nil {
+		t.Fatal(err)
+	}
+	if ps := a.ValidateAll(); len(ps) != 0 {
+		t.Errorf("a neighbor at the other member's address is refused: %v", ps)
 	}
 }
 
@@ -546,10 +617,10 @@ virtual_routers:
 		t.Errorf("read again: %v", again.Validate())
 	}
 	for change, want := range map[string]string{
-		"options: {remote_as_type: external, bfd_profile: FAST}|options: {remote_as_type: internal, ttl_security_hops: 2}": "TTL security is for a neighbor in another AS",
+		"options: {remote_as_type: external, bfd_profile: FAST}|options: {remote_as_type: internal, ttl_security_hops: 2}": "TTL security is only for a neighbor in a different AS",
 		"bfd_profile: FAST}|bfd_profile: SLOW}":                                                                            "there is no BFD profile",
-		"    bfd: true\n|    bfd: true\n    update_source: IN-0001\n":                                                      "the update source interface is set on each neighbor",
-		"{address: 10.201.20.11, remote_as: 65001,|{address: 10.201.20.11, remote_as: 65002,":                              "a route reflector client is a neighbor in the own AS",
+		"    bfd: true\n|    bfd: true\n    update_source: IN-0001\n":                                                      "set the update source interface on each neighbor",
+		"{address: 10.201.20.11, remote_as: 65001,|{address: 10.201.20.11, remote_as: 65002,":                              "a route reflector client must be a neighbor in the AS of this gateway",
 		"{address: 10.201.20.11, remote_as: 65001, ipv4|{interface: IN-0001, remote_as: 65001, ipv4":                       "field interface not found",
 		"peer_profile: SPOKES}|peer_profile: OTHERS}":                                                                      "there is no BGP peer profile",
 		"aggregates: [{prefix: 10.201.0.0/16, summary_only: true}]|aggregates: [{prefix: 10.201.0.0/16, route_map: NONE}]": "there is no route map",
@@ -645,7 +716,7 @@ func TestBGPPasswordsAreNeverShown(t *testing.T) {
 	}
 	// A placeholder on a neighbor that has no password anywhere is asked for.
 	edited = parse(t, strings.Replace(string(b), "remote_as: 65001", "remote_as: 65001\n          password: \""+Redacted+"\"", 1))
-	if missing := edited.RestoreSecrets(c); len(missing) != 1 || !strings.Contains(missing[0], "BGP neighbor 10.99.0.1: enter its password") {
+	if missing := edited.RestoreSecrets(c); len(missing) != 1 || !strings.Contains(missing[0], "BGP neighbor 10.99.0.1: type its password") {
 		t.Fatalf("%v", missing)
 	}
 }
@@ -683,16 +754,16 @@ func TestOSPF(t *testing.T) {
 		t.Errorf("area 258 is %s", a)
 	}
 	for change, want := range map[string]string{
-		"router_id: 10.255.0.1|router_id: x":                             "written like an IPv4 address",
-		"[connected, bgp]|[connected, rip]":                              "redistribute takes connected, static and bgp",
-		"area: \"0\", address_families|area: backbone, address_families": "must be a number or dotted",
-		"area: 0.0.0.10|area: 0.0.0.300":                                 "must be a number or dotted",
+		"router_id: 10.255.0.1|router_id: x":                             "must have the format of an IPv4 address",
+		"[connected, bgp]|[connected, rip]":                              "redistribute accepts connected, static and bgp",
+		"area: \"0\", address_families|area: backbone, address_families": "must be a number or a dotted number",
+		"area: 0.0.0.10|area: 0.0.0.300":                                 "must be a number or a dotted number",
 		// OSPF for IPv4 needs an IPv4 address on the interface.
-		"TUN-0002, area: 0.0.0.10, address_families: [ipv6]|TUN-0002, area: 0.0.0.10, address_families: [ipv4]": "needs an IPv4 address",
+		"TUN-0002, area: 0.0.0.10, address_families: [ipv6]|TUN-0002, area: 0.0.0.10, address_families: [ipv4]": "the interface must have an IPv4 address",
 		"interface: LO-0001|interface: LO-0007":         "is not an interface of this Virtual Router",
-		"interface: LO-0001|interface: IN-0001":         "defined twice",
-		"hello: 5, dead: 20|hello: 15, dead: 20":        "at least twice the hello time",
-		"key: sixteen-chars-ok|key: seventeen-chars-no": "with md5 the key may have up to 16 characters",
+		"interface: LO-0001|interface: IN-0001":         "this name is defined two times",
+		"hello: 5, dead: 20|hello: 15, dead: 20":        "at least two times the hello time",
+		"key: sixteen-chars-ok|key: seventeen-chars-no": "with md5, the key can have up to 16 characters",
 		"key: s3cret-ospf, key_id: 5|key_id: 5":         "but no key",
 		"algorithm: md5|algorithm: sha1":                "must be hmac-sha-256 or md5",
 		"network: broadcast|network: ring":              "must be point-to-point or broadcast",
@@ -725,7 +796,7 @@ func TestOSPF(t *testing.T) {
 	if missing := edited.RestoreSecrets(c); len(missing) != 0 || edited.VirtualRouters[0].OSPF.Interfaces[1].Key != "sixteen-chars-ok" {
 		t.Fatalf("%v", missing)
 	}
-	if missing := parse(t, string(b)).RestoreSecrets(nil); len(missing) != 2 || !strings.Contains(missing[0], "OSPF on TUN-0001: enter its key") {
+	if missing := parse(t, string(b)).RestoreSecrets(nil); len(missing) != 2 || !strings.Contains(missing[0], "OSPF on TUN-0001: type its key") {
 		t.Fatalf("%v", missing)
 	}
 }
@@ -779,20 +850,20 @@ func TestPrefixListsAndRouteMaps(t *testing.T) {
 		t.Errorf("lost in writing:\n%s", text)
 	}
 	for change, want := range map[string]string{
-		"name: BRANCH|name: 9BRANCH":                              "must begin with a letter",
+		"name: BRANCH|name: 9BRANCH":                              "must start with a letter",
 		"prefix: 10.2.0.0/16, ge: 24|prefix: 10.2.0.0/16, ge: 16": "the shortest length must be from 17 to 32",
-		"ge: 24, le: 28|ge: 28, le: 24":                           "cannot be above the longest",
-		"prefix: 10.3.3.0/24|prefix: 10.3.3.1/24":                 "did you mean 10.3.3.0/24",
+		"ge: 24, le: 28|ge: 28, le: 24":                           "cannot be more than the longest length",
+		"prefix: 10.3.3.0/24|prefix: 10.3.3.1/24":                 "Did you mean 10.3.3.0/24?",
 		"le: 64|le: 129":                                          "the longest length must be from 33 to 128",
-		"action: deny, prefix|action: drop, prefix":               "the action is permit or deny",
+		"action: deny, prefix|action: drop, prefix":               "the action must be permit or deny",
 		"match_prefix_list: BRANCH|match_prefix_list: OTHER":      "there is no prefix list \"OTHER\"",
 		"- {action: deny}|- {action: deny, set_metric: 5}":        "cannot also change them",
 		"[65001, 65001]|[0]":                                      "must be 1 to 4294967295",
 		"route_map_in: FROM-PEER|route_map_in: NONE":              "there is no route map \"NONE\"",
 		"{static: TO-PEER}|{static: GONE}":                        "there is no route map \"GONE\" (named for static routes)",
-		"{static: TO-PEER}|{ospf: TO-PEER}":                       "named for ospf routes, which are not announced",
-		"{bgp: FROM-PEER}|{connected: FROM-PEER}":                 "named for connected routes, which are not announced",
-		"  - name: TO-PEER\n    rules:\n      - {set_metric: 0, set_as_path_prepend: [65001, 65001]}\n|  - name: TO-PEER\n    rules: []\n": "would refuse every route",
+		"{static: TO-PEER}|{ospf: TO-PEER}":                       "set for ospf routes, but these routes are not announced",
+		"{bgp: FROM-PEER}|{connected: FROM-PEER}":                 "set for connected routes, but these routes are not announced",
+		"  - name: TO-PEER\n    rules:\n      - {set_metric: 0, set_as_path_prepend: [65001, 65001]}\n|  - name: TO-PEER\n    rules: []\n": "thus it refuses every route",
 	} {
 		from, to, _ := strings.Cut(change, "|")
 		if !strings.Contains(withPolicy, from) {
@@ -822,12 +893,12 @@ ipsec_profiles:
 	}
 	for change, want := range map[string]string{
 		"name: p1-own|name: p1-NIST-SP800-77r1":                                         "the name of a built-in profile",
-		"name: p1-own|name: \"two words\"":                                              "the name must begin with",
-		"encryption: [aes256], integrity: [sha256]|encryption: [aes256], integrity: []": "choose an authentication hash for the CBC ciphers",
-		"dh: [ecp256]|dh: [modp1024]":                                                   "is not offered",
-		"lifetime: 8h, dpd|lifetime: 0s, dpd":                                           "a lifetime is required",
-		"window: 128|window: 5000":                                                      "window must be 32-4096",
-		"encryption: [aes256gcm16]|encryption: []":                                      "at least one encryption algorithm is required",
+		"name: p1-own|name: \"two words\"":                                              "the name must start with",
+		"encryption: [aes256], integrity: [sha256]|encryption: [aes256], integrity: []": "select an authentication hash for the CBC ciphers",
+		"dh: [ecp256]|dh: [modp1024]":                                                   "is not available",
+		"lifetime: 8h, dpd|lifetime: 0s, dpd":                                           "a lifetime is necessary",
+		"window: 128|window: 5000":                                                      "the window must be 32 to 4096",
+		"encryption: [aes256gcm16]|encryption: []":                                      "select at least one encryption algorithm",
 		"name: p2-own, protocol: esp|name: p2-own, protocol: ah":                        "only ESP is supported",
 	} {
 		from, to, _ := strings.Cut(change, "|")
@@ -894,18 +965,18 @@ func TestAddressObjectsAndTags(t *testing.T) {
 		t.Errorf("%v", p)
 	}
 	for change, want := range map[string]string{
-		"name: site-b-gw, value: 192.0.2.3|name: 9gw, value: 192.0.2.3": "the name must begin with a letter",
-		"value: 10.1.0.0/16|value: 10.1.0.5/16":                         "did you mean 10.1.0.0/16, or the one address 10.1.0.5?",
+		"name: site-b-gw, value: 192.0.2.3|name: 9gw, value: 192.0.2.3": "the name must start with a letter",
+		"value: 10.1.0.0/16|value: 10.1.0.5/16":                         "Did you mean 10.1.0.0/16, or the single address 10.1.0.5?",
 		"value: gw.example.net|value: \"not a name\"":                   "is not an address (192.0.2.5), a network",
-		"name: site-b-name|name: site-b-gw":                             "there are two addresses of this name",
+		"name: site-b-name|name: site-b-gw":                             "there are two addresses with this name",
 		"tags: [prod, branch]|tags: [prod, gone]":                       "there is no tag \"gone\"",
-		"color: red|color: pink":                                        "the colour must be one of red",
+		"color: red|color: pink":                                        "the color must be one of red",
 		"    tags: [prod]|    tags: [nope]":                             "VPN Connection site-b: there is no tag \"nope\"",
-		"peer_address: site-b-gw|peer_address: our-lan":                 "the address object our-lan is a network (10.1.0.0/16); a peer address is one address or a host name",
-		"peer_address: site-b-gw|peer_address: no_such_object":          "is neither an IP address, a host name nor an address object",
+		"peer_address: site-b-gw|peer_address: our-lan":                 "the address object our-lan is a network (10.1.0.0/16). A peer address must be one address or a host name",
+		"peer_address: site-b-gw|peer_address: no_such_object":          "is not an IP address, a host name or an address object",
 		"proxy_id_local: [our-lan]|proxy_id_local: [site-b-name]":       "the address object site-b-name is a host name (gw.example.net)",
 		"proxy_id_local: [our-lan]|proxy_id_local: [their-v6]":          "does not match the proxy ID address family ipv4",
-		"proxy_id_local: [our-lan]|proxy_id_local: [missing]":           "is not a network, such as 10.0.0.0/8, nor an address object",
+		"proxy_id_local: [our-lan]|proxy_id_local: [missing]":           "is not a network (such as 10.0.0.0/8) or an address object",
 	} {
 		from, to, _ := strings.Cut(change, "|")
 		if !strings.Contains(withObjects, from) {
@@ -949,14 +1020,14 @@ func TestOSPFAreas(t *testing.T) {
 	}
 	for change, want := range map[string]string{
 		`{area: "1", type: stub, no_summary: true}|{area: "0", type: stub}`:       "area 0 is the backbone and cannot be a stub area",
-		`{area: "1", type: stub, no_summary: true}|{area: "1", type: transit}`:    "the kind of area is stub or nssa",
-		`{area: "1", type: stub, no_summary: true}|{area: "1", no_summary: true}`: "only a stub or NSSA area can keep the other areas' routes out",
-		`{area: "1", type: stub, no_summary: true}|{area: "1"}`:                   "nothing is set for it",
+		`{area: "1", type: stub, no_summary: true}|{area: "1", type: transit}`:    "the type of area must be stub or nssa",
+		`{area: "1", type: stub, no_summary: true}|{area: "1", no_summary: true}`: "only a stub or NSSA area can keep out the routes of the other areas",
+		`{area: "1", type: stub, no_summary: true}|{area: "1"}`:                   "nothing is set for this area",
 		`{area: "1", type: stub, no_summary: true}|{area: "7", type: nssa}`:       "no interface of this Virtual Router is in this area",
-		`{area: "1", type: stub, no_summary: true}|{area: one, type: stub}`:       "the area must be a number or dotted",
-		`{area: "1", type: stub, no_summary: true}|{area: 0.0.0.0, type: ""}`:     "the area is set up twice",
-		`ranges: [10.1.0.0/16, "fd00:1::/32"]|ranges: [10.1.0.5/16]`:              "did you mean 10.1.0.0/16",
-		`ranges: [10.1.0.0/16, "fd00:1::/32"]|ranges: [10.1.0.0/16, 10.1.0.0/16]`: "is listed twice",
+		`{area: "1", type: stub, no_summary: true}|{area: one, type: stub}`:       "the area must be a number or a dotted number",
+		`{area: "1", type: stub, no_summary: true}|{area: 0.0.0.0, type: ""}`:     "the area is set up two times",
+		`ranges: [10.1.0.0/16, "fd00:1::/32"]|ranges: [10.1.0.5/16]`:              "Did you mean 10.1.0.0/16?",
+		`ranges: [10.1.0.0/16, "fd00:1::/32"]|ranges: [10.1.0.0/16, 10.1.0.0/16]`: "is in the list two times",
 		`ranges: [10.1.0.0/16, "fd00:1::/32"]|ranges: [ten]`:                      "is not a network",
 	} {
 		from, to, _ := strings.Cut(change, "|")
@@ -1019,10 +1090,10 @@ tunnel_interfaces:
 	for change, want := range map[string]string{
 		`match_community: "65001:100"|match_community: "65001"`:                                 "is not a community",
 		`set_communities: ["65001:200", no-export]|set_communities: [export]`:                   "is not a community",
-		`{set_communities: ["65001:1"], replace_communities: true}|{replace_communities: true}`: "none is given to put in their place",
+		`{set_communities: ["65001:1"], replace_communities: true}|{replace_communities: true}`: "it gives no community to put in their place",
 		`{action: deny, match_through_as: 65009}|{action: deny, set_communities: ["1:1"]}`:      "cannot also change them",
 		// OSPF would drop the match and accept every route: refused at commit
-		`{static: PLAIN}|{static: BY-MARK}`: "which only BGP knows of a route; OSPF cannot announce through it",
+		`{static: PLAIN}|{static: BY-MARK}`: "Only BGP knows these properties of a route. OSPF cannot announce routes through this route map",
 	} {
 		from, to, _ := strings.Cut(change, "|")
 		if !strings.Contains(text, from) {

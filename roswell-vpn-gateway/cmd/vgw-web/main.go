@@ -107,7 +107,7 @@ func readAll(fd uintptr, name string) []byte {
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	withMLDSA := flag.Bool("mldsa", false, "an ML-DSA certificate and its key are handed over too, as files 6 and 7 (vgwd says so)")
+	withMLDSA := flag.Bool("mldsa", false, "vgwd also gives an ML-DSA certificate and its key, as files 6 and 7")
 	complete.Flags(flag.CommandLine) // the shell's completion (D337)
 	flag.Parse()
 	if *showVersion {

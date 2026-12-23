@@ -2,7 +2,7 @@
 # backports (D284). vgw-api is built with cgo and uses the operating system's
 # SQLite (D290): the build needs gcc, libsqlite3-dev and
 # golang-github-mattn-go-sqlite3-dev; the PAM module (D321) libpam0g-dev.
-PKG_VERSION ?= 1.12.0
+PKG_VERSION ?= 1.12.1
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo $(PKG_VERSION))
 # vgwd keeps its version in its own package (D296).
 LDFLAGS := -s -w -X main.version=$(VERSION) -X roswell-vpn-gateway/internal/vgwd.version=$(VERSION)

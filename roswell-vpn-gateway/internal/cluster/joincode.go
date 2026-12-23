@@ -43,11 +43,11 @@ func NormalJoinCode(s string) (string, error) {
 			b.WriteRune(r)
 		case r == '-', r == ':', r == ' ':
 		default:
-			return "", fmt.Errorf("the fingerprint holds %q; it is %d digits 0 to 9 and A to F, as the other gateway shows it", r, 2*JoinCodeBytes)
+			return "", fmt.Errorf("the fingerprint contains %q. It must have %d digits 0 to 9 and A to F, as the other gateway shows it", r, 2*JoinCodeBytes)
 		}
 	}
 	if b.Len() != 2*JoinCodeBytes {
-		return "", fmt.Errorf("the fingerprint has %d digits, as the other gateway shows it; this one has %d", 2*JoinCodeBytes, b.Len())
+		return "", fmt.Errorf("the fingerprint must have %d digits, as the other gateway shows it. This fingerprint has %d", 2*JoinCodeBytes, b.Len())
 	}
 	return b.String(), nil
 }

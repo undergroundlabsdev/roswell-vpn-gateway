@@ -105,7 +105,7 @@ func (s *Server) hashTurn(w http.ResponseWriter, key string) (done func(), ok bo
 	case spare <- struct{}{}:
 		return func() { <-spare }, true
 	case <-t.C:
-		fail(w, http.StatusServiceUnavailable, "busy", "the gateway has too many logins at once; try again in a moment")
+		fail(w, http.StatusServiceUnavailable, "busy", "the gateway has too many logins at the same time. Try again in a moment")
 		return nil, false
 	}
 }

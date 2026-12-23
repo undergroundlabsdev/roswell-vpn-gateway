@@ -57,12 +57,12 @@ func MakePlan(ctx context.Context, n platform.Net, mgmt localstate.Assignment, a
 	}
 	switch {
 	case m == nil:
-		return nil, fmt.Errorf("management interface %s not found; nothing changed", mgmt.Device)
+		return nil, fmt.Errorf("management interface %s is not found. Nothing was changed", mgmt.Device)
 	case !strings.EqualFold(m.MAC, mgmt.MAC):
-		return nil, fmt.Errorf("management interface %s has address %s, recorded %s: the card may have been replaced; nothing changed",
+		return nil, fmt.Errorf("management interface %s has address %s, but the recorded address is %s. It is possible that the hardware was replaced. Nothing was changed",
 			m.Name, m.MAC, mgmt.MAC)
 	case !m.InDefault:
-		return nil, fmt.Errorf("management interface %s is not in the default routing instance; nothing changed", m.Name)
+		return nil, fmt.Errorf("management interface %s is not in the default routing instance. Nothing was changed", m.Name)
 	}
 	have, err := n.Instances(ctx)
 	if err != nil {
@@ -94,8 +94,8 @@ func MakePlan(ctx context.Context, n platform.Net, mgmt localstate.Assignment, a
 			continue
 		}
 		if pt.DefaultRoute {
-			return nil, fmt.Errorf("port %s carries a default route of the management routing instance; "+
-				"only the management interface may. Remove its configuration and try again; nothing changed", pt.Name)
+			return nil, fmt.Errorf("port %s has a default route of the management routing instance. "+
+				"Only the management interface can have one. Remove its configuration and try again. Nothing was changed", pt.Name)
 		}
 		held := pt.In != nil && *pt.In == hold
 		text := fmt.Sprintf("check port %s in %s", pt.Name, hold.Label())

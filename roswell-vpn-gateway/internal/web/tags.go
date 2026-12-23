@@ -18,7 +18,7 @@ import (
 // the object carries it.
 func tagPicks(all []objTag, have []string) template.HTML {
 	if len(all) == 0 {
-		return template.HTML(`<p class="muted">No tag yet. Tags are made under Objects, <a href="/objects/tags">Tags</a>.</p>`)
+		return template.HTML(`<p class="muted">There are no tags yet. To add a tag, go to Objects, <a href="/objects/tags">Tags</a>.</p>`)
 	}
 	var b strings.Builder
 	b.WriteString(`<div class="radios">`)
@@ -49,7 +49,7 @@ func tagNote(all []objTag, only, what, base string) template.HTML {
 	if only == "" {
 		return ""
 	}
-	return template.HTML(`<p class="note">Showing only the ` + html.EscapeString(what) + ` tagged <span class="tag tag-` + html.EscapeString(tagColor(all, only)) + `">` +
+	return template.HTML(`<p class="note">The list shows only the ` + html.EscapeString(what) + ` with the tag <span class="tag tag-` + html.EscapeString(tagColor(all, only)) + `">` +
 		html.EscapeString(only) + `</span>. <a href="` + html.EscapeString(base) + `">Show all</a></p>`)
 }
 

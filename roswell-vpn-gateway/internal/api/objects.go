@@ -105,7 +105,7 @@ func (s *Server) addressPut(w http.ResponseWriter, r *http.Request, sess *sessio
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -152,7 +152,7 @@ func (s *Server) addressDelete(w http.ResponseWriter, r *http.Request, sess *ses
 		}
 	}
 	if len(kept) == len(c.Addresses) {
-		fail(w, http.StatusNotFound, "not_found", "no address of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no address with that name")
 		return
 	}
 	c.Addresses = kept
@@ -169,7 +169,7 @@ func (s *Server) tagPut(w http.ResponseWriter, r *http.Request, sess *session) {
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -202,7 +202,7 @@ func (s *Server) tagDelete(w http.ResponseWriter, r *http.Request, sess *session
 		}
 	}
 	if len(kept) == len(c.Tags) {
-		fail(w, http.StatusNotFound, "not_found", "no tag of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no tag with that name")
 		return
 	}
 	c.Tags = kept
@@ -257,7 +257,7 @@ func (s *Server) clusterGet(w http.ResponseWriter, _ *http.Request, sess *sessio
 // which gateway this one trusts.
 func (s *Server) clusterPost(w http.ResponseWriter, r *http.Request, sess *session) {
 	if sess.role != accounts.RoleSuperuser {
-		fail(w, http.StatusForbidden, "forbidden", "only a superuser may form or leave a cluster")
+		fail(w, http.StatusForbidden, "forbidden", "only a superuser can make or leave a cluster")
 		return
 	}
 	var in struct {
@@ -273,14 +273,14 @@ func (s *Server) clusterPost(w http.ResponseWriter, r *http.Request, sess *sessi
 	switch in.Action {
 	case "establish", "join", "leave", "resolve", "rehome":
 	default:
-		fail(w, http.StatusBadRequest, "bad_request", "action must be establish, join, leave, resolve or rehome")
+		fail(w, http.StatusBadRequest, "bad_request", "the action must be establish, join, leave, resolve or rehome")
 		return
 	}
 	text, _ := json.Marshal(map[string]string{"password": in.Password, "address": in.Address, "fingerprint": in.Fingerprint, "keep": in.Keep})
 	resp, err := s.Backend(control.Request{Op: control.OpCluster, Sub: in.Action, Text: string(text)})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		// What vgwd refuses here is something the admin can put right.
 		fail(w, http.StatusConflict, "refused", resp.Error)

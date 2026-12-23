@@ -121,7 +121,7 @@ func checkConfined() (string, error) {
 		return ""
 	}
 	if field("NoNewPrivs") != "1" || field("Seccomp") != "2" {
-		return "", errors.New("started as confined, but the kernel says it is not")
+		return "", errors.New("the process started as confined, but the kernel shows that it is not confined")
 	}
 	return fmt.Sprintf("Landlock ABI %d, seccomp", landlockABI()), nil
 }

@@ -175,12 +175,12 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request) {
 		p.CAPEM = s.pkiShow(tok, f("ca"), "", &p)
 		p.ShownCA = f("ca")
 	case action == "revoke":
-		p.Notice = "Certificate " + name + " is revoked. A peer that shows it is refused from now on."
+		p.Notice = "Certificate " + name + " is revoked. From now on, the gateway refuses a peer that shows this certificate."
 		p.ShownCA = f("ca")
 	default:
-		p.Notice = map[string]string{"ca-create": "CA created.", "issue": "Certificate issued.", "delete": f("name") + " was deleted."}[action]
+		p.Notice = map[string]string{"ca-create": "The CA is created.", "issue": "The certificate is issued.", "delete": f("name") + " was deleted."}[action]
 		if p.Notice == "" {
-			p.Notice = "Imported."
+			p.Notice = "The import is complete."
 		}
 	}
 	// The tunnels a revocation closed.
@@ -235,7 +235,7 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
 		p.Error = "The gateway did not answer."
 	case status != http.StatusOK && ans.Error == "password" && (f("action") == "role" || f("action") == "reset-mfa"):
 		// Asked in a step of its own for what is a button in the list.
-		p.Again = again{Action: f("action"), Name: f("name"), Role: f("role"), What: "Reset the two-step login of " + f("name")}
+		p.Again = again{Action: f("action"), Name: f("name"), Role: f("role"), What: "Reset the second factor of " + f("name")}
 		if f("action") == "role" {
 			p.Again.What = "Give " + f("name") + " the role " + f("role")
 		}
@@ -249,9 +249,9 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	default:
-		p.Notice = map[string]string{"create": "Account added. Its first login sets the second factor up.", "password": "Password set.",
-			"role": "Role changed. The account's sessions were ended.", "reset-mfa": "Second factor reset. The next login sets a new one up.",
-			"delete": "Account deleted.", "allow": "Allowed. The first login sets the second factor up and gives the role."}[f("action")]
+		p.Notice = map[string]string{"create": "The account is added. At the first login, the account sets up its second factor.", "password": "The password is set.",
+			"role": "The role is changed. The sessions of the account were stopped.", "reset-mfa": "The second factor is reset. At the next login, the account sets up a new second factor.",
+			"delete": "The account is deleted.", "allow": "The gateway accepts this name now. At the first login, the admin sets up a second factor and gets the role."}[f("action")]
 	}
 	s.fillAccounts(tok, &p)
 	s.render(w, http.StatusOK, "accounts.html", p)
@@ -273,9 +273,9 @@ func (s *Server) keysPost(w http.ResponseWriter, r *http.Request) {
 	case status != http.StatusOK:
 		p.Error = ans.Message
 	case f("action") == "delete":
-		p.Notice = "Key removed. The account's open SSH sessions are ended."
+		p.Notice = "The key is removed. The open SSH sessions of the account are stopped."
 	default:
-		p.Notice = "Key added: " + f("name") + " can log in over SSH with it."
+		p.Notice = "The key is added. " + f("name") + " can log in through SSH with this key."
 	}
 	if p.Error != "" && f("action") != "delete" {
 		p.NewKey = newKey{Account: f("name"), Key: f("key"), Name: f("key_name")}
@@ -290,7 +290,7 @@ func (s *Server) ownPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostFormValue("new") != r.PostFormValue("again") {
-		p.Error = "The two entries of the new password differ."
+		p.Error = "The two entries of the new password are not the same."
 	} else {
 		var ans apiError
 		status, err := s.API.Do("POST", "/api/v1/password", tok, map[string]string{"old": r.PostFormValue("old"), "new": r.PostFormValue("new")}, &ans)
@@ -313,11 +313,11 @@ type themeChoice struct{ Key, Name, Note string }
 // Themes are the colour themes an admin can choose (D219).
 func (p page) Themes() []themeChoice {
 	return []themeChoice{
-		{"", "Automatic", "Light or dark, as your computer is set"},
+		{"", "Automatic", "Light or dark, the same as the setting of your computer"},
 		{"roswell", "Roswell", "Navy menu, blue and amber"},
 		{"daybreak", "Daybreak", "Warm: orange and blue"},
 		{"forest", "Forest", "Green and amber"},
-		{"graphite", "Graphite", "Almost no colour"},
+		{"graphite", "Graphite", "Almost no color"},
 		{"dusk", "Dusk", "Dark"},
 	}
 }

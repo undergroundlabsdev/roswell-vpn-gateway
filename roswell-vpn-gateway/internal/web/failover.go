@@ -64,9 +64,9 @@ func (d *clusterAddrData) PreferredHere() bool {
 
 // RoleText says who holds the addresses, as this member sees it.
 func (d *clusterAddrData) RoleText() string {
-	return map[string]string{"active": "Active: this member holds the cluster addresses; the other waits",
+	return map[string]string{"active": "Active: this member holds the cluster addresses, and the other member waits",
 		"standby": "Standby: the other member holds the cluster addresses",
-		"idle":    "Not in use: this gateway has no other member to move them with"}[d.Role]
+		"idle":    "Not in use: this gateway has no other member that can take the addresses"}[d.Role]
 }
 
 func (s *Server) clusterAddrLoad(tok string, p *page) *clusterAddrData {
@@ -82,7 +82,7 @@ func (s *Server) clusterAddrPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.Notice = map[string]string{"saved": "Saved to the candidate.", "released": "Handed over. The other member takes the addresses and starts the Failover tunnels within seconds."}[r.URL.Query().Get("done")]
+	p.Notice = map[string]string{"saved": "The change is saved to the candidate configuration.", "released": "The addresses are handed over. In a few seconds, the other member takes the addresses and starts the Failover tunnels."}[r.URL.Query().Get("done")]
 	p.ClusterAddr = s.clusterAddrLoad(tok, &p)
 	s.render(w, http.StatusOK, "clusteraddresses.html", p)
 }

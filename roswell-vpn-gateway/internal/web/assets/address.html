@@ -1,9 +1,9 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Addresses</h1>
-  <p class="lead">Named hosts, networks and host names, for use as a peer address or in Proxy IDs. A change here changes every VPN Connection that uses the name.</p></div></div>
+  <p class="lead">Named hosts, networks and host names. Use them as a peer address or in Proxy IDs. A change here changes every VPN Connection that uses the name.</p></div></div>
 {{template "notes" .}}
 {{with .Obj}}{{$d := .}}
-{{if .Only}}<p class="note">Showing only the addresses tagged <span class="tag tag-{{.Color .Only}}">{{.Only}}</span>. <a href="/objects/addresses">Show all</a></p>{{end}}
+{{if .Only}}<p class="note">The list shows only the addresses with the tag <span class="tag tag-{{.Color .Only}}">{{.Only}}</span>. <a href="/objects/addresses">Show all</a></p>{{end}}
 <div class="card flush">
   {{if .Addresses}}<div class="scroll"><table>
     <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Tags</th><th>Used by</th></tr></thead>
@@ -13,7 +13,7 @@
         <td>{{range .Tags}}<a class="tag tag-{{$d.Color .}}" href="/objects/addresses?tag={{.}}">{{.}}</a> {{end}}</td>
         <td>{{range .UsedBy}}<span class="{{chipOf "chip plain" .}}">{{.}}</span> {{else}}<span class="muted">not used</span>{{end}}</td></tr>{{end}}{{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No address yet.</strong>Addresses are optional: a VPN Connection can also hold its addresses itself.</div>{{end}}
+  {{else}}<div class="empty"><strong>No address yet.</strong>Addresses are optional. A VPN Connection can also contain its own addresses.</div>{{end}}
 </div>
 
 {{if $.CanWrite}}
@@ -22,9 +22,9 @@
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="new" value="{{if .New}}1{{end}}">
     <div class="grid">
       <div><label for="aname">Name</label><input id="aname" name="name" type="text" value="{{.FormAddr.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}>
-        <p class="hint">Begins with a letter. It cannot be changed later.</p></div>
+        <p class="hint">The name must start with a letter. You cannot change it later.</p></div>
       <div><label for="avalue">Address, network or host name</label><input id="avalue" name="value" type="text" value="{{.FormAddr.Value}}" spellcheck="false" autocapitalize="none" required>
-        <p class="hint">One host (<code>203.0.113.7</code>), a network (<code>10.2.0.0/16</code>) or a host name (<code>vpn.example.net</code>, for a peer only). IPv4 or IPv6.</p></div>
+        <p class="hint">Type one host (<code>203.0.113.7</code>), a network (<code>10.2.0.0/16</code>) or a host name (<code>vpn.example.net</code>). A host name is only for a peer. IPv4 and IPv6 are possible.</p></div>
       <div><label for="acomment">Comment</label><input id="acomment" name="comment" type="text" value="{{.FormAddr.Comment}}"></div>
     </div>
     {{if .Tags}}<span class="label">Tags</span>

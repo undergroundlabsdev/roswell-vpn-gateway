@@ -65,7 +65,7 @@ func algorithmProblems(c *config.Config, have map[string]bool) (problems []strin
 			names = append(names, n)
 		}
 		sort.Strings(names)
-		problems = append(problems, fmt.Sprintf("VPN Connection %s: its crypto profiles use %s, which the strongSwan installed on this gateway does not have; the tunnel cannot come up. Choose other profiles, or disable the VPN Connection",
+		problems = append(problems, fmt.Sprintf("VPN Connection %s: its crypto profiles use %s, which the strongSwan installed on this gateway does not have. The tunnel cannot come up. Select different profiles, or disable the VPN Connection",
 			v.Name, strings.Join(names, ", ")))
 	}
 	return problems

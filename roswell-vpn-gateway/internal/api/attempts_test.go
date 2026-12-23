@@ -42,7 +42,7 @@ func TestWrongPasswordsCloseOneAddressOnly(t *testing.T) {
 			loginFrom(e, bad, name, "guess")
 		}
 		code, out := loginFrom(e, bad, name, password)
-		if msg := fmt.Sprint(out["message"]); code != http.StatusUnauthorized || !strings.Contains(msg, "from your address are refused") || strings.Contains(msg, "locked") {
+		if msg := fmt.Sprint(out["message"]); code != http.StatusUnauthorized || !strings.Contains(msg, "the gateway refuses logins to this account from your address") || strings.Contains(msg, "locked") {
 			t.Errorf("%s, from where the guesses came: %d %v", name, code, out)
 		}
 		if code, out := loginFrom(e, good, name, password); code != 200 {

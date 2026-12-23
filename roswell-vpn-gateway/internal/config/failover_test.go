@@ -92,12 +92,12 @@ func TestFailoverTunnelIsTheSameOnBothMembers(t *testing.T) {
 
 func TestClusterAddressChecks(t *testing.T) {
 	for text, want := range map[string]string{
-		"{vrid: 300}": "virtual router ID is 1 to 255",
+		"{vrid: 300}": "virtual router ID must be 1 to 255",
 		"{interfaces: [{label: OUT-0009, addresses: [192.0.2.10/24]}]}":                      "does not exist",
 		"{interfaces: [{label: OUT-0001, addresses: [192.0.2.10]}]}":                         "with its prefix length",
-		"{interfaces: [{label: OUT-0001, addresses: [192.0.2.1/24]}]}":                       "this gateway's own address",
+		"{interfaces: [{label: OUT-0001, addresses: [192.0.2.1/24]}]}":                       "is the own address of this gateway",
 		"{interfaces: [{label: IN-0001, addresses: [10.201.22.1/24]}]}":                      "at least one Outside interface",
-		"{interfaces: [{label: OUT-0001, addresses: [192.0.2.10/24, 192.0.2.10/24]}]}":       "given twice",
+		"{interfaces: [{label: OUT-0001, addresses: [192.0.2.10/24, 192.0.2.10/24]}]}":       "given two times",
 		"{interfaces: [{label: OUT-0001, addresses: [169.254.1.1/16]}]}":                     "cannot be a cluster address",
 		"{interfaces: [{label: OUT-0001, addresses: [192.0.2.10/24, \"2001:db8::10/64\"]}]}": "",
 	} {

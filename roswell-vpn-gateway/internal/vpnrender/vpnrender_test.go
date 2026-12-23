@@ -423,7 +423,7 @@ func TestProfilesOfEarlierReleases(t *testing.T) {
 		}
 	}
 	if len(c.IKEProfiles) != 2 || c.IKEProfiles[1].Name != "p1-NSA-SuiteB-GCM-256" || len(c.IPsecProfiles) != 1 || c.IPsecProfiles[0].Name != "p2-NSA-SuiteB-GCM-128" ||
-		!strings.Contains(c.IKEProfiles[1].Comment, "no longer offered") || c.IPsecProfiles[0].AntiReplay.Window != ReplayWindow || c.IPsecProfiles[0].Builtin {
+		!strings.Contains(c.IKEProfiles[1].Comment, "The gateway does not offer it now") || c.IPsecProfiles[0].AntiReplay.Window != ReplayWindow || c.IPsecProfiles[0].Builtin {
 		t.Errorf("profiles of its own: %+v %+v", c.IKEProfiles, c.IPsecProfiles)
 	}
 	text, err := c.Marshal()
@@ -498,10 +498,10 @@ func TestOwnProfileOfABuiltinsName(t *testing.T) {
 	if v := byName["site-c"]; v.IKEProfile != "p1-Roswell-Default" || v.IPsecProfile != "p2-Roswell-Default" {
 		t.Errorf("site-c names %s and %s", v.IKEProfile, v.IPsecProfile)
 	}
-	if p := c.IKE("p1-Roswell-Default-own"); p == nil || p.Comment != "Mine. Renamed from p1-Roswell-Default, which is now the name of a built-in profile" {
+	if p := c.IKE("p1-Roswell-Default-own"); p == nil || p.Comment != "Mine. The old name was p1-Roswell-Default. A built-in profile has that name now" {
 		t.Errorf("renamed IKE profile: %+v", p)
 	}
-	if p := c.IPsec("p2-Roswell-Default-own"); p == nil || p.Comment != "Renamed from p2-Roswell-Default, which is now the name of a built-in profile" {
+	if p := c.IPsec("p2-Roswell-Default-own"); p == nil || p.Comment != "The old name was p2-Roswell-Default. A built-in profile has that name now" {
 		t.Errorf("renamed IPSec profile: %+v", p)
 	}
 	// Written and read again, nothing more changes.

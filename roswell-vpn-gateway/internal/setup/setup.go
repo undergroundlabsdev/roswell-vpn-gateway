@@ -101,21 +101,21 @@ func Address(s string, prefix int) (netip.Prefix, error) {
 	a, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case s == "":
-		return netip.Prefix{}, errors.New("give the address, as four numbers with dots, like 192.168.1.10")
+		return netip.Prefix{}, errors.New("type the address as four numbers with dots (for example, 192.168.1.10)")
 	case err != nil || !a.Is4():
-		return netip.Prefix{}, errors.New("not an IPv4 address: four numbers from 0 to 255 with dots, like 192.168.1.10")
+		return netip.Prefix{}, errors.New("this is not an IPv4 address. Type four numbers from 0 to 255 with dots (for example, 192.168.1.10)")
 	case a.IsUnspecified(), a.IsLoopback(), a.IsMulticast(), a == netip.AddrFrom4([4]byte{255, 255, 255, 255}):
-		return netip.Prefix{}, errors.New("this address cannot be given to a port")
+		return netip.Prefix{}, errors.New("you cannot give this address to a port")
 	case a.IsLinkLocalUnicast():
-		return netip.Prefix{}, errors.New("169.254 addresses are made by a machine for itself; give one of your network's")
+		return netip.Prefix{}, errors.New("a machine gives a 169.254 address to itself. Type an address of your network")
 	}
 	p := netip.PrefixFrom(a, prefix)
 	if prefix <= 30 {
 		if a == p.Masked().Addr() {
-			return p, errors.New("this is the address of the subnet itself, with this mask; give a machine's address")
+			return p, errors.New("with this mask, this is the address of the subnet. Type the address of a machine")
 		}
 		if a == broadcast(p) {
-			return p, errors.New("this is the subnet's broadcast address, with this mask; give a machine's address")
+			return p, errors.New("with this mask, this is the broadcast address of the subnet. Type the address of a machine")
 		}
 	}
 	return p, nil
@@ -137,13 +137,13 @@ func Gateway(s string, port netip.Prefix) (netip.Addr, error) {
 	g, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case err != nil || !g.Is4():
-		return g, errors.New("not an IPv4 address, like 192.168.1.1")
+		return g, errors.New("this is not an IPv4 address (for example, 192.168.1.1)")
 	case port.IsValid() && !port.Masked().Contains(g):
-		return g, fmt.Errorf("the gateway must be in this port's subnet, %s", port.Masked())
+		return g, fmt.Errorf("the gateway must be in the subnet of this port, %s", port.Masked())
 	case port.IsValid() && g == port.Addr():
-		return g, errors.New("this is the gateway's own address; give the router's")
+		return g, errors.New("this is the address of this gateway. Type the address of the router")
 	case port.IsValid() && port.Bits() <= 30 && (g == port.Masked().Addr() || g == broadcast(port)):
-		return g, errors.New("this is the subnet's own or broadcast address, not a router's")
+		return g, errors.New("this is the address or the broadcast address of the subnet, not the address of a router")
 	}
 	return g, nil
 }
@@ -155,7 +155,7 @@ func Server(s string) (netip.Addr, error) {
 	}
 	a, err := config.ParseNameServer(strings.TrimSpace(s))
 	if err != nil || a.IsUnspecified() || a.IsMulticast() {
-		return a, errors.New("not an IP address, like 192.168.1.1")
+		return a, errors.New("this is not an IP address (for example, 192.168.1.1)")
 	}
 	return a, nil
 }
@@ -165,11 +165,11 @@ func Address6(s string, prefix int) (netip.Prefix, error) {
 	a, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case err != nil || !a.Is6() || a.Is4In6():
-		return netip.Prefix{}, errors.New("not an IPv6 address, like 2001:db8::10")
+		return netip.Prefix{}, errors.New("this is not an IPv6 address (for example, 2001:db8::10)")
 	case a.IsUnspecified(), a.IsLoopback(), a.IsMulticast(), a.IsLinkLocalUnicast():
-		return netip.Prefix{}, errors.New("give an address of your network, not a link-local or special one")
+		return netip.Prefix{}, errors.New("type an address of your network, not a link-local or special address")
 	case prefix < 1 || prefix > 128:
-		return netip.Prefix{}, errors.New("the prefix length is a number from 1 to 128, mostly 64")
+		return netip.Prefix{}, errors.New("the prefix length is a number from 1 to 128, usually 64")
 	}
 	return netip.PrefixFrom(a, prefix), nil
 }
@@ -183,11 +183,11 @@ func Gateway6(s string, port netip.Prefix) (netip.Addr, error) {
 	g, err := config.ParseAddr(strings.TrimSpace(s))
 	switch {
 	case err != nil || !g.Is6() || g.Is4In6():
-		return g, errors.New("not an IPv6 address, like fe80::1")
+		return g, errors.New("this is not an IPv6 address (for example, fe80::1)")
 	case !g.IsLinkLocalUnicast() && port.IsValid() && !port.Masked().Contains(g):
 		return g, fmt.Errorf("the gateway must be in %s, or a link-local address (fe80::...)", port.Masked())
 	case port.IsValid() && g == port.Addr():
-		return g, errors.New("this is the gateway's own address; give the router's")
+		return g, errors.New("this is the address of this gateway. Type the address of the router")
 	}
 	return g, nil
 }
@@ -199,11 +199,11 @@ func Host(s string) (string, error) {
 	h := strings.ToLower(strings.TrimSpace(s))
 	switch {
 	case h == "":
-		return h, errors.New("give the gateway a name, like vpn1 or gw-london")
+		return h, errors.New("type a name for the gateway (for example, vpn1 or gw-london)")
 	case strings.Contains(h, "."):
-		return h, errors.New("only the name, without dots: the domain goes in its own field")
+		return h, errors.New("type only the name, without dots. Type the domain in the Domain field")
 	case !reLabel.MatchString(h):
-		return h, errors.New("letters, digits and hyphens only, up to 63, not starting or ending with a hyphen")
+		return h, errors.New("use only letters, digits and hyphens, up to 63 characters. The first and the last character cannot be a hyphen")
 	}
 	return h, nil
 }
@@ -215,11 +215,11 @@ func Domain(s string) (string, error) {
 		return "", nil
 	}
 	if len(d) > 253 {
-		return d, errors.New("too long for a domain name")
+		return d, errors.New("the domain name is too long. The maximum is 253 characters")
 	}
 	for _, part := range strings.Split(d, ".") {
 		if !reLabel.MatchString(part) {
-			return d, errors.New("parts of letters, digits and hyphens with dots between them, like example.com")
+			return d, errors.New("use parts of letters, digits and hyphens, with dots between the parts (for example, example.com)")
 		}
 	}
 	return d, nil
@@ -236,7 +236,7 @@ func TimeServer(s string) (string, error) {
 		return s, nil
 	}
 	if d, err := Domain(s); err != nil || !strings.Contains(d, ".") {
-		return s, errors.New("give an address or a full name, like ntp.example.com")
+		return s, errors.New("type an address or a full name (for example, ntp.example.com)")
 	}
 	return strings.ToLower(s), nil
 }
@@ -245,10 +245,10 @@ func TimeServer(s string) (string, error) {
 func When(date, clock string, loc *time.Location) (time.Time, error) {
 	t, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(date)+" "+strings.TrimSpace(clock), loc)
 	if err != nil {
-		return t, errors.New("the date as year-month-day, like 2026-11-29, and the time as hours:minutes, like 14:05")
+		return t, errors.New("type the date as year-month-day (for example, 2026-11-29) and the time as hours:minutes (for example, 14:05)")
 	}
 	if t.Year() < 2025 || t.Year() > 2100 {
-		return t, errors.New("this date cannot be right")
+		return t, errors.New("this date is not possible")
 	}
 	return t, nil
 }

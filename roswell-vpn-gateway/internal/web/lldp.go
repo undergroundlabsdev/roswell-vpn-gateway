@@ -82,7 +82,7 @@ func (s *Server) lldpPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.LLDP = s.lldpLoad(tok, &p, r)
 	s.render(w, http.StatusOK, "lldp.html", p)

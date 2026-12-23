@@ -171,9 +171,9 @@ func TestMLDSAPeerMustSignWithMLDSA(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]string{
-		"bad-ec-ca":    `the peer must sign with ML-DSA, but trusted CA "ec-ca" has an ECDSA P-384 key`,
-		"bad-cnsa2-65": `the peer must sign with ML-DSA-87 (IKE Crypto Profile p1-NSA-CNSA2-GCM-256 is a CNSA 2.0 one), but trusted CA "pq65-ca" has an ML-DSA-65 key`,
-		"bad-copy-65":  "ML-DSA-87 (IKE Crypto Profile cnsa2-copy is a CNSA 2.0 one)",
+		"bad-ec-ca":    `the peer must sign with ML-DSA. But trusted CA "ec-ca" has an ECDSA P-384 key`,
+		"bad-cnsa2-65": `the peer must sign with ML-DSA-87 (IKE Crypto Profile p1-NSA-CNSA2-GCM-256 is a CNSA 2.0 profile). But trusted CA "pq65-ca" has an ML-DSA-65 key`,
+		"bad-copy-65":  "ML-DSA-87 (IKE Crypto Profile cnsa2-copy is a CNSA 2.0 profile)",
 	} {
 		if !strings.Contains(got, "VPN Connection "+name+": ") || !strings.Contains(got, want) {
 			t.Errorf("%s: %q not said:\n%s", name, want, got)
@@ -217,8 +217,8 @@ func TestWebCertificatesOfThePKI(t *testing.T) {
 		}
 	}
 	for w, want := range map[config.WebCertificates]string{
-		{Classical: "web-pq"}:  `certificate "web-pq" has an ML-DSA-87 key: browsers that do not offer ML-DSA could not use it`,
-		{MLDSA: "web-ec"}:      `certificate "web-ec" has an ECDSA P-256 key, not an ML-DSA one`,
+		{Classical: "web-pq"}:  `certificate "web-pq" has an ML-DSA-87 key. Browsers that do not offer ML-DSA cannot use it`,
+		{MLDSA: "web-ec"}:      `certificate "web-ec" has an ECDSA P-256 key, not an ML-DSA key`,
 		{Classical: "nowhere"}: `there is no certificate "nowhere" in the PKI`,
 		{MLDSA: "pq-ca"}:       `there is no certificate "pq-ca" in the PKI`,
 	} {

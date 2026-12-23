@@ -42,7 +42,7 @@ func (l *Linux) tool(ctx context.Context, argv []string) (string, error) {
 	text := strings.TrimRight(string(out), "\n")
 	if err != nil && strings.TrimSpace(text) == "" {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("%s took too long and was stopped", argv[0])
+			return "", fmt.Errorf("%s did not finish in the time limit and was stopped", argv[0])
 		}
 		return "", err
 	}
@@ -175,7 +175,7 @@ func (l *Linux) Capture(ctx context.Context, device, filter string, packets, sec
 	if st, statErr := os.Stat(tmp); statErr != nil || st.Size() == 0 {
 		_ = os.Remove(tmp)
 		if err == nil {
-			err = errors.New("the packet capture wrote nothing")
+			err = errors.New("the packet capture did not write data")
 		}
 		// tcpdump's own complaint (a filter it cannot read) is the answer.
 		for _, ln := range strings.Split(said, "\n") {

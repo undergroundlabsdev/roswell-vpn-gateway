@@ -106,7 +106,7 @@ func (c *Config) validateClusterAddresses(ps *problems) {
 	}
 	const where = "Cluster addresses"
 	if ca.VRID < 0 || ca.VRID > 255 {
-		ps.add(where, "the VRRP virtual router ID is 1 to 255")
+		ps.add(where, "the VRRP virtual router ID must be 1 to 255")
 	}
 	if ca.Preferred != "" {
 		known := ca.Preferred == c.gateway
@@ -138,27 +138,27 @@ func (c *Config) validateClusterAddresses(ps *problems) {
 			ps.add(where, "interface %q does not exist", in.Label)
 			continue
 		case seenLabel[in.Label]:
-			ps.add(where, "%s is named twice", in.Label)
+			ps.add(where, "%s is given two times", in.Label)
 		}
 		seenLabel[in.Label] = true
 		for _, a := range in.Addresses {
 			p, err := netip.ParsePrefix(a)
 			switch {
 			case err != nil:
-				ps.add(where, "%s: %q is not an address with its prefix length, like 192.0.2.10/24", in.Label, a)
+				ps.add(where, "%s: %q is not an address with its prefix length, such as 192.0.2.10/24", in.Label, a)
 				continue
 			case !p.Addr().IsValid() || p.Addr().IsUnspecified() || p.Addr().IsLinkLocalUnicast() || p.Addr().IsMulticast() || p.Addr().IsLoopback():
 				ps.add(where, "%s: %s cannot be a cluster address", in.Label, a)
 			case seenAddr[p.Addr()]:
-				ps.add(where, "%s is given twice", p.Addr())
+				ps.add(where, "%s is given two times", p.Addr())
 			case own[p.Addr()] != "":
-				ps.add(where, "%s is this gateway's own address on %s; a cluster address belongs to neither member", p.Addr(), own[p.Addr()])
+				ps.add(where, "%s is the own address of this gateway on %s. A cluster address must not be the address of a member", p.Addr(), own[p.Addr()])
 			}
 			seenAddr[p.Addr()] = true
 			outside = outside || isOut
 		}
 	}
 	if ca.On() && !outside {
-		ps.add(where, "at least one Outside interface needs a cluster address: the members watch each other there")
+		ps.add(where, "at least one Outside interface must have a cluster address. The members monitor each other on it")
 	}
 }

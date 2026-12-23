@@ -317,13 +317,13 @@ func (w *Watcher) Check(want Want) {
 			u.failSince, u.busySince = time.Time{}, time.Time{}
 		case "failed":
 			if w.downFor(u) {
-				w.act(s.Unit, "start", "it had failed")
+				w.act(s.Unit, "start", "it failed")
 			}
 		default:
 			// vgwd stopped by an admin is left stopped; a service vgwd
 			// wants running is started again.
 			if s.Unit == VgwdUnit {
-				w.problem(s.Unit, "down", "vgwd is stopped; start it with: systemctl start "+VgwdUnit)
+				w.problem(s.Unit, "down", "vgwd is stopped. To start it, use: systemctl start "+VgwdUnit)
 				continue
 			}
 			if w.downFor(u) {
@@ -366,13 +366,13 @@ func (w *Watcher) limited(unit string) (bool, time.Time) {
 // says whether it asked systemd: false when the limit refused.
 func (w *Watcher) act(unit, verb, why string) bool {
 	if limited, _ := w.limited(unit); limited {
-		w.problem(unit, "limit", fmt.Sprintf("%s %d times in the last hour; left to an admin (%s). Last reason: %s", pastOf(verb), MaxActions, AdminRestart(unit), why))
+		w.problem(unit, "limit", fmt.Sprintf("%s %d times in the last hour. An admin must do the next action (%s). Last reason: %s", pastOf(verb), MaxActions, AdminRestart(unit), why))
 		return false
 	}
 	u := w.units[unit]
 	u.actions = append(u.actions, w.Now())
 	if err := w.Sys.Systemctl(verb, unit); err != nil {
-		w.problem(unit, "act", fmt.Sprintf("could not be %s: %v", pastOf(verb), err))
+		w.problem(unit, "act", fmt.Sprintf("was not %s because of an error: %v", pastOf(verb), err))
 		return true
 	}
 	w.clear(unit, "act")
@@ -526,7 +526,7 @@ func (w *Watcher) Scan(want Want) {
 				names = append(names[:5:5], fmt.Sprintf("and %d more", len(d.Unfinished)-5))
 			}
 			w.problem("dpkg", "unfinished", "packages are not fully installed: "+strings.Join(names, ", ")+
-				". The watchdog restarts nothing for files an upgrade replaced until they are; see dpkg --audit, and finish with dpkg --configure -a")
+				". Until they are fully installed, the watchdog does not restart services for files that an upgrade replaced. See dpkg --audit, and finish with dpkg --configure -a")
 			w.save()
 		}
 		return
@@ -598,8 +598,8 @@ func (w *Watcher) Scan(want Want) {
 		why := "it ran " + f.file.Path + ", which an upgrade replaced"
 		if r, ok := w.staleDone[key]; ok && now.Sub(r.at) < StaleAgain {
 			if r.notCured(f.pid, f.file) {
-				w.problem(key, "stale", fmt.Sprintf("still runs %s, which an upgrade replaced, after the watchdog restarted it for that at %s: the restart did not help. "+
-					"Left to an admin (%s); the watchdog tries again after %s", f.file.Path, hhmm(r.at), remedy(key, f.unit, f.child), hhmm(r.at.Add(StaleAgain))))
+				w.problem(key, "stale", fmt.Sprintf("still runs %s, which an upgrade replaced. The watchdog restarted it for this reason at %s, but the restart did not help. "+
+					"An admin must do the next action (%s). The watchdog tries again after %s", f.file.Path, hhmm(r.at), remedy(key, f.unit, f.child), hhmm(r.at.Add(StaleAgain))))
 				continue
 			}
 			why = fmt.Sprintf("it ran %s, which an upgrade replaced again after the watchdog restarted it at %s", f.file.Path, hhmm(r.at))
@@ -614,8 +614,8 @@ func (w *Watcher) Scan(want Want) {
 			// and done when the limit allows; nothing is recorded, so no
 			// later look takes it for a restart that did not help.
 			if limited, next := w.limited(key); limited {
-				w.problem(key, "stale", fmt.Sprintf("runs %s, which an upgrade replaced, and was not restarted for it: the watchdog has started or restarted it %d times in the last hour, its limit. "+
-					"It restarts it at %s, when the limit allows, unless an admin does first (%s)", f.file.Path, MaxActions, hhmm(next), AdminRestart(key)))
+				w.problem(key, "stale", fmt.Sprintf("runs %s, which an upgrade replaced, but it was not restarted: the watchdog started or restarted it %d times in the last hour, which is its limit. "+
+					"The watchdog restarts it at %s, when the limit allows, if an admin does not restart it first (%s)", f.file.Path, MaxActions, hhmm(next), AdminRestart(key)))
 				continue
 			}
 		}
@@ -629,7 +629,7 @@ func (w *Watcher) Scan(want Want) {
 		case f.child:
 			// One of vgwd's children: vgwd starts it again.
 			if done = w.Sys.Terminate(f.pid) == nil; done {
-				w.event(key, "restarted", why+"; vgwd starts it again")
+				w.event(key, "restarted", why+". vgwd starts it again")
 			}
 		default:
 			done = w.act(key, "restart", why)

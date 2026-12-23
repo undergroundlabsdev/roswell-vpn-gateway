@@ -585,7 +585,7 @@ tunnel_interfaces:
 	// What is wrong is said in words.
 	for bad, want := range map[string]string{
 		"{as_path_list: NONE}":               `there is no AS path list "NONE"`,
-		"{community_list: BIG}":              "community list BIG is a large one, and a standard one is needed here",
+		"{community_list: BIG}":              "community list BIG is of the type large, but the type standard is necessary here",
 		"{call: IN}":                         "a route map cannot call itself",
 		"{on_match: goto, on_match_rule: 9}": "Continue: Go to Rule must name a later rule",
 	} {
@@ -598,9 +598,9 @@ tunnel_interfaces:
 		}
 	}
 	for bad, want := range map[string]string{
-		"as_path_lists:\n  - {name: X, entries: [{value: \"^1_ ; rm\"}]}":                  "is not a regular expression the gateway takes",
+		"as_path_lists:\n  - {name: X, entries: [{value: \"^1_ ; rm\"}]}":                  "is not a regular expression that the gateway accepts",
 		"community_lists:\n  - {name: X, entries: [{value: \"65001:100:1\"}]}":             "is not a community",
-		"community_lists:\n  - {name: X, kind: extended, entries: [{value: \"65001:1\"}]}": "an extended community is written rt 65001:100",
+		"community_lists:\n  - {name: X, kind: extended, entries: [{value: \"65001:1\"}]}": "write an extended community as rt 65001:100",
 		"as_path_lists:\n  - {name: X, entries: []}":                                       "has no entry",
 	} {
 		c, err := config.Parse([]byte("schema_version: 1\n" + bad + "\n"))

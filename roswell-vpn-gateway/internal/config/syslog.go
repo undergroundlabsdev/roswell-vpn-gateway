@@ -85,10 +85,10 @@ func (c *Config) validateSyslog(ps *problems) {
 	}
 	const where = "Syslog"
 	if s.Enabled && len(s.Servers) == 0 {
-		ps.add(where, "it is enabled with no server to send to")
+		ps.add(where, "it is enabled, but it has no server to send to")
 	}
 	if len(s.Servers) > MaxSyslogServers {
-		ps.add(where, "at most two servers")
+		ps.add(where, "the maximum is two servers")
 	}
 	for _, v := range s.Servers {
 		sw := where + " server " + v.Address
@@ -96,19 +96,19 @@ func (c *Config) validateSyslog(ps *problems) {
 			ps.add(sw, "%q is not an address or a host name", v.Address)
 		}
 		if v.Port < 0 || v.Port > 65535 {
-			ps.add(sw, "the port is a number from 1 to 65535")
+			ps.add(sw, "the port must be a number from 1 to 65535")
 		}
 		switch v.TransportOf() {
 		case SyslogTLS:
 			if v.TrustedCA == "" {
-				ps.add(sw, "TLS needs a trusted CA, the one the server's certificate comes from")
+				ps.add(sw, "TLS must have a trusted CA: the CA that signed the certificate of the server")
 			}
 			if v.Name != "" && !syslogAddress(v.Name) {
-				ps.add(sw, "%q is not a name a certificate can carry", v.Name)
+				ps.add(sw, "%q is not a name that a certificate can have", v.Name)
 			}
 		case SyslogTCP, SyslogUDP:
 		default:
-			ps.add(sw, "the transport is tls, tcp or udp")
+			ps.add(sw, "the transport must be tls, tcp or udp")
 		}
 	}
 }

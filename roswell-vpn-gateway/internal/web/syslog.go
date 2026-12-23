@@ -69,7 +69,7 @@ func (s *Server) syslogPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate. Takes effect when committed."
+		p.Notice = "The change is saved to the candidate configuration. It takes effect when you commit."
 	}
 	p.Syslog = s.syslogLoad(tok, &p, r)
 	s.render(w, http.StatusOK, "syslog.html", p)
@@ -90,7 +90,7 @@ func (s *Server) syslogPost(w http.ResponseWriter, r *http.Request) {
 		if port := f("port"); port != "" {
 			n, err := strconv.Atoi(port)
 			if err != nil {
-				p.Error = "The port is a number from 1 to 65535."
+				p.Error = "The port must be a number from 1 to 65535."
 			}
 			v.Port = n
 		}

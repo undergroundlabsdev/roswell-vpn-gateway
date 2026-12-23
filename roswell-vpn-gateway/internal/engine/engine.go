@@ -119,9 +119,9 @@ func devices(ctx context.Context, n platform.Net, c *config.Config, st *localsta
 		case !ok || a.Device == "":
 			problem = parent + " (not assigned to an interface)"
 		case !present:
-			problem = fmt.Sprintf("%s (interface %s is gone)", parent, a.Device)
+			problem = fmt.Sprintf("%s (interface %s does not exist now)", parent, a.Device)
 		case !strings.EqualFold(m, a.MAC):
-			problem = fmt.Sprintf("%s (interface %s has a different card: %s, recorded %s)", parent, a.Device, m, a.MAC)
+			problem = fmt.Sprintf("%s (interface %s has a different MAC address: %s, recorded %s)", parent, a.Device, m, a.MAC)
 		}
 		if problem != "" {
 			if !bad[parent] {
@@ -176,7 +176,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 		return nil, err
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("these labels have no interface on this gateway: %s. Assign them and commit again; nothing changed",
+		return nil, fmt.Errorf("these labels have no interface on this gateway: %s. Nothing changed. Assign the labels and commit again",
 			strings.Join(missing, "; "))
 	}
 
@@ -403,7 +403,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 	uses := frrrender.Protocols(c)
 	changed, err := e.P.ApplyRouting(ctx, routing, platform.Protocols{BGP: uses.BGP, BFD: uses.BFD, OSPF: uses.OSPF, OSPF6: uses.OSPF6, SNMP: c.SNMP.On()})
 	if c.SNMP.On() && !e.P.RoutingSNMP() {
-		say("the routing daemon's SNMP module is not installed on this gateway (package frr-snmp): BGP is not shown over SNMP")
+		say("the SNMP module of the routing daemon (package frr-snmp) is not installed on this gateway. Thus SNMP does not show BGP")
 	}
 	if err != nil {
 		return report, err
@@ -478,7 +478,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 	e.fo.preferred = foPlan.in.Preferred
 	e.fo.Unlock()
 	if role != RoleNone {
-		say("cluster addresses: this member is %s", map[string]string{RoleActive: "active (it holds them)", RoleStandby: "standby", RoleIdle: "not using them"}[role])
+		say("cluster addresses: this member is %s", map[string]string{RoleActive: "active (it holds them)", RoleStandby: "standby", RoleIdle: "idle (it does not use them)"}[role])
 	}
 
 	// LLDP (D247): on the management interfaces and on every Ethernet
@@ -527,7 +527,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			err = errors.New("no PKI")
 		}
 		if err != nil {
-			say("Syslog: trusted CA %q cannot be had (%v); the server that needs it is not sent to", name, err)
+			say("Syslog: the gateway cannot get trusted CA %q (%v). It does not send to the server that uses this CA", name, err)
 			continue
 		}
 		cas[path] = pem
@@ -654,7 +654,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 		if ref, ok := config.ParseInterface(v.OutsideInterface); ok {
 			waits[ref.Parent()] = append(waits[ref.Parent()], v.Name)
 		}
-		say("VPN Connection %s is on standby: this member does not hold the cluster addresses", v.Name)
+		say("VPN Connection %s is on standby, because this member does not hold the cluster addresses", v.Name)
 		return true
 	})
 	if err != nil {
@@ -668,7 +668,7 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 	for _, inst := range insts {
 		out := outsideOf[inst.Outside]
 		for _, u := range inst.Unresolved {
-			say("VPN Connection %s not started: its peer's host name has no address yet; it starts when the name resolves", u)
+			say("VPN Connection %s did not start, because the host name of its peer has no address yet. It starts when the name resolves", u)
 		}
 		if len(inst.Connections) == 0 {
 			continue
@@ -781,7 +781,7 @@ func (e *Engine) Status(ctx context.Context, c *config.Config) string {
 		n := ref.Number
 		fmt.Fprintf(&b, "== %s: %d VPN Connection(s)\n", inst.Outside, len(inst.Connections))
 		for _, u := range inst.Unresolved {
-			fmt.Fprintf(&b, "   %s: waiting for its peer's host name to resolve\n", u)
+			fmt.Fprintf(&b, "   %s: the host name of its peer does not resolve yet\n", u)
 		}
 		if len(inst.Connections) == 0 {
 			continue

@@ -163,7 +163,7 @@ func TestGuessingADirectoryPasswordLocks(t *testing.T) {
 				t.Fatalf("%s guess %d: %d", name, i, code)
 			}
 		}
-		if code, out := login(e, name, dirPW); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out), "from your address are refused for a while") {
+		if code, out := login(e, name, dirPW); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out), "refuses logins to this account from your address for some time") {
 			t.Fatalf("%s after %d guesses: %d %v", name, accounts.MaxFailures, code, out)
 		}
 	}

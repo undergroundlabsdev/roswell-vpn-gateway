@@ -93,7 +93,7 @@ func (c *Config) validateSNMP(ps *problems) {
 	const where = "SNMP"
 	for what, v := range map[string]string{"contact": s.Contact, "location": s.Location} {
 		if !snmpText.MatchString(v) {
-			ps.add(where, "the %s may have up to 120 letters, digits, spaces and . , : ; @ / ( ) + # & ' - _", what)
+			ps.add(where, "the %s can have up to 120 letters, digits, spaces and . , : ; @ / ( ) + # & ' - _", what)
 		}
 	}
 	for _, m := range s.Managers {
@@ -101,42 +101,42 @@ func (c *Config) validateSNMP(ps *problems) {
 		a, aerr := netip.ParseAddr(m)
 		switch {
 		case perr == nil && p != p.Masked():
-			ps.add(where, "manager %s has bits set beyond its length; did you mean %s?", m, p.Masked())
+			ps.add(where, "manager %s has bits set after its prefix length. Did you mean %s?", m, p.Masked())
 		case perr != nil && (aerr != nil || a.Zone() != ""):
-			ps.add(where, "manager %q is not an address or a network such as 10.1.2.3 or 10.1.2.0/24", m)
+			ps.add(where, "manager %q is not an address or a network, such as 10.1.2.3 or 10.1.2.0/24", m)
 		}
 	}
 	seen := map[string]bool{}
 	for _, u := range s.Users {
 		uw := where + " user " + u.Name
 		if !snmpUserName.MatchString(u.Name) {
-			ps.add(uw, "the name must begin with a letter and have up to 32 letters, digits, - and _")
+			ps.add(uw, "the name must start with a letter. It can have up to 32 letters, digits, - and _")
 		}
 		if seen[u.Name] {
-			ps.add(uw, "there are two users of this name")
+			ps.add(uw, "there are two users with this name")
 		}
 		seen[u.Name] = true
 		if a := u.AuthOf(); a != SNMPAuthSHA256 && a != SNMPAuthSHA384 && a != SNMPAuthSHA512 {
-			ps.add(uw, "the authentication protocol is sha256, sha384 or sha512")
+			ps.add(uw, "the authentication protocol must be sha256, sha384 or sha512")
 		}
 		if p := u.PrivacyOf(); p != SNMPPrivAES128 && p != SNMPPrivAES256 {
-			ps.add(uw, "the privacy protocol is aes128 or aes256")
+			ps.add(uw, "the privacy protocol must be aes128 or aes256")
 		}
 		for what, pw := range map[string]string{"authentication": u.AuthPassword, "privacy": u.PrivacyPassword} {
 			if pw != Redacted && !snmpPassword.MatchString(pw) {
-				ps.add(uw, "the %s passphrase has 8 to 64 characters, without spaces, quotes and backslashes", what)
+				ps.add(uw, "the %s passphrase must have 8 to 64 characters and no spaces, quotes or backslashes", what)
 			}
 		}
 		if len(strings.TrimSpace(u.Comment)) > 120 {
-			ps.add(uw, "the comment may have up to 120 characters")
+			ps.add(uw, "the comment can have up to 120 characters")
 		}
 	}
 	if s.Enabled {
 		if len(s.Users) == 0 {
-			ps.add(where, "is enabled without a user: add one, or disable it")
+			ps.add(where, "it is enabled, but it has no user. Add a user or disable it")
 		}
 		if len(s.Managers) == 0 {
-			ps.add(where, "is enabled without a manager, so nobody would be answered: name the monitoring systems, or disable it")
+			ps.add(where, "it is enabled, but it has no manager. Thus it answers no system. Add the monitoring systems as managers, or disable it")
 		}
 	}
 }

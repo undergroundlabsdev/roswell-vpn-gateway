@@ -40,7 +40,7 @@ func (l *Linux) BackupKey(ctx context.Context, dir, host string) (string, error)
 			return "", err
 		}
 		if out, err := l.run(ctx, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "roswell@"+host, "-f", key); err != nil {
-			return "", fmt.Errorf("the backups' key could not be made: %v: %s", err, bytes.TrimSpace(out))
+			return "", fmt.Errorf("the gateway cannot make the key for backups: %v: %s", err, bytes.TrimSpace(out))
 		}
 	}
 	b, err := os.ReadFile(key + ".pub")
@@ -65,9 +65,9 @@ func (l *Linux) BackupScan(ctx context.Context, server string, port int) ([]stri
 	}
 	if len(keys) == 0 {
 		if err == nil {
-			err = errors.New("no answer")
+			err = errors.New("the server does not answer")
 		}
-		return nil, fmt.Errorf("the server's keys could not be read: %v", err)
+		return nil, fmt.Errorf("the gateway cannot read the keys of the server: %v", err)
 	}
 	return keys, nil
 }

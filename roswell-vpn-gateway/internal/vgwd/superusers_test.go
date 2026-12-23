@@ -60,7 +60,7 @@ func TestNamesOfTheWebInterfaceAreForSuperusers(t *testing.T) {
 			req.Sub, req.PEM, req.SANs = control.PKISign, string(b), nil
 		}
 		r := d.handlePKI(req)
-		if !r.OK && !strings.Contains(r.Error, "only a superuser signs or issues a certificate for") {
+		if !r.OK && !strings.Contains(r.Error, "Only a superuser can sign or issue a certificate for") {
 			t.Fatalf("%v: %s", names, r.Error)
 		}
 		return r.OK
@@ -103,7 +103,7 @@ func TestManagementLabelsWhileLoginsAreSteered(t *testing.T) {
 		}
 		return d.opLabel(control.Request{Op: control.OpLabel, Label: label, Device: device, Role: role, Root: role == "root"}, st)
 	}
-	const why = "only a superuser gives or clears the label of a management interface"
+	const why = "only a superuser can give or clear the label of a management interface"
 	for what, set := range map[string][2]*config.Config{"running": {on, plain}, "candidate": {plain, on}} {
 		if err := d.store.Promote(set[0], at, "test"); err != nil {
 			t.Fatal(err)

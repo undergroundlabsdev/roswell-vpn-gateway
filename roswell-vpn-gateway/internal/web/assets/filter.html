@@ -1,26 +1,26 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Packet filter</h1>
-  <p class="lead">What may reach the gateway itself. Traffic through the tunnels is not filtered.</p></div></div>
+  <p class="lead">What can reach the gateway itself. The gateway does not filter traffic through the tunnels.</p></div></div>
 {{template "notes" .}}
 {{with .Filter}}
 <div class="card">
   <h2><svg class="icon"><use href="#i-lock"/></svg>Admin networks</h2>
-  <p class="muted">The networks from which the web interface and SSH may be reached, on the management interface.
-    Left empty, any address that can reach the management interface may connect.</p>
+  <p class="muted">The networks that can reach the web interface and SSH on the management interface.
+    If this is empty, all addresses that can reach the management interface can connect.</p>
   <form method="post" action="/filter">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <label for="networks">Networks, one per line</label>
     <textarea id="networks" name="networks" rows="4" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not $.CanWrite}} readonly{{end}}>{{.Networks}}</textarea>
     <p class="hint">You are connected from <code>{{.Client}}</code>.</p>
     {{if .ClientOutside}}<p class="note warn" role="alert"><strong>Your own address is not in these networks.</strong>
-      If you commit this, you will not be able to confirm it from where you are, and the change will be undone after 5 minutes.</p>{{end}}
-    {{if .Changed}}<p class="note warn">Not active yet. Active now: {{if .Running}}<code>{{.Running}}</code>{{else}}any address{{end}}.</p>{{end}}
+      If you commit this, you cannot confirm the change from your location. Then the gateway undoes the change after 5 minutes.</p>{{end}}
+    {{if .Changed}}<p class="note warn">These networks are not active yet. Active now: {{if .Running}}<code>{{.Running}}</code>{{else}}any address{{end}}.</p>{{end}}
     {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
   </form>
   <details><summary>What a commit does here</summary>
-    <p>The change takes effect at once, on trial. Every page then asks you to confirm that you can still reach the gateway.
-      If nobody confirms within 5 minutes, the gateway returns to the networks it had before, by itself.
-      A mistake here can therefore not lock you out for longer than that.</p></details>
+    <p>The change takes effect immediately, as a trial. Then each page asks you to confirm that you can still reach the gateway.
+      If nobody confirms in 5 minutes, the gateway automatically goes back to the networks that it had before.
+      Thus a mistake here cannot lock you out for more than 5 minutes.</p></details>
 </div>
 
 <h2>Active rules</h2>

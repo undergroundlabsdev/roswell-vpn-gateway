@@ -74,7 +74,7 @@ type State struct {
 }
 
 // ErrNotConverted means the machine has no state file yet.
-var ErrNotConverted = errors.New("this machine has not been converted (no local state)")
+var ErrNotConverted = errors.New("this machine is not converted to a gateway (there is no local state)")
 
 // Management returns the management interface assignment.
 func (s *State) Management() (Assignment, bool) {
@@ -130,7 +130,7 @@ func Load(dir string) (*State, error) {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
 	if s.Version != Version {
-		return nil, fmt.Errorf("%s: format version %d, this program reads version %d", FileName, s.Version, Version)
+		return nil, fmt.Errorf("%s: the format version is %d, but this program reads version %d", FileName, s.Version, Version)
 	}
 	if s.Labels == nil {
 		s.Labels = map[string]Assignment{}

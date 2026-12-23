@@ -198,7 +198,7 @@ func diagNumber(p *page, v, what string) int {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
 		if p.Error == "" {
-			p.Error = what + " is a number."
+			p.Error = what + " must be a number that is 1 or more."
 		}
 		return -1
 	}
@@ -283,7 +283,7 @@ func (s *Server) diagPost(w http.ResponseWriter, r *http.Request) {
 	p.Diag = d
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	if !d.CanAct {
-		p.Error = "Your role may not run this tool."
+		p.Error = "Your role cannot run this tool."
 		s.render(w, http.StatusForbidden, "troubleshooting.html", p)
 		return
 	}

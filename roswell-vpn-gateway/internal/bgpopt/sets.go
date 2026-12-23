@@ -72,7 +72,7 @@ func Entry(scope Scope, key string, n *yaml.Node) (value string, enabled bool, s
 	if e, ok := raw["enabled"]; ok {
 		b, isBool := e.(bool)
 		if !isBool {
-			return "", false, nil, fmt.Errorf("line %d: enabled is true or false", n.Line)
+			return "", false, nil, fmt.Errorf("line %d: enabled must be true or false", n.Line)
 		}
 		enabled = b
 		delete(raw, "enabled")

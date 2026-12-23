@@ -60,11 +60,11 @@ func (i Instance) Valid() error {
 	switch i.Kind {
 	case Outside:
 		if i.Number < 1 || i.Number > MaxOutside {
-			return fmt.Errorf("outside instance number %d out of range 1-%d", i.Number, MaxOutside)
+			return fmt.Errorf("outside instance number %d is not in the range 1-%d", i.Number, MaxOutside)
 		}
 	case VPN:
 		if i.Number < 1 || i.Number > MaxVPN {
-			return fmt.Errorf("Virtual Router number %d out of range 1-%d", i.Number, MaxVPN)
+			return fmt.Errorf("Virtual Router number %d is not in the range 1-%d", i.Number, MaxVPN)
 		}
 	case Hold:
 		if i.Number != 0 {

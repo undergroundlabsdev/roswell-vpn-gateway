@@ -48,7 +48,7 @@ lldp:
 		t.Error("LLDP that is disabled runs")
 	}
 	// What is named must be an interface: no VLAN, no stranger.
-	for bad, want := range map[string]string{"[Mgmt, Mgmt]": "named twice", "[TUN-0001]": "is not a management interface or an Ethernet interface", "[IN-0009]": "is not a management interface or an Ethernet interface"} {
+	for bad, want := range map[string]string{"[Mgmt, Mgmt]": "Mgmt is given two times", "[TUN-0001]": "is not a management interface or an Ethernet interface", "[IN-0009]": "is not a management interface or an Ethernet interface"} {
 		c, err := config.Parse([]byte("schema_version: 1\nlldp: {transmit: " + bad + "}\n"))
 		if err != nil {
 			t.Fatalf("%s: %v", bad, err)

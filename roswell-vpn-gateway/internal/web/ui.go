@@ -53,7 +53,7 @@ type expiry struct {
 }
 
 // Text says it in a sentence, without the date: "Certificate cp-gw1
-// expires in 10 days", "The web certificate of roswell-gw2 has expired".
+// expires in 10 days", "The web certificate of roswell-gw2 is expired".
 func (e expiry) Text() string {
 	what := "The " + e.Kind
 	if e.Name != "" {
@@ -63,7 +63,7 @@ func (e expiry) Text() string {
 		what += " of " + e.Member
 	}
 	if e.Expired {
-		return what + " has expired"
+		return what + " is expired"
 	}
 	switch days := int(time.Until(e.At).Hours() / 24); days {
 	case 0:
@@ -462,9 +462,9 @@ func (u *updatesInfo) Text() string {
 	}
 	s := n(u.Total, "update") + " of the operating system "
 	if u.Total == 1 {
-		s += "is waiting"
+		s += "is available"
 	} else {
-		s += "are waiting"
+		s += "are available"
 	}
 	switch {
 	case u.Security == u.Total && u.Total == 1:

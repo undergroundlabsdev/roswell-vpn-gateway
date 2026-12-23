@@ -91,7 +91,7 @@ func TestPKIOptionsThatDoNothing(t *testing.T) {
 		{[]string{"ca", "create", "a", "--san", "b"}, "no option --san"},
 		{[]string{"sign", "a", csr, "--ca", "b", "--cn", "c"}, "no option --cn"},
 		{[]string{"cert", "issue", "a", "--ca", "b", "--yes", "c"}, "no option --yes"},
-		{[]string{"cert", "issue", "a", "--ca"}, "--ca needs a value"},
+		{[]string{"cert", "issue", "a", "--ca"}, "--ca must have a value"},
 		{[]string{"cert", "issue", "a"}, "--ca <ca>"},
 		{[]string{"peer", "import", "a", csr + ".gone"}, csr + ".gone"},
 		{[]string{"cert", "import", "a", csr, csr + ".gone"}, csr + ".gone"},

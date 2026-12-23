@@ -69,11 +69,11 @@ func TestLDAPSettings(t *testing.T) {
 
 func TestLDAPSettingsThatAreRefused(t *testing.T) {
 	for change, want := range map[string]string{
-		"servers: [ldap1.lab.test, \"10.1.2.3:1636\"]|servers: []":        "enabled without a server",
+		"servers: [ldap1.lab.test, \"10.1.2.3:1636\"]|servers: []":        "it is enabled, but it has no server",
 		"servers: [ldap1.lab.test, \"10.1.2.3:1636\"]|servers: [\"a b\"]": "is not a host name or an address",
-		"    base_dn: dc=lab,dc=test\n|":                                  "enabled without a base",
-		"    bind_password: a secret of the directory\n|":                 "needs both its distinguished name and its password",
-		"role: operator|role: root":                                       "the role is one of",
+		"    base_dn: dc=lab,dc=test\n|":                                  "it is enabled, but it has no base for the search",
+		"    bind_password: a secret of the directory\n|":                 "give the distinguished name and the password of the search account, or give neither of them",
+		"role: operator|role: root":                                       "the role must be one of",
 		"    trusted_ca: lab-ldap\n|    security: plain\n":                "ldaps or starttls",
 		"group: \"cn=noc,ou=groups,dc=lab,dc=test\"|group: noc":           "is not a distinguished name",
 	} {
@@ -93,7 +93,7 @@ func TestLDAPSettingsThatAreRefused(t *testing.T) {
 	// Without any group nobody could log in.
 	i := strings.Index(ldapText, "    roles:")
 	c, _ := Parse([]byte(ldapText[:i]))
-	if ps := said(c); !strings.Contains(ps, "without a group that gives a role") {
+	if ps := said(c); !strings.Contains(ps, "it is enabled, but no group gives a role") {
 		t.Errorf("%s", ps)
 	}
 }
@@ -165,12 +165,12 @@ func TestTACACSSettings(t *testing.T) {
 
 func TestTACACSSettingsThatAreRefused(t *testing.T) {
 	for change, want := range map[string]string{
-		"servers: [tacacs.lab.test, \"10.1.2.4:4949\"]|servers: []": "enabled without a server",
-		"    secret: a-key-of-the-tacacs-server\n|":                 "enabled without the shared key",
+		"servers: [tacacs.lab.test, \"10.1.2.4:4949\"]|servers: []": "it is enabled, but it has no server",
+		"    secret: a-key-of-the-tacacs-server\n|":                 "it is enabled, but it has no shared key",
 		"secret: a-key-of-the-tacacs-server|secret: short":          "8 to 128 characters",
-		"    accounting: true\n|    service: \"shell=x\"\n":         "the service is a name",
-		"    accounting: true\n|    role_attribute: \"priv lvl\"\n": "the role attribute is a name",
-		"role: operator|role: root":                                 "the role is one of",
+		"    accounting: true\n|    service: \"shell=x\"\n":         "the service must be a name",
+		"    accounting: true\n|    role_attribute: \"priv lvl\"\n": "the role attribute must be a name",
+		"role: operator|role: root":                                 "the role must be one of",
 	} {
 		old, new, _ := strings.Cut(change, "|")
 		text := strings.Replace(tacacsText, old, new, 1)

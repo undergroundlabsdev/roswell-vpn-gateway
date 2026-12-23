@@ -82,7 +82,7 @@ func (l *Linux) Blink(ctx context.Context, port string, d time.Duration) error {
 	c, cancel := context.WithTimeout(ctx, d+5*time.Second)
 	defer cancel()
 	if _, err := l.run(c, "ethtool", "--identify", port, strconv.Itoa(secs)); err != nil {
-		return errors.New("this port cannot blink its light (its driver does not offer it)")
+		return errors.New("the light of this port cannot blink (its driver does not support this function)")
 	}
 	return nil
 }
@@ -124,16 +124,16 @@ func (l *Linux) SetUpManagementPort(ctx context.Context, port string, m MgmtSetu
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			if a := l.v4Of(ctx, port); a.IsValid() {
-				notes = append(notes, fmt.Sprintf("%s has %s from DHCP", port, a))
+				notes = append(notes, fmt.Sprintf("%s has the address %s from DHCP", port, a))
 				break
 			}
 			if time.Now().After(deadline) {
-				return notes, fmt.Errorf("%s got no address from DHCP in 30 seconds", port)
+				return notes, fmt.Errorf("%s did not get an address from DHCP in 30 seconds", port)
 			}
 			time.Sleep(time.Second)
 		}
 	} else {
-		notes = append(notes, fmt.Sprintf("%s has %s", port, m.Addr))
+		notes = append(notes, fmt.Sprintf("%s has the address %s", port, m.Addr))
 	}
 	return notes, nil
 }
@@ -286,7 +286,7 @@ func (l *Linux) UseTimeServers(ctx context.Context, servers []string, wait time.
 	if err := writeFileAtomic(path, []byte(b.String()), 0o644); err != nil {
 		return false, nil, err
 	}
-	notes = append(notes, "time servers given to chrony: "+strings.Join(servers, ", "))
+	notes = append(notes, "the time servers are given to chrony: "+strings.Join(servers, ", "))
 	if _, err := l.run(ctx, "chronyc", "reload", "sources"); err != nil {
 		if _, err := l.run(ctx, "systemctl", "restart", "chrony"); err != nil {
 			return false, notes, fmt.Errorf("chrony: %w", err)
@@ -306,7 +306,7 @@ func (l *Linux) UseTimeServers(ctx context.Context, servers []string, wait time.
 		if synced {
 			_, _ = l.run(ctx, "chronyc", "makestep")
 			_, _ = l.run(ctx, "hwclock", "--systohc", "--utc")
-			notes = append(notes, "the clock was set from a time server")
+			notes = append(notes, "the clock is set from a time server")
 			return true, notes, nil
 		}
 		select {
@@ -315,7 +315,7 @@ func (l *Linux) UseTimeServers(ctx context.Context, servers []string, wait time.
 		case <-time.After(time.Second):
 		}
 	}
-	notes = append(notes, "no time server answered yet; the clock stays as it is")
+	notes = append(notes, "no time server answered yet. The clock is not changed")
 	return false, notes, nil
 }
 
@@ -368,15 +368,15 @@ func (l *Linux) SetHostName(ctx context.Context, host, domain string) error {
 func (l *Linux) SetNameServers(dns []netip.Addr, search []string) ([]string, error) {
 	path := l.path(filepath.Join("etc", "resolv.conf"))
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return []string{"name servers not set: " + path + " is a link, so another program writes it"}, nil
+		return []string{"the name servers are not set, because " + path + " is a link that a different program writes"}, nil
 	}
 	if err := writeFileAtomic(path, []byte(ResolvConf("", MgmtSettings{DNS: dns, Search: search})), 0o644); err != nil {
 		return nil, fmt.Errorf("name servers: %w", err)
 	}
 	if len(dns) == 0 {
-		return []string{"no name servers"}, nil
+		return []string{"there are no name servers"}, nil
 	}
-	return []string{"name servers written"}, nil
+	return []string{"the name servers are written"}, nil
 }
 
 // SetupLock is taken by the setup wizard that runs setup, so that two
@@ -455,10 +455,10 @@ func (l *Linux) LockRoot(ctx context.Context) ([]string, error) {
 	if err := writeFileAtomic(path, []byte("# Roswell VPN Gateway (D311): root does not log in; the administrator uses sudo.\nPermitRootLogin no\n"), 0o644); err != nil {
 		return nil, err
 	}
-	notes := []string{"root's password locked", "SSH refuses root"}
+	notes := []string{"the password of root is locked", "SSH refuses root"}
 	// A running sshd reads it at once; one that is not running, at its start.
 	if _, err := l.run(ctx, "systemctl", "try-reload-or-restart", "ssh"); err != nil {
-		notes = append(notes, "sshd was not reloaded: "+err.Error())
+		notes = append(notes, "sshd did not reload: "+err.Error())
 	}
 	return notes, nil
 }

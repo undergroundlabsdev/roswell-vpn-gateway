@@ -175,8 +175,8 @@ func TestValidateProfiles(t *testing.T) {
 		t.Errorf("AutoHashes = %v", got)
 	}
 	// Deprecated and non-commercial algorithms are refused (D28).
-	for _, want := range []string{`"chacha20poly1305" is not offered`, `"3des" is not offered`, `"sha1" is not offered`,
-		`"modp1024" is not offered`, `"modp2048s256" is not offered`} {
+	for _, want := range []string{`"chacha20poly1305" is not available`, `"3des" is not available`, `"sha1" is not available`,
+		`"modp1024" is not available`, `"modp2048s256" is not available`} {
 		if !has(issues, odd, Error, want) {
 			t.Errorf("missing %q in %v", want, issuesFor(issues, odd))
 		}
@@ -410,19 +410,19 @@ func TestBuiltinsOfNow(t *testing.T) {
 		}
 	}
 	for _, p := range RetiredIKEProfiles() {
-		if names[p.Name] || p.Builtin || !strings.Contains(p.Comment, "no longer offered") || p.DPD.Timeout != 0 {
+		if names[p.Name] || p.Builtin || !strings.Contains(p.Comment, "The gateway does not offer it now") || p.DPD.Timeout != 0 {
 			t.Errorf("retired %s: %+v", p.Name, p)
 		}
 	}
 	for _, p := range RetiredIPsecProfiles() {
-		if names[p.Name] || p.Builtin || !strings.Contains(p.Comment, "no longer offered") {
+		if names[p.Name] || p.Builtin || !strings.Contains(p.Comment, "The gateway does not offer it now") {
 			t.Errorf("retired %s: %+v", p.Name, p)
 		}
 	}
 	// CNSA 2.0's rekeys redo the hybrid key exchange, ML-KEM-1024 required.
 	for _, p := range BuiltinIPsecProfiles() {
 		if p.Name == "p2-NSA-CNSA2-GCM-256" && (p.PFSDH != "ecp384" || len(p.AdditionalKE) != 1 || p.AdditionalKE[0] != "mlkem1024" || !p.PQRequired ||
-			!strings.Contains(p.Comment, "ML-KEM-1024 required")) {
+			!strings.Contains(p.Comment, "ML-KEM-1024 is necessary")) {
 			t.Errorf("CNSA 2.0 IPSec profile: %+v", p)
 		}
 	}
@@ -492,10 +492,10 @@ func TestIPsecPostQuantum(t *testing.T) {
 		name, want string
 		edit       func(*IPsecProfile)
 	}{
-		{"no PFS group", "choose a group for new keys (PFS)", func(p *IPsecProfile) { p.PFSDH = "" }},
+		{"no PFS group", "select a group for new keys (PFS)", func(p *IPsecProfile) { p.PFSDH = "" }},
 		{"required without a method", "no ML-KEM method", func(p *IPsecProfile) { p.AdditionalKE = nil }},
-		{"not a post-quantum method", `"ecp256" is not offered`, func(p *IPsecProfile) { p.AdditionalKE = []string{"ecp256"} }},
-		{"twice", "listed twice", func(p *IPsecProfile) { p.AdditionalKE = []string{"mlkem768", "mlkem768"} }},
+		{"not a post-quantum method", `"ecp256" is not available`, func(p *IPsecProfile) { p.AdditionalKE = []string{"ecp256"} }},
+		{"twice", "in the list two times", func(p *IPsecProfile) { p.AdditionalKE = []string{"mlkem768", "mlkem768"} }},
 	} {
 		p := ok
 		tc.edit(&p)

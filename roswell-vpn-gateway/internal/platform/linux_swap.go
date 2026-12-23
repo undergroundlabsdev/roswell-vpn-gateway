@@ -61,7 +61,7 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
-		err = fmt.Errorf("%w: it did not finish in time", err)
+		err = fmt.Errorf("%w: it did not finish in the time limit", err)
 	}
 	if err != nil {
 		return out, fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, bytes.TrimSpace(out))
@@ -237,7 +237,7 @@ func (l *Linux) TakeOverSwap(ctx context.Context, a SwapArea) (SwapRecord, error
 		}
 	}
 	if typ != "swap" {
-		return r, fmt.Errorf("%s holds %q, not swap; left alone", a.Device, typ)
+		return r, fmt.Errorf("%s contains %q, not swap. The gateway does not change it", a.Device, typ)
 	}
 	if r.Name, err = l.cryptName(a.Device); err != nil {
 		return r, err

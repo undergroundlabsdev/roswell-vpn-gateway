@@ -251,7 +251,7 @@ func TestUnhiddenAnswerRefused(t *testing.T) {
 	srv := newServer(t, func(r request) ([]byte, byte) { return authenReply(authenPass, ""), flagUnencrypted })
 	_, _, err := Check(settings(srv.addr()), "tina", "right", "")
 	var un *Unreachable
-	if !errors.As(err, &un) || !strings.Contains(un.Detail, "not hidden") {
+	if !errors.As(err, &un) || !strings.Contains(un.Detail, "not encrypted with the shared key") {
 		t.Errorf("an answer in the clear: %v", err)
 	}
 }
@@ -299,7 +299,7 @@ func TestAccounting(t *testing.T) {
 	}
 	// A server that does not take it: the error says so.
 	refuse := newServer(t, func(request) ([]byte, byte) { return acctReply(acctError), 0 })
-	if _, err := Send(settings(refuse.addr()), Record{User: "tina"}); err == nil || !strings.Contains(err.Error(), "did not take") {
+	if _, err := Send(settings(refuse.addr()), Record{User: "tina"}); err == nil || !strings.Contains(err.Error(), "did not accept the record") {
 		t.Errorf("refused record: %v", err)
 	}
 }

@@ -120,7 +120,7 @@ func Syntax(data []byte) error {
 	}
 	msg := strings.TrimPrefix(err.Error(), "yaml: ")
 	if strings.Contains(msg, "mapping values are not allowed") {
-		msg += `: a value with ": " in it, a comment for one, must stand in quotes`
+		msg += `: put a value that contains ": " (a comment, for example) in quotes`
 	}
 	return errors.New(msg)
 }
@@ -141,10 +141,10 @@ func Fits(text []byte) error {
 
 func noAliases(n *yaml.Node) error {
 	if n.Kind == yaml.AliasNode {
-		return fmt.Errorf("line %d: *%s refers to a value elsewhere in the text: write the value itself, the configuration has no anchors (&) and aliases (*)", n.Line, n.Value)
+		return fmt.Errorf("line %d: *%s refers to a value in a different part of the text. Write the value itself. The configuration has no anchors (&) and aliases (*)", n.Line, n.Value)
 	}
 	if n.Anchor != "" {
-		return fmt.Errorf("line %d: &%s names a value for use elsewhere in the text: write the value where it is used, the configuration has no anchors (&) and aliases (*)", n.Line, n.Anchor)
+		return fmt.Errorf("line %d: &%s names a value for use in a different part of the text. Write the value where it is used. The configuration has no anchors (&) and aliases (*)", n.Line, n.Anchor)
 	}
 	for _, c := range n.Content {
 		if err := noAliases(c); err != nil {
@@ -174,12 +174,12 @@ func ParseShared(data []byte) (*Shared, error) {
 		return nil, err
 	}
 	if s.SchemaVersion != SharedVersion {
-		return nil, fmt.Errorf("configuration has schema version %d, this program reads version %d and, without sections, %d", s.SchemaVersion, SharedVersion, SchemaVersion)
+		return nil, fmt.Errorf("the configuration has schema version %d, but this program reads version %d and, without sections, version %d", s.SchemaVersion, SharedVersion, SchemaVersion)
 	}
 	seen := map[string]bool{}
 	for _, g := range s.Gateways {
 		if g.UUID == "" {
-			return nil, fmt.Errorf("a gateway's section has no UUID")
+			return nil, fmt.Errorf("the section of a gateway has no UUID")
 		}
 		if seen[g.UUID] {
 			return nil, fmt.Errorf("gateway %s has two sections", g.UUID)

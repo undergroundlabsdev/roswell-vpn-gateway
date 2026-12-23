@@ -25,7 +25,7 @@ func (s *Server) peerProfilesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	p.Net.tidyProfiles()
@@ -100,7 +100,7 @@ func (s *Server) peerProfilePost(w http.ResponseWriter, r *http.Request) {
 		}
 		status, err = s.API.Do("PUT", path, tok, netPeerProfile{Name: form.Name, Comment: form.Comment, netPeer: form.netPeer}, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {
@@ -116,7 +116,7 @@ func (s *Server) bfdProfilesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	p.Net.tidyProfiles()
@@ -195,7 +195,7 @@ func (s *Server) bfdProfilePost(w http.ResponseWriter, r *http.Request) {
 		}
 		status, err = s.API.Do("PUT", path, tok, netBFD{Name: form.Name, Comment: form.Comment, Options: form.Options}, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {

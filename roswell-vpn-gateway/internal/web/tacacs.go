@@ -68,7 +68,7 @@ func (s *Server) tacacsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.TACACS, p.Tab = s.tacacsLoad(tok, &p), "tacacs"
 	s.render(w, http.StatusOK, "tacacs.html", p)

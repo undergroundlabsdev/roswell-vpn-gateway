@@ -75,7 +75,7 @@ const (
 // name was not accepted, for the log.
 func Check(s Settings, name, password string) (Result, string, error) {
 	if password == "" || len(password) > MaxPassword || name == "" || len(name) > 253 {
-		return Result{}, "a name or a password the protocol cannot carry", ErrCredentials
+		return Result{}, "the protocol cannot send this name or this password", ErrCredentials
 	}
 	if s.Timeout <= 0 {
 		s.Timeout = 4 * time.Second
@@ -95,7 +95,7 @@ func Check(s Settings, name, password string) (Result, string, error) {
 		return res, why, err
 	}
 	if last == "" {
-		last = "no server is named"
+		last = "no server is configured"
 	}
 	return Result{}, "", &Unreachable{last}
 }
@@ -131,7 +131,7 @@ func ask(s Settings, server, name, password string) (Result, string, error) {
 			}
 			code, attrs, perr := answer(buf[:n], req[1], auth, []byte(s.Secret))
 			if perr != nil {
-				detail = "an answer was thrown away: " + perr.Error()
+				detail = "an answer was ignored: " + perr.Error()
 				continue
 			}
 			var res Result
@@ -149,12 +149,12 @@ func ask(s Settings, server, name, password string) (Result, string, error) {
 			case accessReject:
 				return res, "the server rejected the name or the password", ErrCredentials
 			case accessChallenge:
-				return res, "the server answered with a challenge (a second step of its own), which the gateway does not take part in", ErrCredentials
+				return res, "the server answered with a challenge (a second step of its own). The gateway does not support this step", ErrCredentials
 			}
-			detail = fmt.Sprintf("an answer of an unknown kind (%d)", code)
+			detail = fmt.Sprintf("an answer of an unknown type (%d)", code)
 		}
 	}
-	return Result{}, "", &Unreachable{detail + ": check the address, the shared secret, and that the server knows this gateway as a client"}
+	return Result{}, "", &Unreachable{detail + ". Make sure that the address and the shared secret are correct, and that the server knows this gateway as a client"}
 }
 
 type attr struct {
@@ -222,15 +222,15 @@ func hide(password, secret, auth []byte) []byte {
 // shared secret to make.
 func answer(p []byte, id byte, reqAuth, secret []byte) (byte, []attr, error) {
 	if len(p) < 20 {
-		return 0, nil, errors.New("too short")
+		return 0, nil, errors.New("the answer is too short")
 	}
 	length := int(binary.BigEndian.Uint16(p[2:4]))
 	if length < 20 || length > len(p) {
-		return 0, nil, errors.New("its length is not what it says")
+		return 0, nil, errors.New("its length is not the length that it shows")
 	}
 	p = p[:length]
 	if p[1] != id {
-		return 0, nil, errors.New("it answers another request")
+		return 0, nil, errors.New("it is the answer to a different request")
 	}
 	h := md5.New()
 	h.Write(p[:4])
@@ -238,18 +238,18 @@ func answer(p []byte, id byte, reqAuth, secret []byte) (byte, []attr, error) {
 	h.Write(p[20:])
 	h.Write(secret)
 	if !hmac.Equal(h.Sum(nil), p[4:20]) {
-		return 0, nil, errors.New("its authenticator is not right: the shared secret differs, or it is not from the server")
+		return 0, nil, errors.New("its authenticator is not correct. The shared secret is different, or the answer is not from the server")
 	}
 	var attrs []attr
 	maAt := -1
 	for i := 20; i < len(p); {
 		if i+2 > len(p) || int(p[i+1]) < 2 || i+int(p[i+1]) > len(p) {
-			return 0, nil, errors.New("an attribute is not well formed")
+			return 0, nil, errors.New("an attribute does not have the correct format")
 		}
 		l := int(p[i+1])
 		if p[i] == attrMessageAuth {
 			if l != 18 || maAt >= 0 {
-				return 0, nil, errors.New("its Message-Authenticator is not well formed")
+				return 0, nil, errors.New("its Message-Authenticator does not have the correct format")
 			}
 			maAt = i + 2
 		}
@@ -257,7 +257,7 @@ func answer(p []byte, id byte, reqAuth, secret []byte) (byte, []attr, error) {
 		i += l
 	}
 	if maAt < 0 {
-		return 0, nil, errors.New("it has no Message-Authenticator: the server must send one (FreeRADIUS: require_message_authenticator, version 3.2.5 or later sends it by itself)")
+		return 0, nil, errors.New("it has no Message-Authenticator. The server must send one (FreeRADIUS: require_message_authenticator. Version 3.2.5 and later send it automatically)")
 	}
 	// The Message-Authenticator of an answer is over the packet with the
 	// request's authenticator in place of its own, and itself as zeros.
@@ -269,7 +269,7 @@ func answer(p []byte, id byte, reqAuth, secret []byte) (byte, []attr, error) {
 	mac := hmac.New(md5.New, secret)
 	mac.Write(c)
 	if !hmac.Equal(mac.Sum(nil), p[maAt:maAt+16]) {
-		return 0, nil, errors.New("its Message-Authenticator is not right")
+		return 0, nil, errors.New("its Message-Authenticator is not correct")
 	}
 	return p[0], attrs, nil
 }

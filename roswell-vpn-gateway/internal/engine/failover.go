@@ -26,13 +26,13 @@ const (
 // Release hands the cluster addresses to the other member, on request.
 func (e *Engine) Release(ctx context.Context) error {
 	if e.RoleNow(ctx) != RoleActive {
-		return fmt.Errorf("this member does not hold the cluster addresses; only the member that holds them can hand them over")
+		return fmt.Errorf("this member does not hold the cluster addresses. Only the member that holds them can move them to the other member")
 	}
 	e.fo.Lock()
 	preferred := e.fo.preferred
 	e.fo.Unlock()
 	if preferred {
-		return fmt.Errorf("this member is the preferred one: it would take the cluster addresses back within a minute. Choose the other member, or none, as preferred first")
+		return fmt.Errorf("this member is the preferred member. It will take the cluster addresses back in less than one minute. First, select the other member as preferred, or select no preferred member")
 	}
 	return e.P.ReleaseFailover(ctx)
 }
@@ -123,10 +123,10 @@ func planFailover(c *config.Config, dev map[string]string) failoverPlan {
 		peer, ok2 := first(c.PeerAddresses(ci.Label), is4)
 		switch {
 		case c.PeerAddresses(ci.Label) == nil && !ok2:
-			p.notes = append(p.notes, "the cluster addresses of "+ci.Label+" are not in use: this gateway has no other member, or the other member has no address on "+ci.Label)
+			p.notes = append(p.notes, "the cluster addresses of "+ci.Label+" are not in use, because this gateway has no other member or the other member has no address on "+ci.Label)
 			continue
 		case !ok1 || !ok2:
-			p.notes = append(p.notes, "the cluster addresses of "+ci.Label+" are not in use: both members need an address of their own there, of the family of its first cluster address")
+			p.notes = append(p.notes, "the cluster addresses of "+ci.Label+" are not in use. Each member must have its own address on this interface, of the same family as the first cluster address")
 			continue
 		}
 		inst := failoverrender.Instance{Name: ci.Label, Device: d, Source: src, Peer: peer}

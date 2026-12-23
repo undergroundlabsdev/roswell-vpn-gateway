@@ -33,7 +33,7 @@ func main() {
 	complete.Nothing() // it takes no arguments: the shell offers none (D337)
 	log.SetFlags(0)
 	if len(os.Args) > 1 {
-		fmt.Fprintln(os.Stderr, "usage: vgw-watchdog (run by its service, roswell-watchdog.service)")
+		fmt.Fprintln(os.Stderr, "usage: vgw-watchdog (its service, roswell-watchdog.service, starts it)")
 		os.Exit(2)
 	}
 	if os.Geteuid() != 0 {

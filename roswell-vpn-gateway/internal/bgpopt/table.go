@@ -65,7 +65,7 @@ func dampeningCheck(s Set) string {
 		}
 	}
 	if n != 0 && (n != 3 || !s.Has("dampening_half_life")) {
-		return "dampening: give the half-life alone, or the half-life with the reuse, suppress and longest-suppress values together"
+		return "dampening: set the half-life alone, or set the half-life with the reuse, suppress and maximum suppress values together"
 	}
 	return ""
 }
@@ -73,9 +73,9 @@ func dampeningCheck(s Set) string {
 func dampeningOpts(word string, max int64) []Opt {
 	return []Opt{
 		yes("dampening", "Route Flap Dampening", "", "Suppresses a route that flaps (RFC 2439).").by(dampening(word)),
-		num("dampening_half_life", "Half-Life", 1, 45, "", "15", "Minutes after which the penalty of a route is halved.").when("dampening"),
-		num("dampening_reuse", "Reuse Limit", 1, 20000, "", "750", "Penalty below which a suppressed route is used again.").when("dampening"),
-		num("dampening_suppress", "Suppress Limit", 1, max, "", "2000", "Penalty above which a route is suppressed.").when("dampening"),
+		num("dampening_half_life", "Half-Life", 1, 45, "", "15", "The number of minutes after which the penalty of a route decreases by half.").when("dampening"),
+		num("dampening_reuse", "Reuse Limit", 1, 20000, "", "750", "When the penalty of a suppressed route is less than this value, the route is used again.").when("dampening"),
+		num("dampening_suppress", "Suppress Limit", 1, max, "", "2000", "When the penalty of a route is more than this value, the route is suppressed.").when("dampening"),
 		num("dampening_max_suppress", "Maximum Suppress Time", 1, 255, "", "60", "Minutes.").when("dampening"),
 	}
 }
@@ -83,7 +83,7 @@ func dampeningOpts(word string, max int64) []Opt {
 func init() {
 	// ---- The instance ----------------------------------------------------
 	add(ScopeInstance, "general", "Sessions",
-		yes("shutdown", "Administrative Shutdown", "", "Tears down every session. BGP stays configured.").by(func(s Set, _ namer) []string {
+		yes("shutdown", "Administrative Shutdown", "", "Stops all sessions. The BGP configuration stays.").by(func(s Set, _ namer) []string {
 			if !s.Bool("shutdown") {
 				return nil
 			}
@@ -97,7 +97,7 @@ func init() {
 		tri("default_dynamic_capability", "Dynamic Capability (default for neighbors)", "bgp default dynamic-capability", ""),
 	)
 	add(ScopeInstance, "timers", "Protocol Timers",
-		num("minimum_holdtime", "Minimum Hold Time", 1, 65535, "bgp minimum-holdtime %d", "any", "Seconds. A neighbor that offers less is refused."),
+		num("minimum_holdtime", "Minimum Hold Time", 1, 65535, "bgp minimum-holdtime %d", "any", "Seconds. The gateway refuses a neighbor that offers a lower value."),
 		num("update_delay", "Update Delay", 0, 3600, "", "0", "Seconds after startup before the first best-path calculation.").by(func(s Set, _ namer) []string {
 			if !s.Has("update_delay") {
 				return nil
@@ -105,22 +105,22 @@ func init() {
 			return []string{words("update-delay", numbered(s, "update_delay"), numbered(s, "update_delay_establish_wait"))}
 		}),
 		num("update_delay_establish_wait", "Establish Wait", 1, 3600, "", "", "Seconds to wait for neighbors to reach Established.").when("update_delay"),
-		num("coalesce_time", "Coalesce Time", 0, 4294967295, "coalesce-time %d", "automatic", "Milliseconds updates are gathered before they are sent."),
-		num("route_map_delay_timer", "Route Map Delay Timer", 0, 600, "bgp route-map delay-timer %d", "5", "Seconds before a changed route map is applied. 0: never by itself."),
+		num("coalesce_time", "Coalesce Time", 0, 4294967295, "coalesce-time %d", "automatic", "The number of milliseconds that updates are collected before they are sent."),
+		num("route_map_delay_timer", "Route Map Delay Timer", 0, 600, "bgp route-map delay-timer %d", "5", "Seconds before a changed route map is used. 0: never automatically."),
 		num("conditional_advertisement_timer", "Conditional Advertisement Timer", 5, 240, "bgp conditional-advertisement timer %d", "60", "Seconds between checks of the conditions."),
 		num("default_originate_timer", "Default Originate Timer", 0, 65535, "bgp default-originate timer %d", "5", "Seconds between checks of a default route sent on a condition."),
-		num("tcp_keepalive_idle", "TCP Keepalive Idle", 1, 65535, "", "off", "Seconds of silence before TCP itself probes the neighbor.").by(func(s Set, _ namer) []string {
+		num("tcp_keepalive_idle", "TCP Keepalive Idle", 1, 65535, "", "off", "Seconds with no traffic before TCP sends a probe to the neighbor.").by(func(s Set, _ namer) []string {
 			if !s.Has("tcp_keepalive_idle") {
 				return nil
 			}
 			return []string{words("bgp tcp-keepalive", numbered(s, "tcp_keepalive_idle"), numbered(s, "tcp_keepalive_interval"), numbered(s, "tcp_keepalive_probes"))}
 		}),
 		num("tcp_keepalive_interval", "TCP Keepalive Interval", 1, 65535, "", "", "Seconds.").when("tcp_keepalive_idle"),
-		num("tcp_keepalive_probes", "TCP Keepalive Probes", 1, 30, "", "", "Unanswered probes after which the session is closed.").when("tcp_keepalive_idle"),
+		num("tcp_keepalive_probes", "TCP Keepalive Probes", 1, 30, "", "", "The number of probes with no answer, after which the session is closed.").when("tcp_keepalive_idle"),
 	)
 	check(ScopeInstance, func(s Set) string {
 		if s.Has("tcp_keepalive_idle") && !(s.Has("tcp_keepalive_interval") && s.Has("tcp_keepalive_probes")) {
-			return "TCP keepalive: give the idle time, the time between probes and the number of probes together"
+			return "TCP keepalive: set the idle time, the time between probes and the number of probes together"
 		}
 		return ""
 	})
@@ -129,13 +129,13 @@ func init() {
 		num("select_defer_time", "Selection Deferral Time", 0, 3600, "bgp graceful-restart select-defer-time %d", "360", "Seconds."),
 		tri("graceful_restart_notification", "Graceful Restart Notification Support (RFC 8538)", "bgp graceful-restart notification", ""),
 		yes("preserve_fw_state", "Preserve Forwarding State", "bgp graceful-restart preserve-fw-state", ""),
-		num("llgr_stale_time", "Long-Lived Graceful Restart Stale Time", 1, 16777215, "bgp long-lived-graceful-restart stale-time %d", "off", "Seconds stale routes are kept after the restart time ends."),
+		num("llgr_stale_time", "Long-Lived Graceful Restart Stale Time", 1, 16777215, "bgp long-lived-graceful-restart stale-time %d", "off", "The number of seconds that stale routes are kept after the end of the restart time."),
 		tri("hard_administrative_reset", "Hard Administrative Reset", "bgp hard-administrative-reset", ""),
-		yes("graceful_shutdown", "Graceful Shutdown", "bgp graceful-shutdown", "Sends the GRACEFUL_SHUTDOWN community to every neighbor (RFC 8326): before maintenance."),
+		yes("graceful_shutdown", "Graceful Shutdown", "bgp graceful-shutdown", "Sends the GRACEFUL_SHUTDOWN community to all neighbors (RFC 8326). Use it before maintenance."),
 	)
 	add(ScopeInstance, "bestpath", "Best Path Options",
 		pick("multipath_relax", "AS-Path Multipath Relax", []Choice{{"on", "Enabled"}, {"as-set", "Enabled, generate AS_SET"}, {"no-as-set", "Enabled, no AS_SET"}, {"off", "Disabled"}},
-			"", "Paths with different AS paths of equal length are multipath candidates. Not set: enabled when Maximum Paths is above 1.").by(func(s Set, _ namer) []string {
+			"", "Paths with different AS paths of the same length can be multipath candidates. If not set: enabled when Maximum Paths is more than 1.").by(func(s Set, _ namer) []string {
 			switch s.Str("multipath_relax") {
 			case "on":
 				return []string{"bgp bestpath as-path multipath-relax"}
@@ -159,7 +159,7 @@ func init() {
 		tri("bestpath_aigp", "AIGP in Best Path", "bgp bestpath aigp", ""),
 	)
 	add(ScopeInstance, "bestpath", "Max-MED",
-		yes("max_med_administrative", "Max-MED Administrative", "", "Advertises every route with the maximum MED, to draw traffic away: before maintenance.").by(func(s Set, _ namer) []string {
+		yes("max_med_administrative", "Max-MED Administrative", "", "Advertises all routes with the maximum MED, to move traffic away from this gateway. Use it before maintenance.").by(func(s Set, _ namer) []string {
 			if !s.Bool("max_med_administrative") {
 				return nil
 			}
@@ -180,7 +180,7 @@ func init() {
 		yes("route_reflector_allow_outbound_policy", "Allow Outbound Policy on Reflected Routes", "bgp route-reflector allow-outbound-policy", ""),
 	)
 	add(ScopeInstance, "reflection", "Confederation",
-		num("confederation_identifier", "Confederation Identifier", 1, 4294967295, "bgp confederation identifier %d", "none", "The AS number the confederation shows to the outside."),
+		num("confederation_identifier", "Confederation Identifier", 1, 4294967295, "bgp confederation identifier %d", "none", "The AS number that the confederation shows to other ASes."),
 		Opt{Key: "confederation_peers", Kind: List, Min: 1, Max: 4294967295, Label: "Confederation Peers", FRR: "bgp confederation peers %s", Hint: "The other member ASes of the confederation."}.when("confederation_identifier"),
 	)
 	add(ScopeInstance, "policy", "",
@@ -196,14 +196,14 @@ func init() {
 		tri("suppress_duplicates", "Suppress Duplicate Updates", "bgp suppress-duplicates", ""),
 		tri("fast_external_failover", "Fast External Failover", "bgp fast-external-failover", ""),
 		yes("fast_convergence", "Fast Convergence", "bgp fast-convergence", ""),
-		yes("disable_ebgp_connected_route_check", "Disable eBGP Connected Route Check", "bgp disable-ebgp-connected-route-check", "For eBGP neighbors peering on loopback addresses without multihop."),
+		yes("disable_ebgp_connected_route_check", "Disable eBGP Connected Route Check", "bgp disable-ebgp-connected-route-check", "For eBGP neighbors that peer on loopback addresses without multihop."),
 		yes("allow_martian_nexthop", "Allow Martian Next Hop", "bgp allow-martian-nexthop", ""),
 		yes("suppress_fib_pending", "Suppress FIB Pending", "bgp suppress-fib-pending", ""),
 	)
 	add(ScopeInstance, "advanced", "",
 		num("read_quanta", "Read Quanta", 1, 10, "read-quanta %d", "10", ""),
 		num("write_quanta", "Write Quanta", 1, 64, "write-quanta %d", "64", ""),
-		num("subgroup_pkt_queue_max", "Subgroup Packet Queue Maximum", 20, 100, "bgp default subgroup-pkt-queue-max %d", "40", "Packets queued per update subgroup."),
+		num("subgroup_pkt_queue_max", "Subgroup Packet Queue Maximum", 20, 100, "bgp default subgroup-pkt-queue-max %d", "40", "The number of packets in the queue of each update subgroup."),
 	)
 
 	// ---- The instance, per family ----------------------------------------
@@ -244,10 +244,10 @@ func init() {
 	// ---- A neighbor or a peer group: the session --------------------------
 	add(ScopePeer, "general", "Neighbor Options",
 		pick("remote_as_type", "Remote AS Type", []Choice{{"internal", "Internal (iBGP)"}, {"external", "External (eBGP)"}, {"auto", "Auto"}}, "", "In place of a Remote AS number."),
-		ref("bfd_profile", "BFD Profile", RefBFD, "bfd profile %s", "default timers", "With BFD ticked. Made under Routing Profiles, BFD Profiles."),
-		yes("bfd_check_control_plane_failure", "BFD Check Control Plane Failure", "bfd check-control-plane-failure", "With graceful restart, keeps routes when only BGP on the neighbor restarts."),
+		ref("bfd_profile", "BFD Profile", RefBFD, "bfd profile %s", "default timers", "Used when BFD is selected. Create the profile at Routing Profiles, BFD Profiles."),
+		yes("bfd_check_control_plane_failure", "BFD Check Control Plane Failure", "bfd check-control-plane-failure", "With graceful restart, the gateway keeps the routes when only BGP restarts on the neighbor."),
 		pick("local_role", "Local Role", []Choice{{"provider", "Provider"}, {"customer", "Customer"}, {"peer", "Peer"}, {"rs-server", "Route server"}, {"rs-client", "Route Server Client"}},
-			"", "BGP role of this gateway towards the neighbor; prevents route leaks (RFC 9234).").by(func(s Set, _ namer) []string {
+			"", "The BGP role of this gateway toward the neighbor. It prevents route leaks (RFC 9234).").by(func(s Set, _ namer) []string {
 			if !s.Has("local_role") {
 				return nil
 			}
@@ -256,23 +256,23 @@ func init() {
 		yes("local_role_strict", "Strict Mode", "", "").when("local_role"),
 		// Not offered on the pages (D258).
 		text("shutdown_message", "Shutdown Message", "", "", "Sent in the Cease notification.").hidden(),
-		num("shutdown_rtt", "Shutdown on RTT", 1, 65535, "", "never", "Milliseconds: the session is shut down when the round-trip time is above it.").by(func(s Set, _ namer) []string {
+		num("shutdown_rtt", "Shutdown on RTT", 1, 65535, "", "never", "Milliseconds. If the round-trip time is more than this value, the session is shut down.").by(func(s Set, _ namer) []string {
 			if !s.Has("shutdown_rtt") {
 				return nil
 			}
 			return []string{words("shutdown rtt", numbered(s, "shutdown_rtt"), prefixed("count", numbered(s, "shutdown_rtt_count")))}
 		}).hidden(),
 		num("shutdown_rtt_count", "RTT Keepalive Count", 1, 255, "", "1", "").when("shutdown_rtt").hidden(),
-		yes("graceful_shutdown", "Graceful Shutdown", "graceful-shutdown", "Sends the GRACEFUL_SHUTDOWN community to this neighbor (RFC 8326): before maintenance."),
+		yes("graceful_shutdown", "Graceful Shutdown", "graceful-shutdown", "Sends the GRACEFUL_SHUTDOWN community to this neighbor (RFC 8326). Use it before maintenance."),
 		yes("solo", "Solo", "solo", "").hidden(),
 	)
 	add(ScopePeer, "session", "Additional Settings",
 		text("update_source_address", "Update Source Address", "update-source %s", "", "An address of this gateway, in place of an interface."),
 		num("port", "Remote Port", 0, 65535, "port %d", "179", ""),
-		num("ttl_security_hops", "TTL Security Hops (GTSM)", 1, 254, "ttl-security hops %d", "off", "Maximum hops to the neighbor (RFC 5082). Not together with eBGP Multihop."),
+		num("ttl_security_hops", "TTL Security Hops (GTSM)", 1, 254, "ttl-security hops %d", "off", "The maximum number of hops to the neighbor (RFC 5082). Do not use it with eBGP Multihop."),
 		pick("connected_check", "Connected Check", []Choice{{"disable-connected-check", "Disable connected check"}, {"enforce-multihop", "Enforce multihop"}}, "%s", ""),
 		num("tcp_mss", "TCP MSS", 1, 65535, "tcp-mss %d", "automatic", "Bytes."),
-		yes("local_as_no_prepend", "Local AS: No Prepend", "", "With Local AS: it is not prepended to routes received."),
+		yes("local_as_no_prepend", "Local AS: No Prepend", "", "Used with Local AS: the Local AS is not prepended to received routes."),
 		yes("local_as_replace_as", "Local AS: Replace AS", "", "").when("local_as_no_prepend"),
 		yes("local_as_dual_as", "Local AS: Dual AS", "", "").when("local_as_replace_as"),
 		tri("enforce_first_as", "Enforce First AS", "enforce-first-as", ""),
@@ -283,7 +283,7 @@ func init() {
 		num("delay_open", "Delay Open Timer", 1, 240, "timers delayopen %d", "0", "Seconds."),
 	)
 	add(ScopePeer, "capabilities", "",
-		yes("capability_dynamic", "Dynamic Capability", "capability dynamic", "Capabilities may change without a new session."),
+		yes("capability_dynamic", "Dynamic Capability", "capability dynamic", "Capabilities can change without a new session."),
 		yes("capability_extended_nexthop", "Extended Next Hop (RFC 8950)", "capability extended-nexthop", ""),
 		tri("capability_fqdn", "FQDN Capability", "capability fqdn", ""),
 		tri("capability_software_version", "Software Version Capability", "capability software-version", ""),
@@ -294,7 +294,7 @@ func init() {
 	)
 	check(ScopePeer, func(s Set) string {
 		if s.Bool("override_capability") && s.Bool("strict_capability_match") {
-			return "override capability and strict capability match exclude each other"
+			return "do not use Override Capability and Strict Capability Match together"
 		}
 		return ""
 	})
@@ -324,12 +324,12 @@ func init() {
 			return []string{words("maximum-prefix", numbered(s, "max_prefix"), numbered(s, "max_prefix_threshold"), action, flag(s, "max_prefix_force", "force"))}
 		}),
 		num("max_prefix_threshold", "Warning Threshold", 1, 100, "", "75", "Percent of the limit.").when("max_prefix"),
-		pick("max_prefix_action", "Action on Exceed", []Choice{{"warning-only", "Warning only"}, {"restart", "Restart after interval"}}, "", "Not set: the session is torn down and stays down.").when("max_prefix"),
+		pick("max_prefix_action", "Action on Exceed", []Choice{{"warning-only", "Warning only"}, {"restart", "Restart after interval"}}, "", "If not set: the session stops and stays down.").when("max_prefix"),
 		num("max_prefix_restart", "Restart Interval", 1, 65535, "", "", "Minutes.").when("max_prefix_action"),
 		yes("max_prefix_force", "Force: count filtered routes too", "", "").when("max_prefix"),
-		yes("soft_reconfiguration_inbound", "Soft Reconfiguration Inbound", "soft-reconfiguration inbound", "Keeps received routes before policy (Adj-RIB-In); always on with an inbound route map."),
-		num("weight", "Weight", 0, 65535, "weight %d", "none", "The higher is preferred, on this gateway only."),
-		num("allow_as_in", "Allow AS In", 1, 10, "", "never", "Accepts routes with the local AS in the AS path, up to this many occurrences.").by(func(s Set, _ namer) []string {
+		yes("soft_reconfiguration_inbound", "Soft Reconfiguration Inbound", "soft-reconfiguration inbound", "Keeps the received routes before the policy is applied (Adj-RIB-In). It is always on with an inbound route map."),
+		num("weight", "Weight", 0, 65535, "weight %d", "none", "The higher weight is preferred. It is used only on this gateway."),
+		num("allow_as_in", "Allow AS In", 1, 10, "", "never", "Accepts routes that have the local AS in the AS path, up to this number of times.").by(func(s Set, _ namer) []string {
 			switch {
 			case s.Bool("allow_as_in_origin"):
 				return []string{"allowas-in origin"}
@@ -343,11 +343,11 @@ func init() {
 	check(ScopePeerAF, func(s Set) string {
 		switch {
 		case s.Str("max_prefix_action") == "restart" && !s.Has("max_prefix_restart"):
-			return "most routes to accept: say after how many minutes the session is opened again"
+			return "Maximum Prefixes: set the Restart Interval, the number of minutes before the session opens again"
 		case s.Has("max_prefix_restart") && s.Str("max_prefix_action") != "restart":
-			return "most routes to accept: the minutes are for closing the session and opening it again"
+			return "Maximum Prefixes: set the Restart Interval only with the action Restart after interval"
 		case s.Bool("allow_as_in_origin") && s.Has("allow_as_in"):
-			return "the own AS in routes received: give a number of times, or only as origin, not both"
+			return "the local AS in received routes: set Allow AS In or Allow AS In: Origin Only, not both"
 		}
 		return ""
 	})
@@ -367,7 +367,7 @@ func init() {
 			return []string{words("default-originate", m)}
 		}),
 		ref("default_originate_route_map", "Default Originate Route Map", RefRouteMap, "", "always", "").when("default_originate"),
-		pick("next_hop_self", "Next Hop Self", []Choice{{"on", "Enabled"}, {"force", "Force: also for reflected routes"}}, "", "Not set: protocol default.").by(func(s Set, _ namer) []string {
+		pick("next_hop_self", "Next Hop Self", []Choice{{"on", "Enabled"}, {"force", "Force: also for reflected routes"}}, "", "If not set: the protocol default.").by(func(s Set, _ namer) []string {
 			switch s.Str("next_hop_self") {
 			case "on":
 				return []string{"next-hop-self"}
@@ -390,7 +390,7 @@ func init() {
 			}
 			return nil
 		}),
-		yes("as_override", "AS Override", "as-override", "Replaces the neighbor's AS in the AS path with the local AS."),
+		yes("as_override", "AS Override", "as-override", "Replaces the AS of the neighbor in the AS path with the local AS."),
 		yes("attribute_unchanged_as_path", "Attribute Unchanged: AS Path", "", "").by(func(s Set, _ namer) []string {
 			if l := words(flag(s, "attribute_unchanged_as_path", "as-path"), flag(s, "attribute_unchanged_next_hop", "next-hop"), flag(s, "attribute_unchanged_med", "med")); l != "" {
 				return []string{"attribute-unchanged " + l}
@@ -399,7 +399,7 @@ func init() {
 		}),
 		yes("attribute_unchanged_next_hop", "Attribute Unchanged: Next Hop", "", ""),
 		yes("attribute_unchanged_med", "Attribute Unchanged: MED", "", ""),
-		pick("send_community", "Send Community", []Choice{{"all", "All"}, {"both", "Both (standard and extended)"}, {"standard", "Standard"}, {"extended", "Extended"}, {"large", "Large"}, {"none", "None"}}, "", "Not set: all.").by(func(s Set, _ namer) []string {
+		pick("send_community", "Send Community", []Choice{{"all", "All"}, {"both", "Both (standard and extended)"}, {"standard", "Standard"}, {"extended", "Extended"}, {"large", "Large"}, {"none", "None"}}, "", "If not set: all.").by(func(s Set, _ namer) []string {
 			switch c := s.Str("send_community"); c {
 			case "":
 				return nil
@@ -409,7 +409,7 @@ func init() {
 				return []string{"send-community " + c}
 			}
 		}),
-		text("soo", "Site of Origin (SoO)", "soo %s", "none", "Written AS:number or address:number. Routes with it are not sent back to the site."),
+		text("soo", "Site of Origin (SoO)", "soo %s", "none", "Written as AS:number or address:number. Routes with this value are not sent back to the site."),
 	)
 	add(ScopePeerAF, "family", "Conditional Advertisement",
 		ref("advertise_map", "Advertise Map", RefRouteMap, "", "none", "").by(func(s Set, name namer) []string {
@@ -427,16 +427,16 @@ func init() {
 	)
 	check(ScopePeerAF, func(s Set) string {
 		if s.Has("advertise_map") && !(s.Has("advertise_condition") && s.Has("advertise_condition_map")) {
-			return "conditional advertisement: give the routes to send, the condition and its route map together"
+			return "conditional advertisement: set the routes to send, the condition and its route map together"
 		}
 		return ""
 	})
 	add(ScopePeerAF, "family", "Route Reflector and Route Server",
 		yes("route_reflector_client", "Route Reflector Client", "route-reflector-client", "iBGP routes are reflected to this neighbor."),
-		yes("route_server_client", "Route Server Client", "route-server-client", "Routes are passed to this neighbor with attributes unchanged."),
+		yes("route_server_client", "Route Server Client", "route-server-client", "Routes are sent to this neighbor with no changes to their attributes."),
 	)
 	add(ScopePeerAF, "family", "Add-Path and ORF",
-		pick("addpath_tx", "Add-Path Transmit", []Choice{{"all-paths", "All paths"}, {"bestpath-per-AS", "Best path per AS"}, {"best-selected", "Best selected"}}, "", "Not set: best path only.").by(func(s Set, _ namer) []string {
+		pick("addpath_tx", "Add-Path Transmit", []Choice{{"all-paths", "All paths"}, {"bestpath-per-AS", "Best path per AS"}, {"best-selected", "Best selected"}}, "", "If not set: only the best path.").by(func(s Set, _ namer) []string {
 			switch c := s.Str("addpath_tx"); c {
 			case "all-paths":
 				return []string{"addpath-tx-all-paths"}
@@ -454,7 +454,7 @@ func init() {
 	)
 	check(ScopePeerAF, func(s Set) string {
 		if (s.Str("addpath_tx") == "best-selected") != s.Has("addpath_tx_best_selected") {
-			return "paths sent for one network: \"the best few\" needs how many, and only it"
+			return "Add-Path Transmit: Best selected must have a Best Selected Count, and the count is used only with Best selected"
 		}
 		return ""
 	})
@@ -463,36 +463,36 @@ func init() {
 
 	// ---- A BFD profile -----------------------------------------------------
 	add(ScopeBFD, "", "Timers",
-		num("detect_multiplier", "Detect Multiplier", 2, 255, "detect-multiplier %d", "3", "Missed packets after which the path is declared down."),
-		num("receive_interval", "Receive Interval", 10, 60000, "receive-interval %d", "300", "Milliseconds: the least time between packets this gateway accepts."),
-		num("transmit_interval", "Transmit Interval", 10, 60000, "transmit-interval %d", "300", "Milliseconds: the time between packets this gateway sends."),
+		num("detect_multiplier", "Detect Multiplier", 2, 255, "detect-multiplier %d", "3", "The number of missed packets after which the path is declared down."),
+		num("receive_interval", "Receive Interval", 10, 60000, "receive-interval %d", "300", "Milliseconds. The minimum time between packets that this gateway accepts."),
+		num("transmit_interval", "Transmit Interval", 10, 60000, "transmit-interval %d", "300", "Milliseconds. The time between packets that this gateway sends."),
 	)
 	add(ScopeBFD, "", "Echo Mode",
-		yes("echo_mode", "Echo Mode", "echo-mode", "The neighbor loops packets back, so that only forwarding is tested. Single hop only."),
+		yes("echo_mode", "Echo Mode", "echo-mode", "The neighbor sends the packets back, so that only forwarding is tested. Only for a single hop."),
 		num("echo_transmit_interval", "Echo Transmit Interval", 10, 60000, "echo transmit-interval %d", "50", "Milliseconds.").when("echo_mode"),
 		num("echo_receive_interval", "Echo Receive Interval", 10, 60000, "echo receive-interval %d", "50", "Milliseconds.").when("echo_mode"),
 	)
 	add(ScopeBFD, "", "Session",
 		yes("passive_mode", "Passive Mode", "passive-mode", "Waits for the neighbor to send first."),
-		num("minimum_ttl", "Minimum TTL", 1, 254, "minimum-ttl %d", "254", "Multihop sessions only: packets with a lower TTL are dropped."),
+		num("minimum_ttl", "Minimum TTL", 1, 254, "minimum-ttl %d", "254", "Only for multihop sessions: packets with a lower TTL are dropped."),
 	)
 
 	// ---- An announced network, an aggregate --------------------------------
 	add(ScopeNetwork, "", "Settings",
 		ref("route_map", "Route map", RefRouteMap, "", "none", "Sets attributes of the announced route."),
-		yes("backdoor", "Backdoor", "", "Not announced; prefers the route of the own routing protocol over the same network learned from another AS."),
+		yes("backdoor", "Backdoor", "", "The network is not announced. The gateway prefers the route from its own routing protocol to the route for the same network from a different AS."),
 	)
 	add(ScopeAggregate, "", "Settings",
 		yes("summary_only", "Summary Only", "", "More specific routes are suppressed."),
-		yes("as_set", "AS Set", "", "The aggregate carries an AS_SET of the contributing routes."),
+		yes("as_set", "AS Set", "", "The aggregate has an AS_SET of the contributing routes."),
 		yes("matching_med_only", "Matching MED Only", "", ""),
 		pick("origin", "Origin", []Choice{{"igp", "IGP"}, {"egp", "EGP"}, {"incomplete", "Incomplete"}}, "", ""),
 		ref("route_map", "Route map", RefRouteMap, "", "none", "Attribute map: sets attributes of the aggregate."),
-		ref("suppress_map", "Suppress Map", RefRouteMap, "", "none", "Suppresses only the routes it matches. Not together with Summary Only."),
+		ref("suppress_map", "Suppress Map", RefRouteMap, "", "none", "Suppresses only the routes that it matches. Do not use it with Summary Only."),
 	)
 	check(ScopeAggregate, func(s Set) string {
 		if s.Bool("summary_only") && s.Has("suppress_map") {
-			return "announce the aggregate only, or hold back the networks of a route map: not both"
+			return "announce only the aggregate (Summary Only), or suppress the networks of a route map (Suppress Map), not both"
 		}
 		return ""
 	})

@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Tunnel Interfaces</h1>
-  <p class="lead">The interface a VPN Connection routes its traffic through. A new VPN Connection can create its own.</p></div></div>
+  <p class="lead">A VPN Connection routes its traffic through a Tunnel Interface. A new VPN Connection can create its own Tunnel Interface.</p></div></div>
 {{template "notes" .}}
 {{tagNote .VPN.Tags .VPN.OnlyTunnels "Tunnel Interfaces" "/interfaces/tunnel"}}
 {{template "filterbox" .}}
@@ -16,7 +16,7 @@
     {{end}}
     </tbody>
   </table></div>
-  {{else}}<div class="empty"><strong>{{if .VPN.OnlyTunnels}}No Tunnel Interface carries that tag.{{else if .Query}}No Tunnel Interface matches.{{else}}No Tunnel Interface.{{end}}</strong></div>{{end}}
+  {{else}}<div class="empty"><strong>{{if .VPN.OnlyTunnels}}No Tunnel Interface has that tag.{{else if .Query}}No Tunnel Interface matches.{{else}}No Tunnel Interface.{{end}}</strong></div>{{end}}
   {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/interfaces/tunnel/add">Add Tunnel Interface</a></div>{{end}}
 </div>
 {{template "bottom" .}}

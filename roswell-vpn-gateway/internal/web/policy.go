@@ -34,7 +34,7 @@ func (e netPrefixEntry) Words() string {
 	}
 	switch {
 	case e.GE == 0 && e.LE == 0:
-		return "this network exactly"
+		return "only this network"
 	case e.GE == 0:
 		return fmt.Sprintf("this network and the networks inside it, down to /%d", e.LE)
 	case e.GE == e.LE:
@@ -100,7 +100,7 @@ func prefixLine(line string) (netPrefixEntry, string) {
 		e.Action, w = w[0], w[1:]
 	}
 	if len(w) == 0 || len(w)%2 == 0 {
-		return e, fmt.Sprintf("%q: write a network, then ge or le with a length, such as 10.2.0.0/16 le 24.", line)
+		return e, fmt.Sprintf("%q: type a network, then ge or le and a length, for example 10.2.0.0/16 le 24.", line)
 	}
 	e.Prefix = w[0]
 	for i := 1; i < len(w); i += 2 {
@@ -114,7 +114,7 @@ func prefixLine(line string) (netPrefixEntry, string) {
 		case "le":
 			e.LE = n
 		default:
-			return e, fmt.Sprintf("%q: after the network comes ge or le, not %s.", line, w[i])
+			return e, fmt.Sprintf("%q: after the network, type ge or le, not %s.", line, w[i])
 		}
 	}
 	return e, ""
@@ -144,7 +144,7 @@ func (s *Server) prefixListsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	s.render(w, http.StatusOK, "prefixlists.html", p)
@@ -229,7 +229,7 @@ func (s *Server) prefixListPost(w http.ResponseWriter, r *http.Request) {
 		}
 		status, err = s.API.Do("PUT", api, tok, form.netPrefixList, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {

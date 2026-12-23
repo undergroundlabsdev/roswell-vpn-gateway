@@ -55,7 +55,7 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusOK, "bundle.html", p)
 	}
 	if p.Role != "superuser" {
-		again("Only a superuser may export or import a gateway bundle.")
+		again("Only a superuser can export or import a gateway bundle.")
 		return
 	}
 	// Nothing typed here is kept or shown again.
@@ -70,23 +70,23 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request) {
 		}
 	case "show", "import":
 		if what == "import" && r.PostFormValue("sure") == "" {
-			again("To import, say Yes to replacing this gateway.")
+			again("To import, set Replace This Gateway with the Bundle to Yes.")
 			return
 		}
 		file, _, err := r.FormFile("file")
 		if err != nil {
-			again("Choose the bundle file first. It may be up to 8 MB.")
+			again("Select the bundle file first. The maximum size is 8 MB.")
 			return
 		}
 		data, err := io.ReadAll(io.LimitReader(file, maxBundleUpload+1))
 		file.Close()
 		if err != nil || len(data) > maxBundleUpload {
-			again("The file could not be read, or is larger than 8 MB.")
+			again("The file could not be read, or it is larger than 8 MB.")
 			return
 		}
 		body["data"] = data
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if password == "" || pass == "" {
@@ -103,13 +103,13 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request) {
 		p.Bundle.Report, p.Problems = ans.Report, ans.Problems
 		msg := ans.Message
 		if msg == "" {
-			msg = "The gateway refused."
+			msg = "the gateway refused the request"
 		}
-		again("Not done: " + msg + ".")
+		again("The action was not done: " + msg + ".")
 		return
 	}
 	if what == "export" && len(ans.Data) == 0 {
-		again("The gateway gave no bundle.")
+		again("The gateway did not give a bundle.")
 		return
 	}
 	if what == "export" {
@@ -128,7 +128,7 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Bundle.Report, p.Bundle.Imported = ans.Report, what == "import"
 	if what == "show" {
-		p.Notice = "The bundle opens with this passphrase. Nothing was changed."
+		p.Notice = "This passphrase opens the bundle. No change was made."
 	}
 	s.render(w, http.StatusOK, "bundle.html", p)
 }

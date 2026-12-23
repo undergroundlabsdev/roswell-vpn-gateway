@@ -21,7 +21,7 @@ const (
 
 // IKEv1Gone says why IKEv1 is refused (D328): strongSwan has none from
 // 6.1.0, upstream and in Debian's packages.
-const IKEv1Gone = "IKEv1 is no longer supported: strongSwan has none from 6.1.0 on"
+const IKEv1Gone = "IKEv1 is not supported now, because strongSwan 6.1.0 and later do not have it"
 
 func (l Level) String() string {
 	return [...]string{"info", "warning", "error"}[l]
@@ -52,12 +52,12 @@ var nameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,31}$`)
 func CheckName(name string) string {
 	switch {
 	case name == "":
-		return "a name is required"
+		return "a name is necessary"
 	case !nameRe.MatchString(name):
-		return "must start with a letter or underscore, then letters, digits, _ or - (max 32)"
+		return "must start with a letter or underscore, and then have letters, digits, _ or - (up to 32 characters)"
 	}
 	if _, _, ok := ParseProxyEntry(name); ok {
-		return "must not look like an IP address"
+		return "must not have the format of an IP address"
 	}
 	return ""
 }
@@ -90,7 +90,7 @@ var fqdnLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?
 func CheckFQDN(s string) string {
 	s = strings.TrimSuffix(s, ".")
 	if s == "" || len(s) > 253 {
-		return "a hostname is required (max 253 characters)"
+		return "a hostname is necessary (up to 253 characters)"
 	}
 	for _, l := range strings.Split(s, ".") {
 		if !fqdnLabel.MatchString(l) {
@@ -109,12 +109,12 @@ func (v *validator) algs(r Ref, field string, cat []Alg, names []string) {
 		a, ok := FindAlg(cat, n)
 		switch {
 		case !ok:
-			v.add(Error, r, field, "%q is not offered (commercial gateways use: %s)", n, strings.Join(catLabels(cat), ", "))
+			v.add(Error, r, field, "%q is not available. The gateway offers the algorithms that commercial gateways use: %s", n, strings.Join(catLabels(cat), ", "))
 		case a.Weak:
-			v.add(Warn, r, field, "%s is weak; use only if the peer supports nothing better", a.Label)
+			v.add(Warn, r, field, "%s is weak. Use it only if the peer supports no better algorithm", a.Label)
 		}
 		if seen[n] {
-			v.add(Error, r, field, "%s is listed twice", Label(n))
+			v.add(Error, r, field, "%s is in the list two times", Label(n))
 		}
 		seen[n] = true
 	}
@@ -144,10 +144,10 @@ func splitAEAD(enc []string) (aead, plain int) {
 func (v *validator) ikeProfile(p *IKEProfile) {
 	r := Ref{KindIKEProfile, p.Name}
 	if len(p.Encryption) == 0 {
-		v.add(Error, r, "Encryption", "at least one encryption algorithm is required")
+		v.add(Error, r, "Encryption", "select at least one encryption algorithm")
 	}
 	if len(p.DH) == 0 {
-		v.add(Error, r, "DH Group", "at least one DH group is required")
+		v.add(Error, r, "DH Group", "select at least one DH group")
 	}
 	v.algs(r, "Encryption", Encryptions, p.Encryption)
 	v.algs(r, "Authentication", Integrities, p.Integrity)
@@ -156,11 +156,11 @@ func (v *validator) ikeProfile(p *IKEProfile) {
 	v.algs(r, "DH Group", DHGroups, p.DH)
 	v.algs(r, "Post-Quantum", PQKEMs, p.AdditionalKE)
 	if p.PQRequired && len(p.AdditionalKE) == 0 {
-		v.add(Error, r, "Post-Quantum", "required, but no ML-KEM method is chosen")
+		v.add(Error, r, "Post-Quantum", "the setting is required, but no ML-KEM method is selected")
 	}
 	switch {
 	case plain > 0 && len(p.Integrity) == 0:
-		v.add(Error, r, "Authentication", "choose an authentication hash for the CBC ciphers")
+		v.add(Error, r, "Authentication", "select an authentication hash for the CBC ciphers")
 	}
 	// IKEv2 only (D328). A configuration of an earlier release that has
 	// IKEv1 still runs as it is after an upgrade; it is refused at the
@@ -168,26 +168,26 @@ func (v *validator) ikeProfile(p *IKEProfile) {
 	switch p.Version {
 	case 2:
 	case 1:
-		v.add(Error, r, "IKE Version", IKEv1Gone+"; choose IKEv2")
+		v.add(Error, r, "IKE Version", IKEv1Gone+". Select IKEv2")
 	case 0:
-		v.add(Error, r, "IKE Version", "IKEv2 preferred lets a peer fall back to IKEv1, and "+IKEv1Gone+"; choose IKEv2")
+		v.add(Error, r, "IKE Version", "with IKEv2 preferred, a peer can fall back to IKEv1. "+IKEv1Gone+". Select IKEv2")
 	default:
 		v.add(Error, r, "IKE Version", "must be IKEv2")
 	}
 	if p.Lifetime.D() <= 0 {
-		v.add(Error, r, "Lifetime", "a lifetime is required")
+		v.add(Error, r, "Lifetime", "a lifetime is necessary")
 	}
 	if p.Aggressive {
-		v.add(Error, r, "Aggressive Mode", "aggressive mode exists only in IKEv1, and "+IKEv1Gone)
+		v.add(Error, r, "Aggressive Mode", "aggressive mode exists only in IKEv1. "+IKEv1Gone)
 	}
 	if p.DPD.Enabled {
 		if p.DPD.Interval.D() <= 0 {
-			v.add(Error, r, "DPD", "an interval is required when Dead Peer Detection is on")
+			v.add(Error, r, "DPD", "when Dead Peer Detection is on, an interval is necessary")
 		}
 		switch p.DPD.Action {
 		case "clear", "restart", "hold":
 		default:
-			v.add(Error, r, "DPD", "action must be Clear, Restart or Hold")
+			v.add(Error, r, "DPD", "the action must be Clear, Restart or Hold")
 		}
 	}
 }
@@ -195,15 +195,15 @@ func (v *validator) ikeProfile(p *IKEProfile) {
 func (v *validator) ipsecProfile(p *IPsecProfile) {
 	r := Ref{KindIPsecProfile, p.Name}
 	if p.LifeBytes > 0 || p.LifePackets > 0 {
-		v.add(Warn, r, "Lifetime", "a lifesize (bytes/packets) is set in the model file, but IPSec lifetimes are time only now: it is not applied; save the profile to remove it")
+		v.add(Warn, r, "Lifetime", "a lifesize (bytes/packets) is set in the model file, but an IPSec lifetime is now a time only. The gateway does not apply the lifesize. Save the profile to remove it")
 	}
 	switch p.Protocol {
 	case "esp":
 		if len(p.Encryption) == 0 {
-			v.add(Error, r, "Encryption", "at least one encryption algorithm is required")
+			v.add(Error, r, "Encryption", "select at least one encryption algorithm")
 		}
 		if _, plain := splitAEAD(p.Encryption); plain > 0 && len(p.Integrity) == 0 {
-			v.add(Error, r, "Authentication", "choose an authentication hash for the CBC ciphers")
+			v.add(Error, r, "Authentication", "select an authentication hash for the CBC ciphers")
 		}
 	default: // AH (authentication only) is not supported (D29)
 		v.add(Error, r, "Protocol", "only ESP is supported (AH does not encrypt)")
@@ -218,17 +218,17 @@ func (v *validator) ipsecProfile(p *IPsecProfile) {
 	v.algs(r, "Post-Quantum", PQKEMs, p.AdditionalKE)
 	switch {
 	case p.PQRequired && len(p.AdditionalKE) == 0:
-		v.add(Error, r, "Post-Quantum", "required, but no ML-KEM method is chosen")
+		v.add(Error, r, "Post-Quantum", "the setting is required, but no ML-KEM method is selected")
 	case len(p.AdditionalKE) > 0 && p.PFSDH == "":
-		v.add(Error, r, "Post-Quantum", "choose a group for new keys (PFS): the post-quantum key exchange follows it")
+		v.add(Error, r, "Post-Quantum", "select a group for new keys (PFS). The post-quantum key exchange comes after it")
 	}
 	if p.Lifetime.D() <= 0 {
-		v.add(Error, r, "Lifetime", "a lifetime is required")
+		v.add(Error, r, "Lifetime", "a lifetime is necessary")
 	}
 	// Up to 4096: the window the gateway gives every built-in profile
 	// (D96), and that a retired built-in's copy keeps (D333).
 	if p.AntiReplay.Enabled && (p.AntiReplay.Window < 32 || p.AntiReplay.Window > 4096) {
-		v.add(Error, r, "Anti-Replay", "window must be 32-4096")
+		v.add(Error, r, "Anti-Replay", "the window must be 32 to 4096")
 	}
 	if !p.AntiReplay.Enabled {
 		v.add(Warn, r, "Anti-Replay", "replay protection is disabled")
@@ -255,7 +255,7 @@ func (m *Model) ResolvePeer(peer string) (value string, isFQDN bool, err error) 
 	if a := m.Address(peer); a != nil {
 		p, _, ok := ParseProxyEntry(a.Value)
 		if !ok || p.Bits() != p.Addr().BitLen() {
-			return "", false, fmt.Errorf("Address %s is a network; a peer must be a single host", peer)
+			return "", false, fmt.Errorf("Address %s is a network. A peer must be a single host", peer)
 		}
 		return p.Addr().String(), false, nil
 	}
@@ -278,7 +278,7 @@ func (m *Model) ResolveProxy(entry string) (string, error) {
 		return p.String() + suffix, nil
 	}
 	if m.FQDN(entry) != nil {
-		return "", fmt.Errorf("FQDN %s cannot be a Proxy ID; Proxy IDs must be IP prefixes", entry)
+		return "", fmt.Errorf("FQDN %s cannot be a Proxy ID. A Proxy ID must be an IP prefix", entry)
 	}
 	a := m.Address(entry)
 	if a == nil {

@@ -186,7 +186,7 @@ func Ensure(stateDir string, host Host, now time.Time) (*Identity, error) {
 		if id.Web, err = newWebCert(dir, host, now); err != nil {
 			return nil, err
 		}
-		id.Created = append(id.Created, "web UI certificate (self-signed)")
+		id.Created = append(id.Created, "web interface certificate (self-signed)")
 	} else if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func readUUID(dir string) (string, error) {
 	}
 	u := strings.TrimSpace(string(b))
 	if !validUUID(u) {
-		return "", fmt.Errorf("%s does not hold a UUID", fileUUID)
+		return "", fmt.Errorf("%s does not contain a UUID", fileUUID)
 	}
 	return u, nil
 }

@@ -275,9 +275,9 @@ func (s *Server) mgmtInterfacesPost(w http.ResponseWriter, r *http.Request) {
 	case status != http.StatusOK:
 		p.Error = ans.Message
 	case ans.Changed == 0:
-		p.Notice = "Nothing changed."
+		p.Notice = "No change was made."
 	default:
-		p.Notice = "Done. The interfaces you ticked are now in the management network. Give each an IP address on the IP Address tab."
+		p.Notice = "The change is complete. The interfaces that you selected are now in the management network. On the IP Address tab, give each interface an IP address."
 	}
 	p.Over = s.loadOverview(tok)
 	p.Pending = p.Over.Pending
@@ -352,7 +352,7 @@ func (s *Server) mgmtEdit(w http.ResponseWriter, p *page, label string) {
 		}
 	}
 	if p.System.Edit == nil {
-		p.Error = "That is not a management interface of this gateway. Choose one from the list."
+		p.Error = "That is not a management interface of this gateway. Select one from the list."
 	}
 	s.render(w, http.StatusOK, "mgmtnetwork.html", *p)
 }
@@ -385,7 +385,7 @@ func (s *Server) mgmtAddressEditPost(w http.ResponseWriter, r *http.Request) {
 		p.Problems = ans.Problems
 	default:
 		// Back to the list, with the notice.
-		p.Notice = "Saved. It takes effect when you commit; you are then asked to confirm that you can still reach the gateway."
+		p.Notice = "The change is saved. It takes effect when you commit. After you commit, the gateway asks you to confirm that you can still reach it."
 		s.render(w, http.StatusOK, "mgmtnetwork.html", p)
 		return
 	}
@@ -414,7 +414,7 @@ func (s *Server) mgmtRoutesPost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mgmtSave(w, r, "Management", "mgmt-network", "routes",
 		map[string]any{"part": "routes", "gateways": gws, "static_routes": routes},
-		"Saved. The default gateway and the routes change when you commit; you are then asked to confirm that you can still reach the gateway.")
+		"The change is saved. The default gateway and the routes change when you commit. After you commit, the gateway asks you to confirm that you can still reach it.")
 }
 
 // mgmtNamesPost saves the host name, name servers and search domains.
@@ -424,5 +424,5 @@ func (s *Server) mgmtNamesPost(w http.ResponseWriter, r *http.Request) {
 	dns, search := listField(r, "dns_servers", false), listField(r, "dns_search", false)
 	s.mgmtSave(w, r, "Management", "mgmt-network", "names",
 		map[string]any{"part": "names", "hostname": f("hostname"), "dns_servers": dns, "dns_search": search},
-		"Saved. It takes effect when you commit.")
+		"The change is saved. It takes effect when you commit.")
 }

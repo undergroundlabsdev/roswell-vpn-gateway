@@ -26,7 +26,7 @@ func TestSameSecretsFromTheCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(b) + "snmp: {users: [{name: nms, auth_password: the-same-phrase, privacy_password: the-same-phrase}]}\n"
-	const says = "SNMP user nms: the authentication and the privacy passphrase must differ"
+	const says = "SNMP user nms: the authentication passphrase and the privacy passphrase must be different"
 	ask := func(op, text string, root bool) control.Response {
 		t.Helper()
 		return d.handle(control.Request{Op: op, Text: text, Root: root, By: "alice", Role: "superuser"})

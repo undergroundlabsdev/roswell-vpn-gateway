@@ -166,7 +166,7 @@ func (s *Server) filterPost(w http.ResponseWriter, r *http.Request) {
 	case len(ans.Problems) > 0:
 		p.Problems = ans.Problems
 	default:
-		p.Notice = "Saved. The admin networks change when you commit; you are then asked to confirm that you can still reach the gateway."
+		p.Notice = "The change is saved. The admin networks change when you commit. After you commit, the gateway asks you to confirm that you can still reach it."
 	}
 	p.Over = s.loadOverview(tok)
 	p.Pending = p.Over.Pending
@@ -191,9 +191,9 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
 		p.Error = ans.Message
 	case !ans.OK:
 		w.Header().Set("Connection", "close")
-		p.Error = "Not confirmed yet: your browser was still using the connection it had before the commit, which proves nothing. That connection is now closed. Press Confirm again."
+		p.Error = "The commit is not confirmed yet. Your browser used the connection that it had before the commit. That connection does not prove that you can reach the gateway. The gateway closed that connection. Click Confirm again."
 	default:
-		p.Notice = "Confirmed. The change stays."
+		p.Notice = "The commit is confirmed. The change stays."
 	}
 	s.showChanges(w, tok, p)
 }

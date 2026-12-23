@@ -158,7 +158,7 @@ func (r root) DiagOut(request []byte) ([]byte, error) {
 			return p.Data, nil
 		}
 	}
-	return nil, errors.New("the tool did not end in time")
+	return nil, errors.New("the tool did not stop in the time limit")
 }
 
 func (r root) UsedCodesIn(used []cluster.UsedCode) error {
@@ -172,14 +172,14 @@ func (r root) statusWanted() (yes bool) { _ = r.ask(cluster.AskStatusWanted, nil
 func (r root) due() (yes bool) { _ = r.ask(cluster.AskDue, nil, &yes); return }
 
 func main() {
-	mode := flag.String("mode", "", "enrol (await the new member), join (be the new member) or member (in a cluster)")
+	mode := flag.String("mode", "", "enrol (wait for the new member), join (be the new member) or member (in a cluster)")
 	join := flag.String("join", "", "join: the established gateway's address")
 	code := flag.String("fingerprint", "", "join: the fingerprint of the established gateway's certificate, as the admin typed it")
 	peerUUID := flag.String("peer-uuid", "", "member: the other member's gateway UUID")
 	peerAddrs := flag.String("peer-addrs", "", "member: the other member's management addresses, comma separated")
-	giveKey := flag.Bool("established", false, "member: this is the gateway the cluster was formed on")
-	nets := flag.String("from", "", "enrol: the management subnets a new member may come from, comma separated")
-	every := flag.Duration("every", 15*time.Second, "member: how often the other member is visited")
+	giveKey := flag.Bool("established", false, "member: this is the gateway on which the cluster was made")
+	nets := flag.String("from", "", "enrol: the management subnets from which a new member can connect, comma separated")
+	every := flag.Duration("every", 15*time.Second, "member: the time between two visits to the other member")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	complete.Flags(flag.CommandLine) // the shell's completion (D337)
 	flag.Parse()

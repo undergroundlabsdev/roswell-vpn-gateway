@@ -1,15 +1,15 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Configuration text</h1>
-  <p class="lead">The whole configuration as text, for experienced admins.</p></div></div>
+  <p class="lead">All of the configuration as text, for experienced admins.</p></div></div>
 {{template "notes" .}}
-{{if .Pending}}<p class="note warn">The candidate differs from the running configuration. It takes effect at the next commit.</p>
-{{else}}<p class="muted">The candidate is the same as the running configuration.</p>{{end}}
+{{if .Pending}}<p class="note warn">The candidate configuration is different from the running configuration. It takes effect at the next commit.</p>
+{{else}}<p class="muted">The candidate configuration is the same as the running configuration.</p>{{end}}
 
 <form method="post" action="/config">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="text">Candidate configuration</label>
   <textarea class="big" id="text" name="text" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not .CanWrite}} readonly{{end}}>{{.Text}}</textarea>
-  <p class="hint">Pre-shared keys are shown as <code>********</code>. Leave that in place to keep a key, or type a new one. A key that is kept stays only for the peer addresses and identities it was entered for.</p>
+  <p class="hint">The page shows pre-shared keys as <code>********</code>. To keep a key, do not change these characters. To change a key, type a new key. A key that you keep stays only for the peer addresses and identities that it was entered for.</p>
   {{if .CanWrite}}
   {{if .AskPassword}}<label for="password">Password of your account</label>
   <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" autofocus>{{end}}
@@ -18,6 +18,6 @@
     <button class="quiet" type="submit" name="action" value="commit">Save and commit</button>
     <button class="danger right" type="submit" name="action" value="discard">Discard</button>
   </div>
-  {{else}}<p class="muted">Your role may read the configuration, not change it.</p>{{end}}
+  {{else}}<p class="muted">Your role can read the configuration but cannot change it.</p>{{end}}
 </form>
 {{template "bottom" .}}

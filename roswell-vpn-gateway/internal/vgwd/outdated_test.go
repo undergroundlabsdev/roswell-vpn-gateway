@@ -39,7 +39,7 @@ func TestAnOutdatedChangeIsRefused(t *testing.T) {
 		"an older page, changed by itself":     {control.Request{By: "alice", Base: now, Seen: first}, ""},
 		"an older page, changed by another":    {control.Request{By: "bob", Base: now, Seen: first}, "somebody else changed the configuration meanwhile (alice)"},
 		"read before another's change":         {control.Request{By: "bob", Base: first}, "somebody else changed the configuration meanwhile (alice)"},
-		"read before a change of one's own":    {control.Request{By: "alice", Base: first}, "in another window or at the same moment"},
+		"read before a change of one's own":    {control.Request{By: "alice", Base: first}, "in a different window or at the same time"},
 		"root's, read before another's change": {control.Request{Root: true, By: "gf", Base: first}, "(alice)"},
 	} {
 		resp, old := d.outdated(c.req)

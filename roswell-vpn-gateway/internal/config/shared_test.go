@@ -132,7 +132,7 @@ gateways:
 `
 
 func TestEachGatewaySeesTheCommonPartWithItsOwnValues(t *testing.T) {
-	if _, err := Parse([]byte(twoGateways)); err == nil || !strings.Contains(err.Error(), "holds 2 gateways") {
+	if _, err := Parse([]byte(twoGateways)); err == nil || !strings.Contains(err.Error(), "has 2 gateways") {
 		t.Fatalf("a file of two gateways read without saying whose view: %v", err)
 	}
 	a, err := ParseFor([]byte(twoGateways), gw1, "roswell-gw1")
@@ -287,12 +287,12 @@ func TestProblemsOfTheWholeFile(t *testing.T) {
 		// a fault in the other gateway's part is told with its name
 		"      - {name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.2}|      - {name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.77}": "Gateway roswell-gw2, VPN Connection site-b: local address 192.0.2.77 is not an address of OUT-0001",
 		// values in the wrong part of the file
-		"  - {label: OUT-0001}\n|  - {label: OUT-0001, addresses: [192.0.2.9/24]}\n":                                                                                         "Interface OUT-0001: its addresses, gateways and MTU belongs in a gateway's section",
-		"  - {name: VR-01}\n|  - {name: VR-01, static_routes: [{destination: 10.9.0.0/16, next_hop: discard}]}\n":                                                            "Virtual Router VR-01: its static routes, BGP and OSPF belongs in a gateway's section",
+		"  - {label: OUT-0001}\n|  - {label: OUT-0001, addresses: [192.0.2.9/24]}\n":                                                                                         "Interface OUT-0001: its addresses, gateways and MTU must be in the section of a gateway",
+		"  - {name: VR-01}\n|  - {name: VR-01, static_routes: [{destination: 10.9.0.0/16, next_hop: discard}]}\n":                                                            "Virtual Router VR-01: its static routes, BGP and OSPF must be in the section of a gateway",
 		"      - {name: same-size, type: static, real: 10.201.20.0/24, seen_as: 10.250.20.0/24}|      - {name: hid, type: port, real: 10.201.20.0/24, seen_as: 169.254.1.1}": "a rule that hides a network behind one address names an address of one gateway",
 		"      - {id: 1, addresses: [169.254.2.1/30]}|      - {id: 7, addresses: [169.254.2.1/30]}":                                                                          "Gateway roswell-gw2: its section has Tunnel Interface TUN-0007, which the configuration does not have",
 		// the two ends of one VPN Connection must not name themselves alike
-		"      - {name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.2}|      - {name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.2, local_id: {type: ipv4, value: 192.0.2.1}}": "gateways roswell-gw1 and roswell-gw2 would both give the local ID 192.0.2.1",
+		"      - {name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.2}|      - {name: site-b, outside_interface: OUT-0001, local_address: 192.0.2.2, local_id: {type: ipv4, value: 192.0.2.1}}": "gateways roswell-gw1 and roswell-gw2 both give the local ID 192.0.2.1",
 	} {
 		from, to, _ := strings.Cut(change, "|")
 		if !strings.Contains(twoGateways, from) {
@@ -403,7 +403,7 @@ gateways:
 		"addresses: [172.30.10.111/24]|addresses: [172.30.10.111]":     "prefix length",
 		"gateways: [172.30.10.1]|gateways: [10.31.0.1]":                "not in a subnet",
 		"gateways: [172.30.10.1]|gateways: [172.30.10.1, 172.30.10.2]": "more than one default route",
-		"destination: 10.99.0.0/16|destination: 0.0.0.0/0":             "set as the default route",
+		"destination: 10.99.0.0/16|destination: 0.0.0.0/0":             "set a default route as the default route",
 		"destination: 10.99.0.0/16|destination: 10.99.0.1/16":          "host bits",
 		"gateway: 172.30.10.9|gateway: fd00::9":                        "other address family",
 		"dns_servers: [172.31.10.31]|dns_servers: [dns.example]":       "name server",
@@ -476,7 +476,7 @@ func TestEveryCommonListIsCarried(t *testing.T) {
 // not taken for a file in another format.
 func TestSyntaxNamesTheLine(t *testing.T) {
 	err := Syntax([]byte("schema_version: 2\nvpn_connections:\n  - name: a\n    comment: off: no ML-KEM here\n"))
-	if err == nil || !strings.Contains(err.Error(), "line 4") || !strings.Contains(err.Error(), "must stand in quotes") {
+	if err == nil || !strings.Contains(err.Error(), "line 4") || !strings.Contains(err.Error(), `put a value that contains ": " (a comment, for example) in quotes`) {
 		t.Fatalf("%v", err)
 	}
 	if err := Syntax([]byte("schema_version: 2\nvpn_connections:\n  - name: a\n    comment: \"off: no ML-KEM here\"\n")); err != nil {
@@ -537,7 +537,7 @@ gateways:
 	// What is refused: a name that is none, the same certificate twice.
 	for change, want := range map[string]string{
 		"classical: web-gw1|classical: ../x": "is not the name of a certificate",
-		"mldsa: web-pq|mldsa: web-gw1":       "is chosen twice",
+		"mldsa: web-pq|mldsa: web-gw1":       "is selected two times",
 	} {
 		parts := strings.SplitN(change, "|", 2)
 		c, _ := ParseFor([]byte(strings.Replace(file, parts[0], parts[1], 1)), gw1, "gw1")

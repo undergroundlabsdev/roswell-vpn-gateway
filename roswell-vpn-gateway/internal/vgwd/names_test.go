@@ -255,7 +255,7 @@ func TestCommitLookupIsBounded(t *testing.T) {
 	if got := remoteAddrs(f); got != "198.51.100.7" {
 		t.Fatalf("remote_addrs = %q", got)
 	}
-	if !strings.Contains(strings.Join(report, "\n"), "peer host name siteb.example.net did not resolve; its last known address is used") {
+	if !strings.Contains(strings.Join(report, "\n"), "peer host name siteb.example.net did not resolve. If the gateway has a last known address for it, the gateway uses that address") {
 		t.Fatalf("%q", report)
 	}
 }

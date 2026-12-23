@@ -36,7 +36,7 @@ func TestTroubleshootingPages(t *testing.T) {
 	body := get("/troubleshooting/ping")
 	has("ping", body, "<h1>Troubleshooting</h1>", `<svg class="icon"><use href="#i-pulse"/></svg>Troubleshooting</a>`, `<a href="/troubleshooting/ping" aria-current="page">Ping</a>`,
 		`<a href="/troubleshooting/capture">Packet Capture</a>`, "<option>Management</option><option>VR-01</option><option>OUT-0001</option>", `name="count" type="text" inputmode="numeric" value="5"`,
-		"Range: 1 to 20.", "Range: 1 to 65507.", `name="no_fragment" value="1" data-seg-yes`, `<button type="submit">Ping</button>`)
+		"The range is 1 to 20.", "The range is 1 to 65507.", `name="no_fragment" value="1" data-seg-yes`, `<button type="submit">Ping</button>`)
 	if strings.Contains(body, "<h2>Result</h2>") {
 		t.Error("a result before the tool ran")
 	}
@@ -50,7 +50,7 @@ func TestTroubleshootingPages(t *testing.T) {
 		t.Error("a refused ping")
 	}
 	api.gone = ""
-	if w := post("/troubleshooting/ping", url.Values{"instance": {"VR-01"}, "target": {"10.0.0.1"}, "count": {"many"}}); !strings.Contains(w.Body.String(), "The count is a number.") || api.gone != "" {
+	if w := post("/troubleshooting/ping", url.Values{"instance": {"VR-01"}, "target": {"10.0.0.1"}, "count": {"many"}}); !strings.Contains(w.Body.String(), "The count must be a number that is 1 or more.") || api.gone != "" {
 		t.Errorf("a count that is no number: sent %q", api.gone)
 	}
 	post("/troubleshooting/traceroute", url.Values{"instance": {"OUT-0001"}, "target": {"192.0.2.3"}, "probe": {"icmp"}})
@@ -70,7 +70,7 @@ func TestTroubleshootingPages(t *testing.T) {
 	has("no route", get("/troubleshooting/route?instance=VR-01&target=8.8.8.8"), "<strong>No route to 8.8.8.8 in VR-01.</strong>Network is unreachable")
 
 	body = get("/troubleshooting/ike-log")
-	has("the IKE log", body, "<option>site-b</option>", "Range: 1 to 2000.")
+	has("the IKE log", body, "<option>site-b</option>", "The range is 1 to 2000.")
 	if strings.Contains(body, "<h2>Log</h2>") {
 		t.Error("a log before one was asked for")
 	}
@@ -80,8 +80,8 @@ func TestTroubleshootingPages(t *testing.T) {
 	}
 
 	// The capture: the one kept is shown, run, downloaded and deleted.
-	has("the capture", get("/troubleshooting/capture"), `<option value="TUN-0001">TUN-0001 (VR-01)</option>`, "Range: 1 to 1000.", "Range: 1 to 60.", "<h2>Capture</h2>", "2026-11-16 17:38:33", "<code>icmp</code>", "424 bytes",
-		"ICMP echo request", "The first 200 packets; the file has them all.", `<a class="button" href="/troubleshooting/capture/file">Download pcap</a>`, `name="action" value="delete">Delete</button>`)
+	has("the capture", get("/troubleshooting/capture"), `<option value="TUN-0001">TUN-0001 (VR-01)</option>`, "The range is 1 to 1000.", "The range is 1 to 60.", "<h2>Capture</h2>", "2026-11-16 17:38:33", "<code>icmp</code>", "424 bytes",
+		"ICMP echo request", "This shows the first 200 packets. The file has all the packets.", `<a class="button" href="/troubleshooting/capture/file">Download pcap</a>`, `name="action" value="delete">Delete</button>`)
 	post("/troubleshooting/capture", url.Values{"action": {"run"}, "interface": {"TUN-0001"}, "filter": {"icmp"}, "packets": {"4"}, "seconds": {"9"}})
 	if api.gone != `POST /api/v1/troubleshooting/capture {"filter":"icmp","interface":"TUN-0001","packets":4,"seconds":9}` {
 		t.Errorf("capture sent %s", api.gone)
@@ -106,7 +106,7 @@ func TestTroubleshootingPages(t *testing.T) {
 	api.role = "read-only"
 	api.gone = ""
 	for _, tab := range []string{"ping", "traceroute", "capture"} {
-		if body := get("/troubleshooting/" + tab); !strings.Contains(body, "Your role may not run this tool.") || strings.Contains(body, `<form method="post" action="/troubleshooting/`) || strings.Contains(body, "<h2>Capture</h2>") {
+		if body := get("/troubleshooting/" + tab); !strings.Contains(body, "Your role cannot run this tool.") || strings.Contains(body, `<form method="post" action="/troubleshooting/`) || strings.Contains(body, "<h2>Capture</h2>") {
 			t.Errorf("read-only on %s", tab)
 		}
 	}

@@ -147,7 +147,7 @@ func TestAccessRequest(t *testing.T) {
 	var un *Unreachable
 	// An accept from somebody who does not know the secret is thrown away.
 	s.set(func() { s.forge = true })
-	if _, _, err := Check(set, "nobody", "x"); !errors.As(err, &un) || !strings.Contains(un.Detail, "authenticator is not right") {
+	if _, _, err := Check(set, "nobody", "x"); !errors.As(err, &un) || !strings.Contains(un.Detail, "authenticator is not correct") {
 		t.Fatalf("a forged accept: %v", err)
 	}
 	s.set(func() { s.forge = false })

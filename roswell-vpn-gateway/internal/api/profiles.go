@@ -153,7 +153,7 @@ func builtinName(w http.ResponseWriter, kind, name string, builtins []string) bo
 	if !slices.Contains(builtins, name) {
 		return false
 	}
-	reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{kind + " " + name + ": this is the name of a built-in profile; give the copy a name of its own"}})
+	reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{kind + " " + name + ": this is the name of a built-in profile. Give the copy a different name"}})
 	return true
 }
 
@@ -168,7 +168,7 @@ func (s *Server) ikeProfilePut(w http.ResponseWriter, r *http.Request, sess *ses
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	var builtins []string
@@ -214,7 +214,7 @@ func (s *Server) ipsecProfilePut(w http.ResponseWriter, r *http.Request, sess *s
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	var builtins []string
@@ -281,7 +281,7 @@ func (s *Server) profileDelete(kind string) func(http.ResponseWriter, *http.Requ
 			found, c.IPsecProfiles = len(kept) != len(c.IPsecProfiles), kept
 		}
 		if !found {
-			fail(w, http.StatusNotFound, "not_found", "no profile of that name; a built-in profile cannot be deleted")
+			fail(w, http.StatusNotFound, "not_found", "there is no profile with that name. You cannot delete a built-in profile")
 			return
 		}
 		s.store(w, r, sess, c)

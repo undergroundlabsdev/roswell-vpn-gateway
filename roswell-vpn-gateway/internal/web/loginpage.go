@@ -137,9 +137,9 @@ func (s *Server) loginPageSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Query().Get("done") {
 	case "saved":
-		p.Notice = "Saved. The login page shows it now."
+		p.Notice = "The change is saved. The login page shows it now."
 	case "notice":
-		p.Notice = "Saved to the candidate. The login page shows it after a commit."
+		p.Notice = "The change is saved to the candidate configuration. The login page shows it after you commit."
 	}
 	p.Brand = s.brandEdit(tok)
 	s.render(w, http.StatusOK, "loginpage.html", p)
@@ -166,7 +166,7 @@ func (s *Server) loginPagePost(w http.ResponseWriter, r *http.Request) {
 	case "image-upload":
 		file, _, ferr := r.FormFile("file")
 		if ferr != nil {
-			p.Error = "Choose a picture file first. It may be up to 3 MB for the background and 1 MB for the logo."
+			p.Error = "Select a picture file first. The maximum size is 3 MB for the background and 1 MB for the logo."
 			break
 		}
 		data, rerr := io.ReadAll(file)
@@ -177,7 +177,7 @@ func (s *Server) loginPagePost(w http.ResponseWriter, r *http.Request) {
 		}
 		status, err = s.API.Do("PUT", "/api/v1/login-page/image/"+which, tok, map[string]string{"data": base64.StdEncoding.EncodeToString(data)}, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	switch {

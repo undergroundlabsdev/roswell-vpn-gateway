@@ -79,11 +79,11 @@ var kinds = map[string]string{
 }
 
 // Kinds names the kinds that are taken, for a person.
-const Kinds = "Ed25519, ECDSA, RSA of 3072 bits or more, or one on a security key (FIDO)"
+const Kinds = "Ed25519, ECDSA, RSA of 3072 bits or more, or a key on a security key (FIDO)"
 
 var (
-	errPrivate = errors.New("this is a private key, which must never leave your computer: give the public key, the one line in the file whose name ends in .pub")
-	errOne     = errors.New("give one public key, in one line")
+	errPrivate = errors.New("this is a private key. A private key must never leave your computer. Give the public key: the one line in the file with a name that ends in .pub")
+	errOne     = errors.New("give only one public key, on one line")
 )
 
 // looksLikeType reports whether a word is the type of some key, of those
@@ -109,9 +109,9 @@ func Parse(text string) (Key, error) {
 	case strings.Contains(text, "PRIVATE KEY") || strings.Contains(text, "PuTTY-User-Key-File"):
 		return Key{}, errPrivate
 	case strings.Contains(text, "BEGIN SSH2 PUBLIC KEY"):
-		return Key{}, errors.New("this is the SSH2 form of a public key; give the one-line form, which \"ssh-keygen -i -f <file>\" prints, or PuTTYgen shows as \"Public key for pasting into OpenSSH\"")
+		return Key{}, errors.New("this is the SSH2 format of a public key. Give the one-line format. \"ssh-keygen -i -f <file>\" prints it, and PuTTYgen shows it as \"Public key for pasting into OpenSSH\"")
 	case strings.Contains(text, "BEGIN PUBLIC KEY"), strings.Contains(text, "BEGIN CERTIFICATE"):
-		return Key{}, errors.New("this is not an SSH public key: give the one line that begins with ssh-ed25519, ssh-rsa or ecdsa-sha2-")
+		return Key{}, errors.New("this is not an SSH public key. Give the one line that begins with ssh-ed25519, ssh-rsa or ecdsa-sha2-")
 	case strings.ContainsAny(text, "\r\n"):
 		return Key{}, errOne
 	case len(text) > MaxLine:
@@ -121,26 +121,26 @@ func Parse(text string) (Key, error) {
 	if !looksLikeType(f[0]) {
 		for _, w := range f[1:] {
 			if looksLikeType(w) {
-				return Key{}, errors.New("options before the key are not taken: give the key alone, from its type on (ssh-ed25519, ssh-rsa, ...)")
+				return Key{}, errors.New("options before the key are not taken. Give only the key, from its type to the end (for example ssh-ed25519 or ssh-rsa)")
 			}
 		}
-		return Key{}, errors.New("this is not a public key: it begins with its type, such as ssh-ed25519, ssh-rsa or ecdsa-sha2-nistp256")
+		return Key{}, errors.New("this is not a public key. A public key begins with its type, for example ssh-ed25519, ssh-rsa or ecdsa-sha2-nistp256")
 	}
 	k := Key{Type: f[0]}
 	curve, known := kinds[k.Type]
 	switch {
 	case strings.Contains(k.Type, "-cert-v01@"):
-		return Key{}, errors.New("this is an SSH certificate; give the public key itself")
+		return Key{}, errors.New("this is an SSH certificate. Give the public key")
 	case k.Type == "ssh-dss":
-		return Key{}, errors.New("DSA keys are too weak; give one of these kinds: " + Kinds)
+		return Key{}, errors.New("DSA keys are too weak. Give one of these types of key: " + Kinds)
 	case !known:
-		return Key{}, fmt.Errorf("keys of the type %s are not taken; give one of these kinds: %s", Comment(k.Type), Kinds)
+		return Key{}, fmt.Errorf("keys of the type %s are not taken. Give one of these types of key: %s", Comment(k.Type), Kinds)
 	case len(f) < 2:
-		return Key{}, errors.New("the key itself is missing after its type")
+		return Key{}, errors.New("the key is missing after its type")
 	}
 	var err error
 	if k.Blob, err = base64.StdEncoding.Strict().DecodeString(f[1]); err != nil {
-		return Key{}, errors.New("the key is not whole: copy the line again, from its first to its last character")
+		return Key{}, errors.New("the key is not whole. Copy the line again, from its first character to its last character")
 	}
 	if k.What, err = check(k.Type, curve, k.Blob); err != nil {
 		return Key{}, err
@@ -152,7 +152,7 @@ func Parse(text string) (Key, error) {
 // check looks into the key: it must be of the type the line says, whole,
 // and strong enough.
 func check(typ, curve string, blob []byte) (string, error) {
-	broken := errors.New("the key is not whole, or not what its type says: copy the line again, from its first to its last character")
+	broken := errors.New("the key is not whole, or it is not of the type that it shows. Copy the line again, from its first character to its last character")
 	rest := blob
 	next := func() []byte {
 		if len(rest) < 4 {
@@ -180,10 +180,10 @@ func check(typ, curve string, blob []byte) (string, error) {
 			return "", broken
 		}
 		if n.BitLen() < MinRSA {
-			return "", fmt.Errorf("an RSA key of %d bits is too weak: %d bits at least, or better an Ed25519 key (ssh-keygen -t ed25519)", n.BitLen(), MinRSA)
+			return "", fmt.Errorf("an RSA key of %d bits is too weak. Use at least %d bits, or, better, an Ed25519 key (ssh-keygen -t ed25519)", n.BitLen(), MinRSA)
 		}
 		if n.BitLen() > maxRSA {
-			return "", fmt.Errorf("an RSA key of %d bits is longer than SSH takes", n.BitLen())
+			return "", fmt.Errorf("an RSA key of %d bits is longer than SSH accepts", n.BitLen())
 		}
 		what = fmt.Sprintf("RSA, %d bits", n.BitLen())
 	case curve != "":

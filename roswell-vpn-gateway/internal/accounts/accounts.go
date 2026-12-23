@@ -57,8 +57,8 @@ const (
 var (
 	ErrLogin    = errors.New("login failed")
 	ErrExists   = errors.New("an account with that name exists already")
-	ErrNotFound = errors.New("no account with that name")
-	ErrLast     = errors.New("this is the last superuser account; it cannot be removed")
+	ErrNotFound = errors.New("an account with that name does not exist")
+	ErrLast     = errors.New("this is the last superuser account. It cannot be removed")
 )
 
 var reName = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,31}$`)
@@ -253,7 +253,7 @@ func CheckPassword(p string) error {
 // enrols one.
 func (s *Store) Create(name, role, password string) error {
 	if !reName.MatchString(name) {
-		return errors.New("the name must start with a lower-case letter and hold lower-case letters, digits, dot, dash and underscore, 32 at most")
+		return errors.New("the name must start with a lower-case letter. It can contain only lower-case letters, digits, dots, dashes and underscores. The maximum length is 32 characters")
 	}
 	if !validRole(role) {
 		return fmt.Errorf("unknown role %q", role)
@@ -281,7 +281,7 @@ func (s *Store) Create(name, role, password string) error {
 }
 
 // ErrExternal: the account's password and role are a directory's.
-var ErrExternal = errors.New("this admin is known to a server outside the gateway: the password and the role are set there")
+var ErrExternal = errors.New("a server outside the gateway knows this admin. The password and the role are set on that server")
 
 // External records an admin a directory has just accepted, with the role
 // it gave (D279): a new account without a password, or the role of the
@@ -289,7 +289,7 @@ var ErrExternal = errors.New("this admin is known to a server outside the gatewa
 // it is, and is an error here: such a name is never asked of a directory.
 func (s *Store) External(name, role, source string) (Account, error) {
 	if !reExternal.MatchString(name) {
-		return Account{}, errors.New("the name holds characters, or is longer, than an admin's name can be here")
+		return Account{}, errors.New("the name contains characters that an admin name cannot contain, or the name is too long")
 	}
 	if !validRole(role) || source == "" {
 		return Account{}, fmt.Errorf("unknown role %q", role)
@@ -497,7 +497,7 @@ func (s *Store) CheckCode(name, code, source string) error {
 		return ErrLogin
 	}
 	if !r.MFA || len(r.secret) == 0 {
-		return errors.New("no second factor is enrolled")
+		return errors.New("the account has no second factor")
 	}
 	undo, err := s.try(name, source)
 	if err != nil {
@@ -579,10 +579,10 @@ func (s *Store) StartEnrolment(name string) ([]byte, error) {
 
 // Errors of ConfirmEnrolment.
 var (
-	ErrEnrolCode = errors.New("that code is not right; check the time on both devices and try again")
+	ErrEnrolCode = errors.New("the code is not correct. Make sure that the two devices show the same time, then try again")
 	// ErrEnrolOver: the secret was replaced or put in force by another login
 	// since it was shown to this one.
-	ErrEnrolOver = errors.New("the second factor was set up by another login meanwhile; log in again")
+	ErrEnrolOver = errors.New("another login set up the second factor during this login. Log in again")
 )
 
 // ConfirmEnrolment puts the second factor in force once the admin has

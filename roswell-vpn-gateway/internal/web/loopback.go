@@ -28,7 +28,7 @@ func (s *Server) loopbacksPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	if only := r.URL.Query().Get("tag"); only != "" {
@@ -116,7 +116,7 @@ func (s *Server) loopbackPost(w http.ResponseWriter, r *http.Request) {
 	case "save":
 		status, err = s.API.Do("PUT", path, tok, edit, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {

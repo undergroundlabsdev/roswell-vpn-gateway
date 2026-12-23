@@ -121,7 +121,7 @@ func (c *Config) SuperuserParts(o *Config) []string {
 		out = append(out, "the login notice")
 	}
 	if !maps.Equal(c.LoginImages, o.LoginImages) {
-		out = append(out, "the login page's pictures")
+		out = append(out, "the pictures of the login page")
 	}
 	// A backup is a gateway bundle, with the gateway's keys (D320).
 	if !same(c.Backups, o.Backups) {
@@ -225,43 +225,43 @@ func (c *Config) validateAdminAuth(ps *problems) {
 	l := c.AdminAuth.LDAP
 	const where = "LDAP authentication"
 	if len(l.Servers) > 4 {
-		ps.add(where, "at most 4 servers")
+		ps.add(where, "the maximum is 4 servers")
 	}
 	seen := map[string]bool{}
 	for _, s := range l.Servers {
 		if !ldapServerOK(s) {
-			ps.add(where, "server %q is not a host name or an address, with a port after a colon when it is not the usual one (an IPv6 address with a port stands in brackets)", s)
+			ps.add(where, "server %q is not a host name or an address. If the port is not the usual port, put it after a colon. Put an IPv6 address with a port in brackets", s)
 		}
 		if seen[lower(s)] {
-			ps.add(where, "server %s is named twice", s)
+			ps.add(where, "server %s is given two times", s)
 		}
 		seen[lower(s)] = true
 	}
 	if s := l.SecurityOf(); s != LDAPS && s != LDAPStartTLS {
-		ps.add(where, "the connection is protected by ldaps or starttls")
+		ps.add(where, "the connection must use ldaps or starttls")
 	}
 	if l.TrustedCA != "" && !pkiName.MatchString(l.TrustedCA) {
 		ps.add(where, "%q is not the name of a trusted CA", l.TrustedCA)
 	}
 	if (l.BindDN == "") != (l.BindPassword == "") {
-		ps.add(where, "the account to search with needs both its distinguished name and its password, or neither")
+		ps.add(where, "give the distinguished name and the password of the search account, or give neither of them")
 	}
 	if l.BindDN != "" && !ldapDN.MatchString(l.BindDN) {
-		ps.add(where, "the account to search with is not a distinguished name such as cn=gateway,ou=services,dc=example,dc=com")
+		ps.add(where, "the search account is not a distinguished name, such as cn=gateway,ou=services,dc=example,dc=com")
 	}
 	if len(l.BindPassword) > 256 {
-		ps.add(where, "the password of the account to search with may have up to 256 characters")
+		ps.add(where, "the password of the search account can have up to 256 characters")
 	}
 	if l.BaseDN != "" && !ldapDN.MatchString(l.BaseDN) {
-		ps.add(where, "the base is not a distinguished name such as dc=example,dc=com")
+		ps.add(where, "the base is not a distinguished name, such as dc=example,dc=com")
 	}
 	if !ldapAttr.MatchString(l.LoginAttributeOf()) {
-		ps.add(where, "the login attribute is an attribute name such as uid or sAMAccountName")
+		ps.add(where, "the login attribute must be an attribute name, such as uid or sAMAccountName")
 	}
 	groups := map[string]bool{}
 	for _, r := range l.Roles {
 		if !ldapDN.MatchString(r.Group) {
-			ps.add(where, "group %q is not a distinguished name such as cn=vpn-admins,ou=groups,dc=example,dc=com", r.Group)
+			ps.add(where, "group %q is not a distinguished name, such as cn=vpn-admins,ou=groups,dc=example,dc=com", r.Group)
 		}
 		if groups[lower(r.Group)] {
 			ps.add(where, "group %s has two roles", r.Group)
@@ -272,21 +272,21 @@ func (c *Config) validateAdminAuth(ps *problems) {
 			ok = ok || r.Role == known
 		}
 		if !ok {
-			ps.add(where, "group %s: the role is one of %s", r.Group, strings.Join(AdminRoles, ", "))
+			ps.add(where, "group %s: the role must be one of %s", r.Group, strings.Join(AdminRoles, ", "))
 		}
 	}
 	if len(l.Roles) > 64 {
-		ps.add(where, "at most 64 groups")
+		ps.add(where, "the maximum is 64 groups")
 	}
 	if l.Enabled {
 		if len(l.Servers) == 0 {
-			ps.add(where, "is enabled without a server: name one, or disable it")
+			ps.add(where, "it is enabled, but it has no server. Add a server or disable it")
 		}
 		if l.BaseDN == "" {
-			ps.add(where, "is enabled without a base to search below")
+			ps.add(where, "it is enabled, but it has no base for the search")
 		}
 		if len(l.Roles) == 0 {
-			ps.add(where, "is enabled without a group that gives a role, so nobody of the directory could log in: add one, or disable it")
+			ps.add(where, "it is enabled, but no group gives a role. Thus no account of the directory can log in. Add a group or disable it")
 		}
 	}
 }
@@ -420,28 +420,28 @@ func (c *Config) validateRADIUS(ps *problems) {
 	r := c.AdminAuth.RADIUS
 	const where = "RADIUS authentication"
 	if len(r.Servers) > 4 {
-		ps.add(where, "at most 4 servers")
+		ps.add(where, "the maximum is 4 servers")
 	}
 	seen := map[string]bool{}
 	for _, s := range r.Servers {
 		if !ldapServerOK(s) {
-			ps.add(where, "server %q is not a host name or an address, with a port after a colon when it is not 1812 (an IPv6 address with a port stands in brackets)", s)
+			ps.add(where, "server %q is not a host name or an address. If the port is not 1812, put it after a colon. Put an IPv6 address with a port in brackets", s)
 		}
 		if seen[lower(s)] {
-			ps.add(where, "server %s is named twice", s)
+			ps.add(where, "server %s is given two times", s)
 		}
 		seen[lower(s)] = true
 	}
 	if r.Secret != "" && r.Secret != Redacted && !radiusSecret.MatchString(r.Secret) {
-		ps.add(where, "the shared secret has 8 to 128 characters, without spaces")
+		ps.add(where, "the shared secret must have 8 to 128 characters and no spaces")
 	}
 	if a := r.RoleAttributeOf(); a != RADIUSFilterID && a != RADIUSClass {
-		ps.add(where, "the role attribute is filter-id or class")
+		ps.add(where, "the role attribute must be filter-id or class")
 	}
 	values := map[string]bool{}
 	for _, m := range r.Roles {
 		if !radiusValue.MatchString(m.Value) {
-			ps.add(where, "value %q of the role attribute: up to 128 characters, none at its ends a space", m.Value)
+			ps.add(where, "value %q of the role attribute: it can have up to 128 characters. It must not start or end with a space", m.Value)
 		}
 		if values[m.Value] {
 			ps.add(where, "value %s has two roles", m.Value)
@@ -452,21 +452,21 @@ func (c *Config) validateRADIUS(ps *problems) {
 			ok = ok || m.Role == known
 		}
 		if !ok {
-			ps.add(where, "value %s: the role is one of %s", m.Value, strings.Join(AdminRoles, ", "))
+			ps.add(where, "value %s: the role must be one of %s", m.Value, strings.Join(AdminRoles, ", "))
 		}
 	}
 	if len(r.Roles) > 64 {
-		ps.add(where, "at most 64 values")
+		ps.add(where, "the maximum is 64 values")
 	}
 	if r.Enabled {
 		if len(r.Servers) == 0 {
-			ps.add(where, "is enabled without a server: name one, or disable it")
+			ps.add(where, "it is enabled, but it has no server. Add a server or disable it")
 		}
 		if r.Secret == "" {
-			ps.add(where, "is enabled without the shared secret")
+			ps.add(where, "it is enabled, but it has no shared secret")
 		}
 		if len(r.Roles) == 0 {
-			ps.add(where, "is enabled without a value that gives a role, so nobody of the server could log in: add one, or disable it")
+			ps.add(where, "it is enabled, but no value gives a role. Thus no account of the server can log in. Add a value or disable it")
 		}
 	}
 }
@@ -553,31 +553,31 @@ func (c *Config) validateTACACS(ps *problems) {
 	t := c.AdminAuth.TACACS
 	const where = "TACACS+ authentication"
 	if len(t.Servers) > 4 {
-		ps.add(where, "at most 4 servers")
+		ps.add(where, "the maximum is 4 servers")
 	}
 	seen := map[string]bool{}
 	for _, s := range t.Servers {
 		if !ldapServerOK(s) {
-			ps.add(where, "server %q is not a host name or an address, with a port after a colon when it is not 49 (an IPv6 address with a port stands in brackets)", s)
+			ps.add(where, "server %q is not a host name or an address. If the port is not 49, put it after a colon. Put an IPv6 address with a port in brackets", s)
 		}
 		if seen[lower(s)] {
-			ps.add(where, "server %s is named twice", s)
+			ps.add(where, "server %s is given two times", s)
 		}
 		seen[lower(s)] = true
 	}
 	if t.Secret != "" && t.Secret != Redacted && !radiusSecret.MatchString(t.Secret) {
-		ps.add(where, "the shared key has 8 to 128 characters, without spaces")
+		ps.add(where, "the shared key must have 8 to 128 characters and no spaces")
 	}
 	if !tacacsName.MatchString(t.ServiceOf()) {
-		ps.add(where, "the service is a name such as shell: letters, digits, and . _ : -")
+		ps.add(where, "the service must be a name, such as shell. It can have letters, digits and . _ : -")
 	}
 	if !tacacsName.MatchString(t.RoleAttributeOf()) {
-		ps.add(where, "the role attribute is a name such as priv-lvl: letters, digits, and . _ : -")
+		ps.add(where, "the role attribute must be a name, such as priv-lvl. It can have letters, digits and . _ : -")
 	}
 	values := map[string]bool{}
 	for _, m := range t.Roles {
 		if !radiusValue.MatchString(m.Value) {
-			ps.add(where, "value %q of the role attribute: up to 128 characters, none at its ends a space", m.Value)
+			ps.add(where, "value %q of the role attribute: it can have up to 128 characters. It must not start or end with a space", m.Value)
 		}
 		if values[m.Value] {
 			ps.add(where, "value %s has two roles", m.Value)
@@ -588,21 +588,21 @@ func (c *Config) validateTACACS(ps *problems) {
 			ok = ok || m.Role == known
 		}
 		if !ok {
-			ps.add(where, "value %s: the role is one of %s", m.Value, strings.Join(AdminRoles, ", "))
+			ps.add(where, "value %s: the role must be one of %s", m.Value, strings.Join(AdminRoles, ", "))
 		}
 	}
 	if len(t.Roles) > 64 {
-		ps.add(where, "at most 64 values")
+		ps.add(where, "the maximum is 64 values")
 	}
 	if t.Enabled {
 		if len(t.Servers) == 0 {
-			ps.add(where, "is enabled without a server: name one, or disable it")
+			ps.add(where, "it is enabled, but it has no server. Add a server or disable it")
 		}
 		if t.Secret == "" {
-			ps.add(where, "is enabled without the shared key")
+			ps.add(where, "it is enabled, but it has no shared key")
 		}
 		if len(t.Roles) == 0 {
-			ps.add(where, "is enabled without a value that gives a role, so nobody of the server could log in: add one, or disable it")
+			ps.add(where, "it is enabled, but no value gives a role. Thus no account of the server can log in. Add a value or disable it")
 		}
 	}
 }

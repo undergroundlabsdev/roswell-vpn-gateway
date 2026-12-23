@@ -31,14 +31,14 @@ func CheckIKEID(id model.ID) string {
 	}
 	for _, r := range id.Value {
 		if r < 0x20 || r == 0x7f {
-			return "it holds a control character (a line break, a tab)"
+			return "it contains a control character, for example a line break or a tab"
 		}
 		if strings.ContainsRune("\"{}#\\", r) {
-			return fmt.Sprintf("it holds %q, which an identity cannot have here", r)
+			return fmt.Sprintf("it contains %q. An identity cannot have this character here", r)
 		}
 	}
 	if strings.TrimSpace(id.Value) != id.Value {
-		return "it begins or ends with a space"
+		return "it starts or ends with a space"
 	}
 	switch id.Type {
 	case "":
@@ -55,7 +55,7 @@ func CheckIKEID(id model.ID) string {
 	case "email":
 		at := strings.LastIndexByte(id.Value, '@')
 		if at <= 0 || at == len(id.Value)-1 || strings.ContainsRune(id.Value, ' ') {
-			return "an email identity looks like gw1@example.net"
+			return "an email identity must have the format gw1@example.net"
 		}
 	case "dn":
 		if !strings.Contains(id.Value, "=") {

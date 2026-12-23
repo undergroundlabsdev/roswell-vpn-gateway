@@ -110,7 +110,7 @@ func (s *Server) historyLoad(w http.ResponseWriter, r *http.Request) {
 	case status != http.StatusOK || !ans.OK:
 		p.Error = ans.Message
 	default:
-		p.Notice = name + " is the candidate now. It takes effect when committed; discard it to keep what runs."
+		p.Notice = name + " is now the candidate configuration. It takes effect when you commit. To keep the running configuration, discard the candidate configuration."
 	}
 	s.showChanges(w, tok, p)
 }

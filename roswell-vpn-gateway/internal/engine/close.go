@@ -242,13 +242,13 @@ func (e *Engine) closeSAs(ctx context.Context, labels []string, end func(label s
 			case !forced && w == 0:
 				// Not waited for, a close is always forced: one that is
 				// not was over before it was asked for.
-				say("%s, by the IKE daemon or the peer before it was asked to", what)
+				say("%s. The IKE daemon or the peer closed it before the gateway asked", what)
 			case !forced:
-				say("%s; the peer confirmed the delete", what)
+				say("%s. The peer confirmed the delete", what)
 			case w > 0:
-				say("%s; the peer did not answer the delete within %v", what, w)
+				say("%s. The peer did not answer the delete in %v", what, w)
 			default:
-				say("%s, without waiting for the peer", what)
+				say("%s. The gateway did not wait for the peer", what)
 			}
 		}
 	}

@@ -78,27 +78,27 @@
   <form class="gwbar{{if .Over.Other}} other{{end}}" method="post" action="/gateway">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="{{.Here}}">
     <span class="lbl">Gateway</span>
-    <span class="seg" role="group" aria-label="The gateway whose own values are shown and edited">
+    <span class="seg" role="group" aria-label="The gateway whose values you see and change">
       {{range .Over.Members}}<button type="submit" name="gateway" value="{{.UUID}}"{{if eq .UUID $.Over.Editing}} aria-pressed="true"{{else}} aria-pressed="false"{{end}}>{{.Name}}</button>{{end}}
     </span>
-    {{with .Over.Other}}<span class="what">The addresses, routing and local VPN ends shown are those of <strong>{{.Name}}</strong>.
-      So is the status on the Overview and beside each VPN Connection and routing neighbor. Routing tables, the packet filter and the interface hardware on the Interfaces page are those of {{$.Over.OwnName}}, the gateway you are logged in to.</span>
+    {{with .Over.Other}}<span class="what">The addresses, routing and local VPN ends on these pages are those of <strong>{{.Name}}</strong>.
+      The status on the Overview and next to each VPN Connection and routing neighbor is also that of {{.Name}}. The routing tables, the packet filter and the interface hardware on the Interfaces page are those of {{$.Over.OwnName}}. You are logged in to {{$.Over.OwnName}}.</span>
     {{end}}
   </form>{{end}}
   {{if .Over.ConfirmSeconds}}
   <div class="commitbar trial" role="alert">
     <span><strong>Confirm that you can still reach the gateway.</strong> The admin networks or the management addresses and routes changed.
-      Unless someone confirms before {{.Over.ConfirmUntil}} ({{.Over.ConfirmLeft}} from now), the change is undone.</span>
+      If nobody confirms before {{.Over.ConfirmUntil}} ({{.Over.ConfirmLeft}} from now), the gateway undoes the change.</span>
     {{if .CanWrite}}<form class="right" method="post" action="/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="small" type="submit">Confirm</button></form>{{end}}
   </div>{{end}}
   {{if and .Over.Mismatch (ne .Section "mismatch")}}
   <div class="commitbar" role="alert">
-    <span><strong>Configuration mismatch.</strong> The configuration belongs to another gateway, so nothing of it is applied on this one.</span>
+    <span><strong>Configuration mismatch.</strong> The configuration belongs to another gateway. Thus this gateway does not use any part of it.</span>
     <a class="button small right" href="/system/mismatch">Resolve</a>
   </div>{{end}}
   {{if and .Pending (ne .Section "changes")}}
   <div class="commitbar" role="status">
-    <span><strong>Changes are waiting.</strong> Nothing you changed takes effect until it is committed.</span>
+    <span><strong>Changes are waiting.</strong> No change takes effect until it is committed.</span>
     <a class="button small quiet right" href="/changes">Review changes</a>
     {{if .CanWrite}}<form method="post" action="/commit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="small" type="submit">Commit</button></form>{{end}}
   </div>{{end}}
@@ -111,15 +111,15 @@
   <input id="q" name="q" type="search" value="{{.Query}}" data-filter autocomplete="off" spellcheck="false">
   <button class="quiet small nojs" type="submit">Filter</button>
   {{if .Query}}<a class="button quiet small" href="{{.FilterPath}}">Show all</a>{{end}}
-  <span class="muted small">Any word of a line: a name, an address, a state, a label, a tag, a comment.</span>
+  <span class="muted small">Type a word of a line: a name, an address, a state, a label, a tag or a comment.</span>
 </form>
 {{end}}
 {{define "notes"}}
   {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
   {{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
-  {{if .Problems}}<div class="note bad" role="alert"><strong>The candidate has problems and cannot be committed:</strong>
+  {{if .Problems}}<div class="note bad" role="alert"><strong>The candidate configuration has problems. You cannot commit it:</strong>
     <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
-  {{if .Report}}<div class="note ok" role="status"><strong>Committed.</strong><ul>{{range .Report}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  {{if .Report}}<div class="note ok" role="status"><strong>The changes are committed.</strong><ul>{{range .Report}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{end}}
 
 {{define "bottom"}}

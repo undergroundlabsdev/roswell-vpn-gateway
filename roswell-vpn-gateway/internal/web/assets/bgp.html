@@ -18,7 +18,7 @@
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="action" value="switch">
   <fieldset>
     <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}} data-submit><span><strong>Administrative State</strong></span></label>
-    <p class="hint">While it is not enabled, BGP can be set up in full and nothing runs. The switch is saved to the candidate at once.</p>
+    <p class="hint">While BGP is disabled, you can set it up fully and BGP does not run. A change of this switch goes into the candidate configuration immediately.</p>
     <div class="actions nojs"><button class="small quiet" type="submit">Apply</button></div>
   </fieldset>
 </form>{{end}}
@@ -62,7 +62,7 @@
       <tr{{if not $e.Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing/bgp/entry?vr={{$vr}}&amp;kind=network&amp;index={{$i}}"><strong><code>{{$e.Prefix}}</code></strong></a>{{else}}<code>{{$e.Prefix}}</code>{{end}}{{if not $e.Enabled}} <span class="state disabled">disabled</span>{{end}}</td><td>{{$e.Flags "network"}}</td></tr>
     {{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No network.</strong>A network is advertised to the neighbors while it is in the routing table.</div>{{end}}
+  {{else}}<div class="empty"><strong>No network.</strong>BGP advertises a network to the neighbors while the network is in the routing table.</div>{{end}}
   {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing/bgp/entry?vr={{$vr}}&amp;kind=network&amp;new=1">Add network</a></div>{{end}}
 </div>
 {{end}}
@@ -83,9 +83,9 @@
 {{if eq $.Sub "detail"}}{{with $.BGPDetail}}
 <div class="card flush">
   <div class="cardhead"><h2>Detail Routes</h2>
-    <span class="muted small">what is running now, not the candidate · default local preference {{.DefaultLocalPref}}{{if .DefaultMED}} · MED Missing as Worst{{end}}</span></div>
+    <span class="muted small">what runs now, not the candidate configuration · default local preference {{.DefaultLocalPref}}{{if .DefaultMED}} · MED Missing as Worst{{end}}</span></div>
   {{if not .Running}}<div class="empty"><strong>BGP of {{$vr}} is not running.</strong></div>
-  {{else if .Routes}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number, a community.</span></div>
+  {{else if .Routes}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address, an AS number or a community.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>AS path</th><th>Next hop</th><th>From</th><th>Origin</th><th class="num">MED</th><th class="num">Local preference</th><th class="num">Weight</th><th>Communities</th><th>State</th><th>Last update</th></tr></thead>
     <tbody>{{range .Routes}}
@@ -102,17 +102,17 @@
           <div class="muted small">{{.Flags}}</div></td>
         <td>{{.LastUpdate}}</td></tr>{{end}}
     </tbody></table></div>
-  <p class="muted small pad">The routing daemon's detail-routes report, IPv4 then IPv6. Where it leaves a value out, the default is shown and marked: local preference {{.DefaultLocalPref}}, weight 0, MED {{.DefaultMED}}{{if .DefaultMED}} (MED Missing as Worst is set: a route without a MED counts as the highest){{end}}.</p>
+  <p class="muted small pad">This is the detail-routes report of the routing daemon: IPv4 first, then IPv6. If the report does not give a value, the page shows the default value with the mark "default": local preference {{.DefaultLocalPref}}, weight 0, MED {{.DefaultMED}}.{{if .DefaultMED}} MED Missing as Worst is set. Thus a route without a MED has the highest MED.{{end}}</p>
   {{else}}<div class="empty"><strong>The BGP table of {{$vr}} is empty.</strong></div>{{end}}
 </div>
-{{else}}<div class="card"><p class="note warn">The routes could not be read.</p></div>{{end}}{{end}}
+{{else}}<div class="card"><p class="note warn">The gateway cannot read the routes.</p></div>{{end}}{{end}}
 {{end}}
 
 {{if eq $.Tab "redistribution"}}
 <form method="post" action="/routing/bgp" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="form" value="redistribution">
   <fieldset>
-    <p class="muted">Routes of other protocols redistributed into BGP, in both address families. A route map filters or modifies them.</p>
+    <p class="muted">Routes of other protocols that BGP redistributes, in both address families. A route map can filter or change them.</p>
     <div class="scroll"><table>
       <thead><tr><th>Redistribute</th><th>Source</th><th>Metric</th><th>Route map</th></tr></thead>
       <tbody>
@@ -125,17 +125,17 @@
         <tr><td><input type="checkbox" name="redistribute_ospf" value="1"{{if .Redistributes "ospf"}} checked{{end}} aria-label="Announce ospf routes"></td><td>OSPF: routes learned by OSPF{{if not $.VR.OSPF}} <span class="muted small">(OSPF is not set up here)</span>{{end}}</td>
           <td><input class="tiny" name="metric_ospf" type="text" inputmode="numeric" value="{{with index .RedMetrics "ospf"}}{{.}}{{end}}" aria-label="Metric of ospf routes"></td>
           <td><select name="map_ospf" aria-label="Route map for ospf routes"><option value="">none: all of them</option>{{$m := index .RedMaps "ospf"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
-        <tr><td><input type="checkbox" name="redistribute_kernel" value="1"{{if .Redistributes "kernel"}} checked{{end}} aria-label="Announce kernel routes"></td><td>Kernel: routes installed outside the gateway's own configuration</td>
+        <tr><td><input type="checkbox" name="redistribute_kernel" value="1"{{if .Redistributes "kernel"}} checked{{end}} aria-label="Announce kernel routes"></td><td>Kernel: routes that are installed outside the configuration of the gateway</td>
           <td><input class="tiny" name="metric_kernel" type="text" inputmode="numeric" value="{{with index .RedMetrics "kernel"}}{{.}}{{end}}" aria-label="Metric of kernel routes"></td>
           <td><select name="map_kernel" aria-label="Route map for kernel routes"><option value="">none: all of them</option>{{$m := index .RedMaps "kernel"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
-        <tr><td><input type="checkbox" name="redistribute_local" value="1"{{if .Redistributes "local"}} checked{{end}} aria-label="Announce local routes"></td><td>Local: the host routes of this Virtual Router's interface addresses</td>
+        <tr><td><input type="checkbox" name="redistribute_local" value="1"{{if .Redistributes "local"}} checked{{end}} aria-label="Announce local routes"></td><td>Local: the host routes of the interface addresses of this Virtual Router</td>
           <td><input class="tiny" name="metric_local" type="text" inputmode="numeric" value="{{with index .RedMetrics "local"}}{{.}}{{end}}" aria-label="Metric of local routes"></td>
           <td><select name="map_local" aria-label="Route map for local routes"><option value="">none: all of them</option>{{$m := index .RedMaps "local"}}{{range $.Net.RouteMaps}}<option{{if eq .Name $m}} selected{{end}}>{{.Name}}</option>{{end}}</select></td></tr>
       </tbody></table></div>
-    {{if not $.Net.RouteMaps}}<p class="hint">No route map exists yet. They are made under Routing Profiles, <a href="/routing-profiles/route-maps">Route Maps</a>.</p>{{end}}
+    {{if not $.Net.RouteMaps}}<p class="hint">No route map exists yet. To make a route map, go to Routing Profiles, <a href="/routing-profiles/route-maps">Route Maps</a>.</p>{{end}}
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
 </form>
 {{end}}
 
@@ -156,24 +156,24 @@
   <div class="panel" data-panel="general"{{if ne $.Sub "general"}} hidden{{end}}>
   <fieldset>
     <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
-    <p class="hint">While it is not enabled, BGP can be set up in full, neighbors included, and nothing runs.</p>
+    <p class="hint">While BGP is disabled, you can set it up fully, neighbors included, and BGP does not run.</p>
     <label for="asn">Local AS</label>
     <input class="narrow" id="asn" name="asn" type="text" inputmode="numeric" value="{{if .ASN}}{{.ASN}}{{end}}">
-    <p class="hint">For private use: 64512 to 65534, or 4200000000 to 4294967294.</p>
+    <p class="hint">The AS numbers for private use are 64512 to 65534 and 4200000000 to 4294967294.</p>
     <label for="rid">Router ID</label>
-    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="chosen automatically" value="{{.RouterID}}">
-    <p class="hint">In IPv4 address format. Usually a loopback address.</p>
+    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="selected automatically" value="{{.RouterID}}">
+    <p class="hint">Use the IPv4 address format. Usually, this is a loopback address.</p>
   </fieldset>
 {{opts "instance" "general" .Options "o." "" $.Net $vr}}
   </div>
   <div class="panel" data-panel="timers"{{if ne $.Sub "timers"}} hidden{{end}}>
   <fieldset><legend>Default Timers</legend>
-    <p class="muted">For every neighbor without timers of its own or of its peer profile. Seconds.</p>
+    <p class="muted">These timers are for each neighbor that has no timers of its own or of its peer profile. The unit is seconds.</p>
     <label for="ka">Keepalive</label>
     <input class="narrow" id="ka" name="keepalive" type="text" inputmode="numeric" placeholder="60" value="{{if .Keepalive}}{{.Keepalive}}{{end}}">
     <label for="hold">Hold Time</label>
     <input class="narrow" id="hold" name="hold" type="text" inputmode="numeric" placeholder="180" value="{{if .Hold}}{{.Hold}}{{end}}">
-    <p class="hint">A session with no message for the hold time is torn down. At least three times the keepalive. Give both or neither.</p>
+    <p class="hint">If a session gets no message for the hold time, BGP stops the session. The hold time must be at least three times the keepalive. Set the two values or no value.</p>
   </fieldset>
 {{opts "instance" "timers" .Options "o." "" $.Net $vr}}
   </div>
@@ -185,13 +185,13 @@
       <option value="full"{{if eq .GracefulRestart "full"}} selected{{end}}>Restarter and helper</option>
       <option value="off"{{if eq .GracefulRestart "off"}} selected{{end}}>Disabled</option>
     </select></div>
-    <p class="hint">A helper keeps forwarding on the routes of a neighbor whose BGP restarts (RFC 4724). A restarter asks its neighbors to do the same for it.</p>
+    <p class="hint">A helper continues to forward traffic on the routes of a neighbor while the BGP of that neighbor restarts (RFC 4724). A restarter asks its neighbors to do the same for it.</p>
     <label for="rt">Restart Time</label>
     <input class="narrow" id="rt" name="restart_time" type="text" inputmode="numeric" placeholder="120" value="{{if .RestartTime}}{{.RestartTime}}{{end}}">
-    <p class="hint">Seconds advertised to neighbors: how long they wait for this gateway to re-establish.</p>
+    <p class="hint">The time in seconds that the gateway advertises to neighbors. The neighbors wait this time for this gateway to connect again.</p>
     <label for="st">Stale Path Time</label>
     <input class="narrow" id="st" name="stale_path_time" type="text" inputmode="numeric" placeholder="360" value="{{if .StalePathTime}}{{.StalePathTime}}{{end}}">
-    <p class="hint">Seconds stale routes of a restarting neighbor are kept.</p>
+    <p class="hint">The time in seconds that the gateway keeps the stale routes of a neighbor that restarts.</p>
   </fieldset>
 {{opts "instance" "restart" .Options "o." "" $.Net $vr}}
   </div>
@@ -199,10 +199,10 @@
   <fieldset><legend>Best Path Selection</legend>
     <label for="mp">Maximum Paths (ECMP)</label>
     <input class="narrow" id="mp" name="max_paths" type="text" inputmode="numeric" placeholder="1" value="{{if .MaxPaths}}{{.MaxPaths}}{{end}}">
-    <p class="hint">1 to 64, for both address families. With 2 or more, equal-cost paths (two tunnels to one site) share the traffic.</p>
+    <p class="hint">Use 1 to 64, for both address families. With 2 or more, equal-cost paths share the traffic (for example, two tunnels to one site).</p>
     <label for="lp">Default Local Preference</label>
     <input class="narrow" id="lp" name="local_preference" type="text" inputmode="numeric" placeholder="100" value="{{if .LocalPreference}}{{.LocalPreference}}{{end}}">
-    <p class="hint">LOCAL_PREF of routes that carry none. Higher is preferred.</p>
+    <p class="hint">The LOCAL_PREF of routes that have no LOCAL_PREF. BGP prefers the higher value.</p>
     <label class="check"><input type="checkbox" name="always_compare_med" value="1"{{if .AlwaysCompareMED}} checked{{end}}><span>Always Compare MED</span></label>
     <label class="check"><input type="checkbox" name="deterministic_med" value="1"{{if .DeterministicMED}} checked{{end}}><span>Deterministic MED</span></label>
   </fieldset>
@@ -229,7 +229,7 @@
     <button type="submit" name="action" value="save">Save</button>
     {{if not $.BGPNew}}<button class="danger right" type="submit" name="action" value="remove" formnovalidate>Remove BGP</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
 </form>
 {{end}}
 {{end}}

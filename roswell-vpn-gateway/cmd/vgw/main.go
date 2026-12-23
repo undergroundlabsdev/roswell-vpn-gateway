@@ -39,116 +39,134 @@ var version = "dev"
 const usage = `Usage: vgw <command>
 
 Interfaces
-  vgw show ports                  the Ethernet interfaces, their labels and where they are
-  vgw label set <label> <device>  give an interface its label: OUT-nnnn or IN-nnnn, which takes effect at the next commit, or
-                                  Mgmt-nn, a further management interface, at once
-  vgw label clear <label>         take a label the running configuration does not use off its interface, at once
-  vgw vlan add <device> <number>  make a VLAN sub-interface on an Ethernet interface; it then takes a label
-  vgw vlan delete <device>        remove a VLAN sub-interface that has no label
-  vgw rehome [address]            after the management addresses changed: let the other member in from the management
-                                  network, or say where it is now
+  vgw show ports                  shows the Ethernet interfaces, their labels and where they are
+  vgw label set <label> <device>  gives an interface its label. OUT-nnnn or IN-nnnn: the label takes effect at the next
+                                  commit. Mgmt-nn (one more management interface): the label takes effect immediately
+  vgw label clear <label>         removes a label from its interface immediately, if the running configuration does not
+                                  use the label
+  vgw vlan add <device> <number>  makes a VLAN sub-interface on an Ethernet interface. Then give it a label
+  vgw vlan delete <device>        deletes a VLAN sub-interface that has no label
+  vgw rehome [address]            use it after the management addresses changed. Without an address: it lets the other
+                                  member connect from the management network. With an address: it tells where the other
+                                  member is now
 
 Backups and replacement hardware
-  vgw backup status|test|run      the scheduled backups: this gateway's key and last backup, a test, a backup now
-  vgw bundle export <file>        write this gateway (identity, configuration, accounts, certificates) to an encrypted file: a backup
-  vgw bundle show <file>          say what a bundle holds, without changing anything
+  vgw backup status|test|run      the scheduled backups. status: shows the key of this gateway and the last backup.
+                                  test: does a test. run: makes a backup now
+  vgw bundle export <file>        writes this gateway (identity, configuration, accounts, certificates) to an encrypted
+                                  file, as a backup
+  vgw bundle show <file>          shows what a bundle contains. It changes nothing
   vgw bundle import <file> [--yes]
-                                  make this machine the gateway of a bundle: for replacement hardware, or to restore
-                                  (asks first, unless --yes)
+                                  makes this machine the gateway of a bundle, for replacement hardware or to restore a
+                                  backup. It asks before it starts, unless you give --yes
 
-Configuration (edit the candidate, then commit it)
-  vgw show candidate [--secrets]  the configuration being prepared; keys, passwords and secrets as ********
-  vgw show running [--secrets]    the running configuration, the same way. --secrets: in clear text (root only)
-  vgw show revisions              the configurations that ran before: when, and who made them run
+Configuration (change the candidate, then commit it)
+  vgw show candidate [--secrets]  shows the candidate configuration. Keys, passwords and secrets show as ********
+  vgw show running [--secrets]    shows the running configuration in the same way. --secrets: shows them in clear text
+                                  (root only)
+  vgw show revisions              shows the configurations that ran before: when they ran, and who committed them
   vgw show revision <id> [--secrets]
-                                  one of them
-  vgw load <file>                 replace the candidate with a file ("-" reads standard input); a ******** keeps
-                                  the value the object of that name has
-  vgw load revision <id>          replace the candidate with a configuration that ran before
-  vgw edit                        edit the candidate in $EDITOR
-  vgw validate                    check the candidate
-  vgw commit                      apply the candidate
-  vgw discard                     drop the candidate
-  vgw confirm                     keep a commit that changed the admin networks (within 5 minutes,
-                                  from a new SSH session or the console; otherwise it is undone)
+                                  shows one of these configurations
+  vgw load <file>                 replaces the candidate with a file ("-" reads standard input). For a ********, the
+                                  value of the object with that name stays
+  vgw load revision <id>          replaces the candidate with a configuration that ran before
+  vgw edit                        opens the candidate in $EDITOR, where you can change it
+  vgw validate                    makes sure that the candidate is valid
+  vgw commit                      makes the candidate the running configuration
+  vgw discard                     discards the changes that are not committed
+  vgw confirm                     keeps a commit that changed the admin networks. Do it in 5 minutes or less, from a
+                                  new SSH session or the console. If you do not, the gateway undoes the commit
 
 Certificates for VPN Connections
   vgw pki list
   vgw pki ca create <name> [--cn <common name>] [--key ecdsa-p384|ecdsa-p256|mldsa65|mldsa87]
-                                                          a CA of this gateway; its certificates are trusted.
-                                                          Key: ECDSA P-384 unless chosen; mldsa65 and mldsa87 are
-                                                          post-quantum (ML-DSA, FIPS 204; mldsa87 is CNSA 2.0's),
-                                                          for peers that support it
+                                                          makes a CA of this gateway. Its certificates are trusted.
+                                                          The key is ECDSA P-384 if you do not select one. mldsa65
+                                                          and mldsa87 are post-quantum keys (ML-DSA, FIPS 204) for
+                                                          peers that support ML-DSA. mldsa87 is the level of CNSA 2.0
   vgw pki cert issue <name> --ca <ca> [--cn <cn>] [--san <a,b,...>] [--key ecdsa-p256|ecdsa-p384|mldsa65|mldsa87]
-                                                          key of the CA's kind unless chosen: ECDSA P-256, or the
-                                                          ML-DSA CA's own level (a CA signs only its kind); a VPN
-                                                          Connection with an ML-DSA certificate accepts only peers
-                                                          that sign with ML-DSA
-  vgw pki cert import <name> <cert.pem> <key.pem>         this gateway's certificate from another CA
-  vgw pki cert show <name>                                the certificate, to give to a peer
-  vgw pki peer import <name> <cert.pem>                   a peer's own certificate, to pin
-  vgw pki trust import <name> <ca.pem>                    a CA whose certificates are accepted
+                                                          if you do not select a key, the key is of the type of the
+                                                          CA: ECDSA P-256, or the level of the ML-DSA CA (a CA signs
+                                                          only its own kind). A VPN Connection with an ML-DSA
+                                                          certificate accepts only peers that sign with ML-DSA
+  vgw pki cert import <name> <cert.pem> <key.pem>         imports a certificate of this gateway from another CA
+  vgw pki cert show <name>                                shows the certificate, to give to a peer
+  vgw pki peer import <name> <cert.pem>                   imports the certificate of a peer, to pin it
+  vgw pki trust import <name> <ca.pem>                    imports a CA whose certificates are accepted
   vgw pki sign <name> <request.pem> --ca <ca> [--san <a,b,...>]
-                                                          sign a peer's request (CSR); prints its certificate
-  vgw pki signed <ca> <serial>                            a certificate a CA signed, again ("vgw pki list" shows serials)
-  vgw pki revoke <ca> <serial>                            put a certificate a CA issued on its revocation list
+                                                          signs the certificate request (CSR) of a peer and shows
+                                                          the certificate
+  vgw pki signed <ca> <serial>                            shows again a certificate that a CA signed ("vgw pki list"
+                                                          shows serials)
+  vgw pki revoke <ca> <serial>                            puts a certificate that a CA issued on the revocation list
+                                                          of that CA
   vgw pki crl import <trusted ca> <crl file>
-  vgw pki crl renew <ca>                                  sign a CA's revocation list again now (done by itself before it expires)
-  vgw pki cert|peer|ca|trust delete <name>               remove one that no VPN Connection uses
+  vgw pki crl renew <ca>                                  signs the revocation list of a CA again now. The gateway
+                                                          also does this before the list expires
+  vgw pki cert|peer|ca|trust delete <name>               deletes one that no VPN Connection uses
 
-Web interface (D346; this gateway's own, in its part of the candidate: commit to apply)
-  vgw web certificate             the certificates the web interface shows browsers, and any warning
+Web interface (D346: the settings of this gateway only, in its part of the candidate. Commit to use them)
+  vgw web certificate             shows the certificates that the web interface shows to browsers, and all warnings
   vgw web certificate set [--classical <name>] [--mldsa <name>]
-                                  choose them: a certificate of the PKI with an ECDSA or RSA key ("own": the
-                                  gateway's own, made at install), and one with an ML-DSA key, shown only to browsers
-                                  that offer ML-DSA ("none": none; the other browsers get the classical one). Those
-                                  get it whether or not they trust its CA (OpenSSL 3.5 and curl offer ML-DSA by
-                                  default): install the ML-DSA CA on the admins' machines first
+                                  selects the certificates. --classical: a certificate of the PKI with an ECDSA or RSA
+                                  key ("own": the gateway's own certificate, made when the gateway was installed).
+                                  --mldsa: a certificate with an ML-DSA key, which only browsers that offer ML-DSA get
+                                  ("none": no ML-DSA certificate). The other browsers get the classical certificate.
+                                  The browsers that offer ML-DSA get the ML-DSA certificate also if they do not trust
+                                  its CA (OpenSSL 3.5 and curl offer ML-DSA by default). Thus, first install the
+                                  ML-DSA CA on the machines of the admins
 
-Cluster (two gateways administered as one; both in the same management network)
-  vgw cluster                     this gateway's part in a cluster, and whether the other member answers
-  vgw cluster status              the same
-  vgw cluster establish           on the first gateway: await a new member for 15 minutes (asks a one-time password)
+Cluster (two gateways that you manage as one, both in the same management network)
+  vgw cluster                     shows the part of this gateway in a cluster, and if the other member answers
+  vgw cluster status              does the same
+  vgw cluster establish           on the first gateway: waits 15 minutes for a new member (asks for a one-time password)
   vgw cluster join <address> <fingerprint>
-                                  on the second gateway: join the first, at its management address, checked by the
-                                  fingerprint "vgw cluster establish" shows there (same password)
-  vgw cluster leave               back to a gateway by itself
-  vgw cluster resolve mine|theirs after both members were changed while apart: whose configuration, certificates or accounts stay
+                                  on the second gateway: joins the first gateway at its management address. The
+                                  fingerprint that "vgw cluster establish" shows on the first gateway identifies it.
+                                  Use the same password
+  vgw cluster leave               makes this gateway a gateway that is not in a cluster again
+  vgw cluster resolve mine|theirs after both members were changed when they were not connected: selects whose
+                                  configuration, certificates or accounts stay
 
 Admin accounts (for the web interface)
   vgw admin list
   vgw admin create <name> [--role superuser|admin|operator|read-only|auditor]
-  vgw admin password <name>         set a new password; logins refused after failed ones are let in again
-  vgw admin reset-mfa <name>        the next login sets a new second factor up
+  vgw admin password <name>         sets a new password. If failed logins caused the gateway to refuse logins, it
+                                    accepts them again
+  vgw admin reset-mfa <name>        at the next login, the account sets up a new second factor
   vgw admin delete <name>
-  vgw admin allow <name>            an admin of a RADIUS or TACACS+ server whose name is another's too, but for the domain
-  vgw admin key list [name]         the SSH keys of the superusers: SSH takes a key and no password
-  vgw admin key add <name> [file]   let a superuser log in over SSH with a public key: of the file, or typed or pasted
-                                    when none is named, or after the name ("ssh-ed25519 AAAA... name")
-  vgw admin key delete <name> <key> take a key away, by its number in the list or its fingerprint; the account's open SSH
-                                    sessions are ended
-  vgw admin key check               which superusers have no key, and what to do
+  vgw admin allow <name>            lets an admin of a RADIUS or TACACS+ server log in whose name is the same as the
+                                    name of another admin, but with a domain
+  vgw admin key list [name]         shows the SSH keys of the superusers. SSH accepts a key and no password
+  vgw admin key add <name> [file]   lets a superuser log in over SSH with a public key. The key is in the file. If
+                                    you do not give a file, type or paste the key, or give it after the name
+                                    ("ssh-ed25519 AAAA... name")
+  vgw admin key delete <name> <key> deletes a key. Give its number in the list or its fingerprint. The open SSH
+                                    sessions of the account stop
+  vgw admin key check               shows which superusers have no key, and what to do
 
 Status
-  vgw show status                 the VPN tunnels, per Outside interface
-  vgw show status other           the same on the other member of the cluster
-  vgw show updates                updates of the operating system that wait to be installed
-  vgw show bgp                    the BGP neighbors and their state
-  vgw show bgp <VR-nn> <neighbor> the routes received from and sent to one neighbor
-  vgw show ospf                   the OSPF neighbors and their state
-  vgw show failover               the cluster addresses and whether this member holds them
-  vgw failover release            hand the cluster addresses to the other member
-  vgw show bfd                    the BFD sessions and their state
+  vgw show status                 shows the VPN tunnels for each Outside interface
+  vgw show status other           shows the same on the other member of the cluster
+  vgw show updates                shows the updates of the operating system that are not installed yet
+  vgw show bgp                    shows the BGP neighbors and their state
+  vgw show bgp <VR-nn> <neighbor> shows the routes received from and sent to one neighbor
+  vgw show ospf                   shows the OSPF neighbors and their state
+  vgw show failover               shows the cluster addresses and if this member holds them
+  vgw failover release            gives the cluster addresses to the other member
+  vgw show bfd                    shows the BFD sessions and their state
   vgw show routes [VR-nn|OUT-nnnn]
-                                  the routing tables as they are now
-  vgw show filter                 the active packet filter, with its counters
-  vgw show watchdog               what the watchdog restarted lately, and what it left to an admin ("show watch" does the same)
+                                  shows the routing tables as they are now
+  vgw show filter                 shows the active packet filter, with its counters
+  vgw show watchdog               shows what the watchdog restarted recently, and what it left for an admin to do
+                                  ("show watch" does the same)
   vgw restart ike [OUT-nnnn ...] [--replaced] [--yes]
-                                  restart the IKE daemons, all or those of these Outside interfaces; their tunnels
-                                  go down and are negotiated again (asks first, unless --yes or -y). --replaced: only
-                                  those whose program or libraries an upgrade changed, as the watchdog says
+                                  restarts the IKE daemons: all of them, or those of the given Outside interfaces.
+                                  Their tunnels go down and are negotiated again. It asks before it starts, unless you
+                                  give --yes or -y. --replaced: only the daemons whose program or libraries an upgrade
+                                  changed, as the watchdog reports
 
-Troubleshooting (each takes --other: run it on the other member of the cluster)
+Troubleshooting (each command accepts --other: it then runs on the other member of the cluster)
 ` + diagUsage + `
   vgw version
 `
@@ -269,7 +287,7 @@ func run(args []string) int {
 				fmt.Println("  nothing")
 			}
 			if !b.RefusedKnown {
-				fmt.Println("  The routing daemon has no list of received routes for this neighbor: it keeps what a neighbor sent only with Soft Reconfiguration Inbound.")
+				fmt.Println("  The routing daemon has no list of received routes for this neighbor. It keeps the routes that a neighbor sent only if Soft Reconfiguration Inbound is enabled.")
 			}
 			fmt.Printf("Sent to %s (%s):\n", b.Neighbor, through(b.RouteMapOut))
 			fmt.Printf("  %-28s %-8s %s\n", "NETWORK", "METRIC", "AS PATH")
@@ -319,7 +337,7 @@ func run(args []string) int {
 				fmt.Printf("%-10s %-28s %-18s %-36s %-9s %s\n", r.Instance, r.Destination, from, strings.Join(hops, ", "), fmt.Sprintf("%d/%d", r.Distance, r.Metric), r.Age)
 			}
 			if shown == 0 {
-				fmt.Println("No route.")
+				fmt.Println("There is no route.")
 			}
 			if resp.RoutesMore > 0 {
 				fmt.Printf("%d more routes are not shown.\n", resp.RoutesMore)
@@ -334,7 +352,7 @@ func run(args []string) int {
 				return finish(&control.Response{Error: resp.Error}, "")
 			}
 			if len(resp.BFD) == 0 {
-				fmt.Println("No BFD session.")
+				fmt.Println("There is no BFD session.")
 				return 0
 			}
 			fmt.Printf("%-10s %-28s %-12s %-8s %-10s %s\n", "ROUTER", "PEER", "INTERFACE", "STATE", "FOR", "SINCE")
@@ -368,7 +386,7 @@ func run(args []string) int {
 			}
 			u := resp.Overview.Updates
 			if u == nil {
-				fmt.Println("Not asked yet: the gateway asks a few minutes after it starts, and then once a day.")
+				fmt.Println("The gateway did not ask for updates yet. It asks a few minutes after it starts, and then once a day.")
 				return 0
 			}
 			if u.Checked > 0 {
@@ -379,13 +397,13 @@ func run(args []string) int {
 			if u.Problem != "" {
 				fmt.Println("Problem:                 " + u.Problem)
 			}
-			fmt.Printf("Waiting:                 %d package(s), %d of them security updates\n", u.Total, u.Security)
+			fmt.Printf("Not installed:           %d package(s), %d of them security updates\n", u.Total, u.Security)
 			if len(u.Packages) > 0 {
 				fmt.Println("                         " + strings.Join(u.Packages, " "))
-				fmt.Println("Install them with: apt upgrade")
+				fmt.Println("To install them, use: apt upgrade")
 			}
 			if u.Reboot {
-				fmt.Println("An installed update needs a restart of the gateway.")
+				fmt.Println("Restart the gateway. An installed update makes a restart necessary.")
 			}
 			return 0
 		case "filter":
@@ -414,7 +432,7 @@ func run(args []string) int {
 				fmt.Println("No cluster address is configured.")
 				return 0
 			}
-			fmt.Printf("This member is %s.\n\n", map[string]string{"active": "active: it holds the cluster addresses", "standby": "on standby: it does not hold the cluster addresses", "idle": "not using the cluster addresses: it has no other member to move them with", "": "not using the cluster addresses"}[f.Role])
+			fmt.Printf("%s\n\n", map[string]string{"active": "This member is active. It holds the cluster addresses.", "standby": "This member is on standby. It does not hold the cluster addresses.", "idle": "This member does not use the cluster addresses, because it has no other member to move them to.", "": "This member does not use the cluster addresses."}[f.Role])
 			fmt.Printf("%-10s %s\n", "INTERFACE", "CLUSTER ADDRESS")
 			for _, a := range f.Addresses {
 				fmt.Printf("%-10s %s\n", a.Interface, a.Address)
@@ -432,7 +450,7 @@ func run(args []string) int {
 				return finish(&control.Response{Error: resp.Error}, "")
 			}
 			if len(resp.OSPF) == 0 {
-				fmt.Println("No interface speaks OSPF.")
+				fmt.Println("No interface uses OSPF.")
 				return 0
 			}
 			fmt.Printf("%-10s %-12s %-5s %-16s %-11s %-10s %s\n", "ROUTER", "INTERFACE", "FOR", "NEIGHBOR", "STATE", "DETAIL", "SINCE")
@@ -501,7 +519,7 @@ func run(args []string) int {
 		}
 		rc = finish(resp, "")
 		if resp.Pending && args[1] != "ports" {
-			fmt.Fprintln(os.Stderr, "(the candidate differs from the running configuration; \"vgw commit\" applies it)")
+			fmt.Fprintln(os.Stderr, "(the candidate is not the same as the running configuration. \"vgw commit\" makes it the running configuration)")
 		}
 		return rc
 	case "bundle":
@@ -513,18 +531,18 @@ func run(args []string) int {
 		if err != nil {
 			return bad()
 		}
-		prompt := "Passphrase for the new bundle (12 characters at least): "
+		prompt := "Passphrase for the new bundle (at least 12 characters): "
 		if args[1] == "show" {
 			prompt = "Passphrase of the bundle: "
 		}
 		if args[1] == "import" {
-			fmt.Fprintln(os.Stderr, "This machine takes over the identity, configuration, certificates and admin accounts of the gateway the bundle was made on, in place of its own. Its VPN tunnels go down.")
+			fmt.Fprintln(os.Stderr, "This machine replaces its identity, configuration, certificates and admin accounts with those of the gateway that made the bundle. Its VPN tunnels go down.")
 			if !yes {
 				if !term.IsTerminal(int(os.Stdin.Fd())) {
-					fmt.Fprintln(os.Stderr, "vgw: nobody to ask here; in a script, say --yes. Nothing was changed.")
+					fmt.Fprintln(os.Stderr, "vgw: there is no terminal to ask for a confirmation. In a script, give --yes. Nothing was changed.")
 					return 1
 				}
-				fmt.Print("Import it now? [y/N] ")
+				fmt.Print("Import the bundle now? [y/N] ")
 				if !confirmed(os.Stdin) {
 					fmt.Println("Nothing was changed.")
 					return 1
@@ -558,7 +576,7 @@ func run(args []string) int {
 			if resp == nil {
 				return rc
 			}
-			return finish(resp, args[2]+" removed.")
+			return finish(resp, args[2]+" is deleted.")
 		}
 		return bad()
 	case "label":
@@ -574,7 +592,7 @@ func run(args []string) int {
 			if resp == nil {
 				return rc
 			}
-			return finish(resp, args[2]+" cleared.")
+			return finish(resp, args[2]+" is removed from its interface.")
 		}
 		return bad()
 	case "admin":
@@ -599,7 +617,7 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, "vgw:", resp.Error)
 			return 1
 		}
-		fmt.Println("Handed over. The other member takes the cluster addresses and starts the Failover tunnels.")
+		fmt.Println("The cluster addresses are released. The other member takes them and starts the Failover tunnels.")
 		return 0
 	case "rehome":
 		// The management addresses changed (SPEC §8.6): without an address
@@ -622,11 +640,11 @@ func run(args []string) int {
 			return 1
 		}
 		if len(args) == 2 {
-			fmt.Printf("The other member is now looked for at %s only. Once it is reached, the two exchange all their addresses.\n", args[1])
+			fmt.Printf("This gateway now looks for the other member only at %s. When it reaches the other member, the two members exchange all their addresses.\n", args[1])
 		} else {
 			fmt.Println("The cluster port now accepts the other member from any address of the management network.")
-			fmt.Println("It still needs the cluster's certificate, and the opening closes by itself once the other member is reached.")
-			fmt.Println("If this gateway must find the other at a new address, run:  vgw rehome <address>")
+			fmt.Println("The other member must still have the certificate of the cluster. After this gateway reaches the other member, this opening closes again.")
+			fmt.Println("If this gateway must find the other member at a new address, run:  vgw rehome <address>")
 		}
 		return 0
 	case "web":
@@ -661,7 +679,7 @@ func run(args []string) int {
 			if resp == nil {
 				return rc
 			}
-			return finish(resp, "Revision "+args[2]+" is the candidate now. Look at it with \"vgw show candidate\", then \"vgw commit\" or \"vgw discard\".")
+			return finish(resp, "Revision "+args[2]+" is now the candidate. Examine it with \"vgw show candidate\". Then use \"vgw commit\" or \"vgw discard\".")
 		}
 		if len(args) != 2 {
 			return bad()
@@ -711,7 +729,7 @@ func run(args []string) int {
 		if resp == nil {
 			return rc
 		}
-		return finish(resp, "Committed.")
+		return finish(resp, "The commit is complete.")
 	case "confirm":
 		resp, rc := call(control.Request{Op: control.OpConfirm, Since: platform.NewLinux().LoginStart()}, time.Minute)
 		if resp == nil {
@@ -726,7 +744,7 @@ func run(args []string) int {
 		if resp == nil {
 			return rc
 		}
-		return finish(resp, "Candidate dropped.")
+		return finish(resp, "The changes that were not committed are discarded.")
 	}
 	return bad()
 }
@@ -735,7 +753,7 @@ func run(args []string) int {
 // further management interface at once (D362).
 func labelSet(label, device string) string {
 	if strings.HasPrefix(label, "Mgmt-") {
-		return fmt.Sprintf("%s is now %s, in the management network from now on.", device, label)
+		return fmt.Sprintf("%s is now %s. It is in the management network from now on.", device, label)
 	}
 	return fmt.Sprintf("%s is now %s. It takes effect at the next commit.", device, label)
 }
@@ -747,7 +765,7 @@ func labelSet(label, device string) string {
 func maskedText(resp *control.Response) (string, error) {
 	c, err := config.ParseFor([]byte(resp.Text), resp.Gateway, resp.GatewayName)
 	if err != nil {
-		return "", fmt.Errorf("this configuration cannot be read by this release, so its secrets cannot be hidden (%v); --secrets shows it as kept", err)
+		return "", fmt.Errorf("this release cannot read this configuration, so it cannot hide its secrets (%v). --secrets shows the configuration as it is kept", err)
 	}
 	b, err := c.Redact().Marshal()
 	if err != nil {
@@ -771,9 +789,9 @@ func loadText(data []byte, base int) (rc int, taken, outdated bool) {
 		return rc, false, false
 	}
 	if resp.Error == "" && len(resp.Problems) > 0 {
-		fmt.Fprintln(os.Stderr, "Loaded as the candidate, but it has problems and cannot be committed yet:")
+		fmt.Fprintln(os.Stderr, "The text is loaded as the candidate. It has problems, so you cannot commit it yet:")
 	}
-	return finish(resp, "Loaded as the candidate and valid. \"vgw commit\" applies it."), resp.Error == "", resp.Changed
+	return finish(resp, "The text is loaded as the candidate and is valid. To commit it, use \"vgw commit\"."), resp.Error == "", resp.Changed
 }
 
 func edit() int {
@@ -833,7 +851,7 @@ func edit() int {
 			return 1
 		}
 		if !changed {
-			fmt.Println("No change.")
+			fmt.Println("There is no change.")
 			return 0
 		}
 		rc, taken, outdated := loadText(data, resp.CandidateRevision)
@@ -845,11 +863,11 @@ func edit() int {
 		// else changed the candidate: it would undo that (D363).
 		if outdated {
 			keep = true
-			fmt.Fprintf(os.Stderr, "Your text was not loaded, as it would undo that change. It is kept in %s: run \"vgw edit\" again, and make your change there. Delete the file afterwards; it holds any secret you typed.\n", f.Name())
+			fmt.Fprintf(os.Stderr, "Your text was not loaded. If it is loaded, it will undo that change. Your text is kept in %s. Run \"vgw edit\" again and make your change there. After this, delete the file. It contains all secrets that you typed.\n", f.Name())
 			return rc
 		}
 		if term.IsTerminal(int(os.Stdin.Fd())) {
-			fmt.Print("Edit it again? [y/N] ")
+			fmt.Print("Open it in the editor again? [y/N] ")
 			if confirmed(os.Stdin) {
 				continue
 			}
@@ -861,7 +879,7 @@ func edit() int {
 }
 
 func sayKept(path string) {
-	fmt.Fprintf(os.Stderr, "Nothing was loaded. Your text is kept in %s: correct it there and run \"vgw load %s\". Delete the file afterwards; it holds any secret you typed.\n", path, path)
+	fmt.Fprintf(os.Stderr, "Nothing was loaded. Your text is kept in %s. Correct it there, then run \"vgw load %s\". After this, delete the file. It contains all secrets that you typed.\n", path, path)
 }
 
 // errUsage: a command that is not one of the usage text's.
@@ -887,10 +905,10 @@ func pkiRequest(a []string) (req control.Request, okText string, err error) {
 		for i := 0; i < len(rest) && err == nil; i += 2 {
 			switch {
 			case !slices.Contains(known, rest[i]):
-				err = fmt.Errorf("\"vgw pki %s\" has no option %s; it has %s", command, rest[i], strings.Join(known, ", "))
+				err = fmt.Errorf("\"vgw pki %s\" has no option %s. Its options are %s", command, rest[i], strings.Join(known, ", "))
 				return
 			case i+1 == len(rest):
-				err = fmt.Errorf("%s needs a value", rest[i])
+				err = fmt.Errorf("%s must have a value", rest[i])
 				return
 			}
 			switch v := rest[i+1]; rest[i] {
@@ -905,7 +923,7 @@ func pkiRequest(a []string) (req control.Request, okText string, err error) {
 			}
 		}
 		if err == nil && slices.Contains(known, "--ca") && req.CA == "" {
-			err = fmt.Errorf("say which CA of this gateway signs: --ca <ca>")
+			err = fmt.Errorf("give the CA of this gateway that signs: --ca <ca>")
 		}
 	}
 	switch {
@@ -913,26 +931,26 @@ func pkiRequest(a []string) (req control.Request, okText string, err error) {
 		req.Sub = control.PKIList
 	case len(a) >= 3 && a[0] == "ca" && a[1] == "create":
 		req.Sub, req.Name = control.PKICACreate, a[2]
-		okText = "CA " + a[2] + " created. Certificates it issues are trusted."
+		okText = "CA " + a[2] + " is created. The certificates that it issues are trusted."
 		flags(a[3:], "--cn", "--key")
 	case len(a) >= 3 && a[0] == "cert" && a[1] == "issue":
 		req.Sub, req.Name = control.PKIIssue, a[2]
-		okText = "Certificate " + a[2] + " issued."
+		okText = "Certificate " + a[2] + " is issued."
 		flags(a[3:], "--ca", "--cn", "--san", "--key")
 	case len(a) == 5 && a[0] == "cert" && a[1] == "import":
 		req.Sub, req.Name = control.PKIImportCert, a[2]
 		req.PEM, req.KeyPEM = file(a[3]), file(a[4])
-		okText = "Certificate " + a[2] + " imported with its key."
+		okText = "Certificate " + a[2] + " is imported with its key."
 	case len(a) == 3 && a[0] == "cert" && a[1] == "show":
 		req.Sub, req.Name = control.PKIShow, a[2]
 	case len(a) == 3 && a[1] == "delete" && (a[0] == "cert" || a[0] == "peer" || a[0] == "ca" || a[0] == "trust"):
 		kind := map[string]string{"cert": control.PKIKindCert, "peer": control.PKIKindPeer, "ca": control.PKIKindCA, "trust": control.PKIKindTrusted}[a[0]]
 		what := map[string]string{"cert": "Certificate", "peer": "Peer certificate", "ca": "CA", "trust": "Trusted CA"}[a[0]]
 		req.Sub, req.Which, req.Name = control.PKIDelete, kind, a[2]
-		okText = what + " " + a[2] + " deleted."
+		okText = what + " " + a[2] + " is deleted."
 	case len(a) == 4 && a[0] == "peer" && a[1] == "import":
 		req.Sub, req.Name, req.PEM = control.PKIImportPeer, a[2], file(a[3])
-		okText = "Peer certificate " + a[2] + " imported."
+		okText = "Peer certificate " + a[2] + " is imported."
 	case len(a) == 4 && a[0] == "trust" && a[1] == "import":
 		req.Sub, req.Name, req.PEM = control.PKIImportTrust, a[2], file(a[3])
 		okText = "CA " + a[2] + " is now trusted."
@@ -947,10 +965,10 @@ func pkiRequest(a []string) (req control.Request, okText string, err error) {
 		req.Sub, req.CA, req.Name = control.PKIShow, a[1], a[2]
 	case len(a) == 3 && a[0] == "revoke":
 		req.Sub, req.CA, req.Name = control.PKIRevoke, a[1], a[2]
-		okText = "Certificate " + a[2] + " of CA " + a[1] + " is revoked: a peer that shows it is refused from now on."
+		okText = "Certificate " + a[2] + " of CA " + a[1] + " is revoked. From now on, the gateway refuses a peer that shows it."
 	case len(a) == 4 && a[0] == "crl" && a[1] == "import":
 		req.Sub, req.Name, req.PEM = control.PKIImportCRL, a[2], file(a[3])
-		okText = "Revocation list for " + a[2] + " imported: a peer whose certificate is on it is refused from now on."
+		okText = "The revocation list for " + a[2] + " is imported. From now on, the gateway refuses a peer whose certificate is on the list."
 	case len(a) == 3 && a[0] == "crl" && a[1] == "renew":
 		req.Sub, req.Name = control.PKIRenewCRL, a[2]
 	default:
@@ -964,7 +982,7 @@ func pkiRequest(a []string) (req control.Request, okText string, err error) {
 func local(req map[string]string) (map[string]any, int) {
 	out, status, err := localCall(req, time.Minute)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vgw: cannot reach the API server (is vgwd running, and are you root?):", err)
+		fmt.Fprintln(os.Stderr, "vgw: cannot connect to the API server. Make sure that vgwd runs and that you are root:", err)
 		return nil, 1
 	}
 	if status != http.StatusOK {
@@ -993,7 +1011,7 @@ func localCall(req map[string]string, timeout time.Duration) (map[string]any, in
 }
 
 // newPassword asks for a password twice on the terminal, without showing it.
-func newPassword() (string, bool) { return askPassword("New password (12 characters at least): ") }
+func newPassword() (string, bool) { return askPassword("New password (at least 12 characters): ") }
 
 // askPassword asks for a password twice on the terminal, without showing
 // it, under the given prompt.
@@ -1010,11 +1028,11 @@ func askPassword(prompt string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	fmt.Print("Again: ")
+	fmt.Print("Type it again: ")
 	b, err := term.ReadPassword(fd)
 	fmt.Println()
 	if err != nil || string(a) != string(b) {
-		fmt.Fprintln(os.Stderr, "vgw: the two entries differ")
+		fmt.Fprintln(os.Stderr, "vgw: the two entries are not the same")
 		return "", false
 	}
 	return string(a), true
@@ -1075,7 +1093,7 @@ func admin(a []string) int {
 			fmt.Printf("%-20v %-7s %-12v %-14s %s\n", m["name"], source, m["role"], mfa, state)
 		}
 		if len(list) == 0 {
-			fmt.Println("(no accounts; create the first with: vgw admin create <name>)")
+			fmt.Println("(there are no accounts. Create the first account with: vgw admin create <name>)")
 		}
 		return 0
 	case len(a) >= 2 && a[0] == "create":
@@ -1092,9 +1110,9 @@ func admin(a []string) int {
 		if out, rc := local(map[string]string{"op": "create", "name": a[1], "role": role, "password": pw}); out == nil {
 			return rc
 		}
-		fmt.Printf("Account %s created with the role %s. The first login sets the second factor up.\n", a[1], role)
+		fmt.Printf("Account %s is created with the role %s. At the first login, the account sets up its second factor.\n", a[1], role)
 		if role == "superuser" {
-			fmt.Printf("For SSH, which takes a key and no password: vgw admin key add %s\n", a[1])
+			fmt.Printf("SSH accepts a key and no password. To add a key for SSH, use: vgw admin key add %s\n", a[1])
 		}
 		return 0
 	case len(a) == 2 && a[0] == "password":
@@ -1105,13 +1123,13 @@ func admin(a []string) int {
 		if out, rc := local(map[string]string{"op": "password", "name": a[1], "password": pw}); out == nil {
 			return rc
 		}
-		fmt.Println("Password set. The account's sessions were ended.")
+		fmt.Println("The password is set. The sessions of the account are stopped.")
 		return 0
 	case len(a) == 2 && (a[0] == "reset-mfa" || a[0] == "delete" || a[0] == "allow"):
 		if out, rc := local(map[string]string{"op": a[0], "name": a[1]}); out == nil {
 			return rc
 		}
-		fmt.Println("Done.")
+		fmt.Println("The operation is complete.")
 		return 0
 	}
 	return bad()
@@ -1138,15 +1156,15 @@ func clusterCmd(a []string) int {
 		fmt.Printf("This gateway:   %s (%s)\n", st.Me.Name, st.Me.UUID)
 		switch st.Mode {
 		case cluster.ModeDisabled:
-			fmt.Println("Cluster mode:   Disabled: this gateway is by itself")
+			fmt.Println("Cluster mode:   Disabled: this gateway is not in a cluster")
 		case cluster.ModeEstablish:
-			fmt.Printf("Cluster mode:   Establish: awaiting a new member until %s\n", time.Unix(st.Until, 0).Format("15:04:05"))
+			fmt.Printf("Cluster mode:   Establish: waits for a new member until %s\n", time.Unix(st.Until, 0).Format("15:04:05"))
 			fmt.Printf("  Fingerprint:  %s\n", st.Fingerprint)
 			for _, a := range st.Me.Addresses {
-				fmt.Printf("  On the other gateway run:  vgw cluster join %s %s\n", a, st.Fingerprint)
+				fmt.Printf("  On the other gateway, run:  vgw cluster join %s %s\n", a, st.Fingerprint)
 			}
 		case cluster.ModeNewMember:
-			fmt.Printf("Cluster mode:   New Member: joining %s\n", st.JoinAddress)
+			fmt.Printf("Cluster mode:   New Member: joins the gateway at %s\n", st.JoinAddress)
 		case cluster.ModeClustered:
 			fmt.Println("Cluster mode:   Clustered")
 			if st.Peer != nil {
@@ -1158,7 +1176,7 @@ func clusterCmd(a []string) int {
 			case st.PeerOK:
 				fmt.Printf("                answers, release %s (asked %s ago)\n", st.PeerRelease, time.Since(time.Unix(st.PeerSeen, 0)).Round(time.Second))
 				if st.PeerRelease != "" && st.PeerRelease != version {
-					fmt.Printf("                DIFFERENT RELEASES: %s here. Install the same on both; until then a\n                setting only the newer one knows is not taken by the other.\n", version)
+					fmt.Printf("                DIFFERENT RELEASES: %s here. Install the same release on both members. Until you\n                do, the older member does not accept a setting that only the newer release knows.\n", version)
 				}
 			default:
 				fmt.Printf("                DOES NOT ANSWER: %s\n", st.PeerDetail)
@@ -1168,14 +1186,14 @@ func clusterCmd(a []string) int {
 				fmt.Printf(", %d on the other member\n", st.PeerRevision)
 				switch {
 				case st.SyncAction == cluster.ActConflict:
-					fmt.Println("                BOTH MEMBERS WERE CHANGED while they did not hold the same configuration.")
-					fmt.Println("                Say which one stays:  vgw cluster resolve mine   or   vgw cluster resolve theirs")
+					fmt.Println("                BOTH MEMBERS WERE CHANGED when they did not have the same configuration.")
+					fmt.Println("                Select the configuration that stays:  vgw cluster resolve mine   or   vgw cluster resolve theirs")
 				case st.SyncAction == cluster.ActPush && !strings.HasPrefix(st.SyncResult, "applied"):
 					fmt.Printf("                NOT TAKEN by the other member: %s\n", st.SyncResult)
 				case st.SyncAction == cluster.ActPush:
 					fmt.Printf("                sent to the other member: %s\n", st.SyncResult)
 				case st.SyncAction == cluster.ActWait:
-					fmt.Println("                the other member is newer; its configuration arrives within a few seconds")
+					fmt.Println("                the other member is newer. Its configuration arrives in a few seconds")
 				default:
 					fmt.Println("                the same on both")
 				}
@@ -1187,14 +1205,14 @@ func clusterCmd(a []string) int {
 				fmt.Printf(", %d on the other member\n", st.PeerPKIRevision)
 				switch {
 				case st.PKIAction == cluster.ActConflict:
-					fmt.Println("                BOTH MEMBERS' CERTIFICATES WERE CHANGED while they did not hold the same.")
+					fmt.Println("                BOTH MEMBERS' CERTIFICATES WERE CHANGED when they did not have the same certificates.")
 					fmt.Println("                Say whose stay:  vgw cluster resolve mine   or   vgw cluster resolve theirs")
 				case st.PKIAction == cluster.ActPush && !strings.HasPrefix(st.PKIResult, "taken"):
 					fmt.Printf("                NOT TAKEN by the other member: %s\n", st.PKIResult)
 				case st.PKIAction == cluster.ActPush:
 					fmt.Printf("                sent to the other member: %s\n", st.PKIResult)
 				case st.PKIAction == cluster.ActWait:
-					fmt.Println("                the other member is newer; its certificates arrive within a few seconds")
+					fmt.Println("                the other member is newer. Its certificates arrive in a few seconds")
 				default:
 					fmt.Println("                the same on both")
 				}
@@ -1204,20 +1222,20 @@ func clusterCmd(a []string) int {
 			if st.AccountsKnown {
 				fmt.Printf("Admin accounts: revision %d here", st.AccountsRevision)
 			} else {
-				fmt.Print("Admin accounts: not known yet (the web service has not reported them)")
+				fmt.Print("Admin accounts: not known yet (the web service did not report them yet)")
 			}
 			if st.PeerOK && st.AccountsAction != "" {
 				fmt.Printf(", %d on the other member\n", st.PeerAccountsRevision)
 				switch {
 				case st.AccountsAction == cluster.ActConflict:
-					fmt.Println("                BOTH MEMBERS' ACCOUNTS WERE CHANGED while they did not hold the same.")
+					fmt.Println("                BOTH MEMBERS' ACCOUNTS WERE CHANGED when they did not have the same accounts.")
 					fmt.Println("                Say whose stay:  vgw cluster resolve mine   or   vgw cluster resolve theirs")
 				case st.AccountsAction == cluster.ActPush && !strings.HasPrefix(st.AccountsResult, "taken"):
 					fmt.Printf("                NOT TAKEN by the other member: %s\n", st.AccountsResult)
 				case st.AccountsAction == cluster.ActPush:
 					fmt.Printf("                sent to the other member: %s\n", st.AccountsResult)
 				case st.AccountsAction == cluster.ActWait:
-					fmt.Println("                the other member is newer; its accounts arrive within a few seconds")
+					fmt.Println("                the other member is newer. Its accounts arrive in a few seconds")
 				default:
 					fmt.Println("                the same on both")
 				}
@@ -1242,22 +1260,22 @@ func clusterCmd(a []string) int {
 			return rc
 		}
 		if a[1] == "mine" {
-			fmt.Println("What this gateway holds stays. It is sent to the other member now; \"vgw cluster\" shows the result.")
+			fmt.Println("What this gateway has stays. The gateway sends it to the other member now. \"vgw cluster\" shows the result.")
 		} else {
-			fmt.Println("What the other member holds stays. It replaces this gateway's within a few seconds; \"vgw cluster\" shows the result.")
+			fmt.Println("What the other member has stays. In a few seconds, it replaces what this gateway has. \"vgw cluster\" shows the result.")
 		}
 		return 0
 	case len(a) == 1 && a[0] == "leave":
 		if _, _, rc := ask("leave", nil); rc != 0 {
 			return rc
 		}
-		fmt.Println("This gateway is by itself again, with a new cluster CA. The other member is not told: run the same there, or it goes on trusting what this one held.")
+		fmt.Println("This gateway is not in a cluster now, and it has a new cluster CA. The other member does not get this information. Run the same command on the other member. If you do not, it continues to trust what this gateway had.")
 		return 0
 	case len(a) == 2 && a[0] == "join":
-		fmt.Fprintln(os.Stderr, "vgw: give the first gateway's fingerprint after its address, as \"vgw cluster establish\" shows it there:\n  vgw cluster join <address> <fingerprint>")
+		fmt.Fprintln(os.Stderr, "vgw: give the fingerprint of the first gateway after its address. \"vgw cluster establish\" shows the fingerprint on the first gateway:\n  vgw cluster join <address> <fingerprint>")
 		return 2
 	case (len(a) == 1 && a[0] == "establish") || (len(a) == 3 && a[0] == "join"):
-		fmt.Println("The one-time password is typed on both gateways. It is good for this one join and gone when the join is over.")
+		fmt.Println("Type the same one-time password on both gateways. It is valid for this join only. After the join, it is not valid.")
 		pw, ok := askPassword(fmt.Sprintf("One-time password (%d to %d characters): ", cluster.MinPassword, cluster.MaxPassword))
 		if !ok {
 			return 1
@@ -1278,7 +1296,7 @@ func clusterCmd(a []string) int {
 			return 0
 		}
 		// The join runs in the cluster channel's process; wait for its end.
-		fmt.Print("Joining")
+		fmt.Print("The join is in progress")
 		for i := 0; i < 60; i++ {
 			time.Sleep(time.Second)
 			fmt.Print(".")
@@ -1296,7 +1314,7 @@ func clusterCmd(a []string) int {
 			}
 			return 0
 		}
-		fmt.Println("\nvgw: the join did not come to an end; look at \"vgw cluster\" and the log")
+		fmt.Println("\nvgw: the join is not complete yet. Examine \"vgw cluster\" and the log")
 		return 1
 	}
 	fmt.Fprint(os.Stderr, usage)
@@ -1306,23 +1324,23 @@ func clusterCmd(a []string) int {
 // printWatch writes the watchdog's report (D315).
 func printWatch(w *control.WatchReport) {
 	if !w.Running {
-		fmt.Println("The watchdog is not running: nothing restarts a stopped or hung service.")
-		fmt.Println("Look at: journalctl -u roswell-watchdog.service")
+		fmt.Println("The watchdog does not run. Thus, no program restarts a service that stopped or hangs.")
+		fmt.Println("Examine: journalctl -u roswell-watchdog.service")
 		return
 	}
 	if len(w.Problems) == 0 {
-		fmt.Println("Left to an admin: nothing.")
+		fmt.Println("Tasks for an admin: none.")
 	} else {
-		fmt.Println("Left to an admin:")
+		fmt.Println("Tasks for an admin:")
 		for _, p := range w.Problems {
 			fmt.Printf("  %s  %s: %s\n", p.Since.Local().Format("2006-01-02 15:04"), p.What, p.Text)
 		}
 	}
 	if len(w.Events) == 0 {
-		fmt.Println("Done in the last day: nothing.")
+		fmt.Println("Actions of the watchdog in the last day: none.")
 		return
 	}
-	fmt.Println("Done in the last day, the newest first:")
+	fmt.Println("Actions of the watchdog in the last day, the newest first:")
 	for _, e := range w.Events {
 		fmt.Printf("  %s  %s %s: %s\n", e.At.Local().Format("2006-01-02 15:04"), e.What, e.Did, e.Why)
 	}

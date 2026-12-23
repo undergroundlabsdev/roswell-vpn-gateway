@@ -33,10 +33,10 @@ func (d *daemon) superusersLabel(req control.Request) string {
 	for _, get := range []func() (*config.Config, error){d.store.Running, d.store.Candidate} {
 		c, err := get()
 		if err != nil {
-			return "whether RADIUS or TACACS+ is asked about admins could not be read: " + err.Error()
+			return "the gateway could not read if it asks RADIUS or TACACS+ about admins: " + err.Error()
 		}
 		if c.AsksByMD5() {
-			return "only a superuser gives or clears the label of a management interface while RADIUS or TACACS+ authentication is enabled: it decides where the logins of the admins are sent"
+			return "when RADIUS or TACACS+ authentication is enabled, only a superuser can give or clear the label of a management interface. This label decides where the gateway sends the logins of the admins"
 		}
 	}
 	return ""
@@ -62,12 +62,12 @@ func (d *daemon) superusersName(req control.Request) string {
 	}
 	own, err := d.webAnswersTo()
 	if err != nil {
-		return "which names the web interface answers to could not be read: " + err.Error()
+		return "the gateway could not read the names that the web interface answers to: " + err.Error()
 	}
 	for _, n := range names {
 		for _, o := range own {
 			if covers(n, o) {
-				return fmt.Sprintf("the web interface of this gateway, or of the other member of the cluster, answers to %s: only a superuser signs or issues a certificate for %s", o, strings.TrimSpace(n))
+				return fmt.Sprintf("the web interface of this gateway, or of the other member of the cluster, answers to %s. Only a superuser can sign or issue a certificate for %s", o, strings.TrimSpace(n))
 			}
 		}
 	}

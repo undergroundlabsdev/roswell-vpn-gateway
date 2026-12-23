@@ -58,14 +58,14 @@ func TestKeyReport(t *testing.T) {
 		want, not []string
 	}{
 		{`[{"name":"admin","role":"superuser",` + with + `},{"name":"ro","role":"read-only","ssh_keys":[]}]`,
-			[]string{"every superuser who can log in over SSH has one"}, []string{"Without a key", "ro"}},
+			[]string{"Each superuser who can log in over SSH has a key"}, []string{"These superusers have no key", "ro"}},
 		{`[{"name":"admin","role":"superuser",` + with + `},{"name":"gf","role":"superuser","ssh":true,"ssh_keys":[]},{"name":"tina","role":"superuser","ssh":true,"ssh_keys":[]}]`,
-			[]string{"without SSH: gf, tina.", "vgw admin key add gf", "your own name at the foot of the menu"}, []string{"admin,", "every superuser"}},
+			[]string{"so they cannot use SSH: gf, tina.", "vgw admin key add gf", "click your name at the bottom of the menu"}, []string{"admin,", "Each superuser"}},
 		{`[{"name":"dora@lab.test","role":"superuser","ssh":false,"ssh_keys":[]}]`,
-			[]string{"Never over SSH, as no Linux account can have the name: dora@lab.test"}, []string{"key add", "every superuser"}},
+			[]string{"These accounts can never log in over SSH, because no Linux account can have their name: dora@lab.test"}, []string{"key add", "Each superuser"}},
 		{`[{"name":"admin","role":"superuser","no_password":true,"ssh":true,"ssh_keys":[]}]`,
 			[]string{"vgw admin password admin", "vgw admin key add admin"}, nil},
-		{`[]`, []string{"vgw admin create admin"}, []string{"every superuser"}},
+		{`[]`, []string{"vgw admin create admin"}, []string{"Each superuser"}},
 	} {
 		got := keyReport(list(c.accounts))
 		for _, w := range c.want {

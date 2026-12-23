@@ -29,7 +29,7 @@ import (
 var backupMu sync.Mutex
 
 // errBackupBusy: one is being made already.
-var errBackupBusy = errors.New("a backup is being made already")
+var errBackupBusy = errors.New("the gateway already makes a backup now")
 
 // hostKeyOf gives a key line with its fingerprint, as OpenSSH prints it.
 func hostKeyOf(line string) control.BackupHostKey {
@@ -88,7 +88,7 @@ func (d *daemon) opBackup(req control.Request) control.Response {
 		}
 		b := c.Backups
 		if b == nil || b.Server == "" || b.HostKey == "" {
-			return fail("set the server up and pin its key first")
+			return fail("first, set up the server and pin its key")
 		}
 		// The candidate is kept with its problems; a test takes none.
 		check := config.New()
@@ -99,7 +99,7 @@ func (d *daemon) opBackup(req control.Request) control.Response {
 			}
 		}
 		if !backupMu.TryLock() {
-			return fail("a backup is being made; test again in a moment")
+			return fail("the gateway makes a backup now. Test again in a moment")
 		}
 		defer backupMu.Unlock()
 		host, _ := os.Hostname()

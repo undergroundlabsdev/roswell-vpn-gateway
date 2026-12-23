@@ -282,7 +282,7 @@ func TestUnmanagedFilesAreNeverTouched(t *testing.T) {
 	}
 	// Said in words of this product's, not of the one the code came from.
 	for _, err := range []error{put(s.CertPath("admin"), nil, 0o644), remove(s.CertPath("admin"))} {
-		if err == nil || strings.Contains(err.Error(), "swanctl-tui") || !strings.Contains(err.Error(), "was not written by the gateway") {
+		if err == nil || strings.Contains(err.Error(), "swanctl-tui") || !strings.Contains(err.Error(), "the gateway did not write") {
 			t.Errorf("%v", err)
 		}
 	}

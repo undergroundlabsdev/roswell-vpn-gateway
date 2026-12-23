@@ -47,7 +47,7 @@ func (c *Config) validateLLDP(ps *problems) {
 	for _, t := range c.LLDP.Transmit {
 		switch {
 		case seen[t]:
-			ps.add("LLDP", "%s is named twice", t)
+			ps.add("LLDP", "%s is given two times", t)
 		case t != "Mgmt" && !reMgmtPort.MatchString(t) && !known[t]:
 			ps.add("LLDP", "%q is not a management interface or an Ethernet interface with a label", t)
 		}

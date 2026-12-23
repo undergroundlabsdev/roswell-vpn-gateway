@@ -127,7 +127,7 @@ func TestRequestsAndCertificatesThatAreRefused(t *testing.T) {
 		t.Errorf("a certificate from another CA: %v", err)
 	}
 	// Nor one whose time has not come: the clocks of the two gateways differ.
-	if err := Install(b, cert2, ca, now.Add(-48*time.Hour)); err == nil || !strings.Contains(err.Error(), "check the clocks") {
+	if err := Install(b, cert2, ca, now.Add(-48*time.Hour)); err == nil || !strings.Contains(err.Error(), "Make sure that the clocks of the two gateways are correct") {
 		t.Errorf("a certificate from the future: %v", err)
 	}
 	// After the refusals B is unchanged and can still be read.

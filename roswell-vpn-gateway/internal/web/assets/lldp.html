@@ -1,6 +1,6 @@
 {{template "top" .}}
 {{template "mgmttabs" .}}
-<p class="lead">Link Layer Discovery Protocol: which switch and port each interface is plugged into. Enabled, the gateway listens on every interface below. It says who it is (its host name and "Roswell VPN Gateway", no address) only where Transmit is ticked.</p>
+<p class="lead">Link Layer Discovery Protocol shows the switch and the port that each interface is connected to. When LLDP is enabled, the gateway listens on each interface below. The gateway sends its identity only on the interfaces where Transmit is selected. Its identity is its host name and "Roswell VPN Gateway", with no address.</p>
 {{with .LLDP}}{{$d := .}}
 <form method="post" action="/management/lldp" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -14,16 +14,16 @@
       <tbody>{{range .Ports}}
         <tr><td><span class="{{chipOf "chip" .Label}}">{{.Label}}</span> <code>{{.Device}}</code></td>
           <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}no link{{end}}</span></td>
-          <td>{{if .SpeedText}}{{.SpeedText}}{{else}}<span class="muted" title="The card does not report it">–</span>{{end}}</td>
-          <td>{{if .DuplexBad}}<span class="state down">{{.DuplexText}}</span>{{else if .Duplex}}{{.DuplexText}}{{else}}<span class="muted" title="The card does not report it">–</span>{{end}}</td>
+          <td>{{if .SpeedText}}{{.SpeedText}}{{else}}<span class="muted" title="The interface does not report it">–</span>{{end}}</td>
+          <td>{{if .DuplexBad}}<span class="state down">{{.DuplexText}}</span>{{else if .Duplex}}{{.DuplexText}}{{else}}<span class="muted" title="The interface does not report it">–</span>{{end}}</td>
           <td><input type="checkbox" name="transmit" value="{{.Label}}"{{if $d.Sends .Label}} checked{{end}}{{if not $.CanWrite}} disabled{{end}} aria-label="Transmit on {{.Label}}"></td>
           <td class="num">{{if $d.Running}}{{$d.Heard .Device}}{{end}}</td></tr>{{end}}
       </tbody></table></div>
-    <p class="muted small pad">Speed and duplex are what each card reports; the gateway does not set them. A duplex other than full is shown in red. A dash: the card does not report it, as a virtual card does not.</p>
+    <p class="muted small pad">Speed and duplex are the values that each interface reports. The gateway does not set them. A duplex other than full is shown in red. A dash shows that the interface does not report the value. A virtual interface does not report it.</p>
     {{else}}<div class="empty"><strong>No interface.</strong></div>{{end}}
   </div>
   {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit.</p>{{end}}
 </form>
 <div class="card flush">
   <h2>Neighbors</h2>
@@ -39,7 +39,7 @@
         <td>{{range $i, $c := .Capabilities}}{{if $i}}, {{end}}{{$c}}{{end}}</td>
         <td>{{.VLAN}}</td><td>{{.Age}} ago</td></tr>{{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No neighbor is heard.</strong>A switch must send LLDP for the gateway to hear it; many virtual switches do not pass it on.</div>{{end}}
+  {{else}}<div class="empty"><strong>No neighbor is heard.</strong>The gateway can hear a switch only if the switch sends LLDP. Many virtual switches do not pass LLDP on.</div>{{end}}
 </div>
 {{end}}
 {{template "bottom" .}}

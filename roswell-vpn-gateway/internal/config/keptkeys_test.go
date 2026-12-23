@@ -71,7 +71,7 @@ func TestAKeptKeyGoesWhereItWasEnteredFor(t *testing.T) {
 		if c.kept && (len(missing) != 0 || got.VPNConnections[0].Auth.PSK != "the-key-of-site-b" || got.VPNConnections[0].Auth.PeerPSK != "the-peers-own-key") {
 			t.Errorf("%s: the keys are not kept: %v", what, missing)
 		}
-		if !c.kept && (len(missing) == 0 || !strings.Contains(strings.Join(missing, "\n"), "again: the one that is kept is for another peer address, or another identity")) {
+		if !c.kept && (len(missing) == 0 || !strings.Contains(strings.Join(missing, "\n"), "again. The key that the gateway kept is for a different peer address or a different identity")) {
 			t.Errorf("%s: the keys went along: %v", what, missing)
 		}
 	}

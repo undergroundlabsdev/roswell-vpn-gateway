@@ -87,7 +87,7 @@ func (s *Server) ldapPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.LDAP = s.ldapLoad(tok, &p)
 	p.Tab = "ldap"

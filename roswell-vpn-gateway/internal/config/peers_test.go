@@ -67,11 +67,11 @@ func TestSeveralPeerAddresses(t *testing.T) {
 
 func TestPeerAddressesThatAreRefused(t *testing.T) {
 	for change, want := range map[string]string{
-		"    peer_id: {type: fqdn, value: vpn.example.net}\n|":                                          "a peer with several addresses needs a peer ID",
-		"vpn.example.net, 198.51.100.20]|vpn.example.net, 198.51.100.20, 198.51.100.21, 198.51.100.22]": "a peer has up to 4 addresses",
-		"vpn.example.net, 198.51.100.20]|vpn.example.net, 203.0.113.10]":                                "the peer address 203.0.113.10 is given twice",
-		"vpn.example.net, 198.51.100.20]|vpn.example.net, \"2001:db8::20\"]":                            "the peer address 2001:db8::20 is IPv6 but the local address is IPv4",
-		"vpn.example.net, 198.51.100.20]|vpn.example.net, not_an_address]":                              "peer address \"not_an_address\" is neither an IP address",
+		"    peer_id: {type: fqdn, value: vpn.example.net}\n|":                                          "a peer with more than one address must have a peer ID",
+		"vpn.example.net, 198.51.100.20]|vpn.example.net, 198.51.100.20, 198.51.100.21, 198.51.100.22]": "a peer can have up to 4 addresses",
+		"vpn.example.net, 198.51.100.20]|vpn.example.net, 203.0.113.10]":                                "the peer address 203.0.113.10 is given two times",
+		"vpn.example.net, 198.51.100.20]|vpn.example.net, \"2001:db8::20\"]":                            "the peer address 2001:db8::20 is IPv6, but the local address is IPv4",
+		"vpn.example.net, 198.51.100.20]|vpn.example.net, not_an_address]":                              "peer address \"not_an_address\" is not an IP address",
 		"peer_address: [203.0.113.10, vpn.example.net, 198.51.100.20]|peer_address: []":                 "no peer address",
 	} {
 		old, new, _ := strings.Cut(change, "|")
@@ -91,7 +91,7 @@ func TestPeerAddressesThatAreRefused(t *testing.T) {
 	// of the peer's addresses they share (D99).
 	text := strings.Replace(peersText, "peer_address: 203.0.113.30\n", "peer_address: 198.51.100.20\n    peer_id: {type: fqdn, value: vpn.example.net}\n", 1)
 	c, _ := Parse([]byte(text))
-	if ps := said(c); !strings.Contains(ps, "VPN Connection site-c: has the same Outside interface, local address, peer address and IDs as VPN Connection site-b") {
+	if ps := said(c); !strings.Contains(ps, "VPN Connection site-c: this connection has the same Outside interface, local address, peer address and IDs as VPN Connection site-b") {
 		t.Errorf("a shared second address is not seen:\n%s", ps)
 	}
 	// Another peer ID tells them apart.
@@ -143,7 +143,7 @@ func TestAuthentication(t *testing.T) {
 		t.Fatalf("%v %q", missing, red.VPNConnections[0].Auth.PeerPSK)
 	}
 	lost := c.Redact()
-	if missing := lost.RestoreSecrets(); len(missing) != 3 || !strings.Contains(strings.Join(missing, "\n"), "site-b: enter the pre-shared key the peer sends") {
+	if missing := lost.RestoreSecrets(); len(missing) != 3 || !strings.Contains(strings.Join(missing, "\n"), "site-b: type the pre-shared key that the peer sends") {
 		t.Fatalf("%v", missing)
 	}
 	// Two that are the same are refused where both are typed, and nowhere
@@ -163,9 +163,9 @@ func TestAuthentication(t *testing.T) {
 		t.Errorf("two keys, and two placeholders: %v", got)
 	}
 	for change, want := range map[string]string{
-		"peer_psk: the-peers-own-key}|peer_psk: short}":                                  "the pre-shared key the peer sends must have at least 8 characters",
-		"peer: {method: psk}, psk: first|peer: {method: certificate, ca: x}, psk: first": "both sides authenticate the same way",
-		"    ike_profile: p1-Roswell-Default\n    ipsec_profile: p2-Roswell-Default\n    tunnel_interface: TUN-0001|    ike_profile: v0\n    ipsec_profile: p2-Roswell-Default\n    tunnel_interface: TUN-0001": "needs an IKE Crypto Profile of IKEv2 only",
+		"peer_psk: the-peers-own-key}|peer_psk: short}":                                  "the pre-shared key that the peer sends must have at least 8 characters",
+		"peer: {method: psk}, psk: first|peer: {method: certificate, ca: x}, psk: first": "the two sides must use the same authentication method",
+		"    ike_profile: p1-Roswell-Default\n    ipsec_profile: p2-Roswell-Default\n    tunnel_interface: TUN-0001|    ike_profile: v0\n    ipsec_profile: p2-Roswell-Default\n    tunnel_interface: TUN-0001": "is possible only with an IKE Crypto Profile of IKEv2 only",
 	} {
 		old, new, _ := strings.Cut(change, "|")
 		text := strings.Replace(two, old, new, 1)

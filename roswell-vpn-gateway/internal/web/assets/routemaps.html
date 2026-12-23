@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Route Maps</h1>
-  <p class="lead">A route map permits, denies or modifies routes. It takes effect where a BGP neighbor, a peer profile or a redistribution names it.</p></div></div>
+  <p class="lead">A route map permits, denies or changes routes. It operates where a BGP neighbor, a peer profile or a redistribution names it.</p></div></div>
 {{template "notes" .}}
 <div class="card flush">
   {{if .Net.RouteMaps}}<div class="scroll"><table>
@@ -13,7 +13,7 @@
         <td>{{.Comment}}</td></tr>
     {{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No route map.</strong>Without one, every route of a BGP neighbor is accepted and every route is advertised to it.</div>{{end}}
+  {{else}}<div class="empty"><strong>No route map.</strong>If there is no route map, the gateway accepts all routes of a BGP neighbor and advertises all routes to it.</div>{{end}}
   {{if .CanWrite}}<div class="actions pad"><a class="button small quiet" href="/routing-profiles/route-map?new=1">Add Route Map</a></div>{{end}}
 </div>
 {{template "bottom" .}}

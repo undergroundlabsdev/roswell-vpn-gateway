@@ -42,18 +42,19 @@ func main() {
 
 const usageText = `Usage: vgw-init <command>
 
-  check         examine this machine and report; changes nothing
+  check         examines this machine and gives a report. It changes nothing
   apply [--yes] [--confirm-timeout DURATION]
-                examine, show the plan, ask, then convert this machine;
-                asks for the password of the first account, admin. --yes:
-                ask nothing, and make no account ("vgw admin create" does).
-                --confirm-timeout: the time allowed to confirm it (10m)
-  confirm       keep the setup (within the time "apply" said)
-  unit          write the services of vgwd and the watchdog, SSH's settings
-                and the encrypted swap's lines again as this release has
-                them, on a converted gateway (run by the package at an
-                upgrade)
-  version       print the version
+                examines this machine, shows the plan, asks, then converts
+                this machine. It asks for the password of the first account,
+                admin. --yes: it asks nothing and makes no account (use
+                "vgw admin create" to make one). --confirm-timeout: the time
+                limit to confirm the setup (10m)
+  confirm       keeps the setup. Do it in the time limit that "apply" gave
+  unit          on a converted gateway, writes these items again as this
+                release has them: the services of vgwd and the watchdog, the
+                settings of SSH and the lines of the encrypted swap (the
+                package runs this command at an upgrade)
+  version       shows the version
 `
 
 func usage(w io.Writer) { fmt.Fprint(w, usageText) }
@@ -62,8 +63,8 @@ func usage(w io.Writer) { fmt.Fprint(w, usageText) }
 func applyFlags(errw io.Writer) (fs *flag.FlagSet, yes *bool, timeout *time.Duration) {
 	fs = flag.NewFlagSet("apply", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	yes = fs.Bool("yes", false, "ask nothing: no confirmation, and no password, so no account is made")
-	timeout = fs.Duration("confirm-timeout", confirm.DefaultTimeout, "time allowed to confirm a first conversion")
+	yes = fs.Bool("yes", false, "ask nothing: no confirmation and no password, so the gateway makes no account")
+	timeout = fs.Duration("confirm-timeout", confirm.DefaultTimeout, "time limit to confirm a first conversion")
 	return fs, yes, timeout
 }
 
@@ -109,7 +110,7 @@ func run(args []string, out, errw io.Writer) int {
 			return 2
 		}
 		if *timeout < 30*time.Second {
-			fmt.Fprintln(errw, "error: the confirm timeout cannot be under 30 seconds")
+			fmt.Fprintln(errw, "error: the confirm timeout must be 30 seconds or more")
 			return 2
 		}
 		if err := apply(ctx, lx, *yes, *timeout, out); err != nil {
@@ -135,14 +136,14 @@ func run(args []string, out, errw io.Writer) int {
 		// What waits is kept where only root reads: without root it would
 		// look like a setup that can no longer be confirmed (D362).
 		if !isRoot() {
-			fmt.Fprintln(errw, "error: this needs root: sudo vgw-init confirm")
+			fmt.Fprintln(errw, "error: you must be root: sudo vgw-init confirm")
 			return 1
 		}
 		// A confirmation after the deadline does not stop the undo: the
 		// marker is left for vgwd, which may already be rebooting.
 		deadline, pending, perr := confirm.Pending(lx.StateDir)
 		if pending && (perr != nil || !time.Now().Before(deadline)) {
-			fmt.Fprintln(errw, "Too late: the time ran out and the setup is being undone.")
+			fmt.Fprintln(errw, "Too late: the time limit is past, and the gateway now undoes the setup.")
 			return 1
 		}
 		if err := confirm.Confirm(lx.StateDir); err != nil {
@@ -174,20 +175,20 @@ func unit(ctx context.Context, lx unitMachine, stateDir, vgwd string, out, errw 
 	if changed, err := lx.StartAtBoot(ctx, vgwd); err != nil {
 		wrong(err)
 	} else if changed {
-		fmt.Fprintln(out, "vgwd's service was written again.")
+		fmt.Fprintln(out, "The service of vgwd is written again.")
 	}
 	// SSH by key alone (D362).
 	notes, err := lx.KeysOnlySSH(ctx)
 	switch {
 	case errors.Is(err, platform.ErrSSHHalf):
 		wrong(err)
-		fmt.Fprintln(errw, "  Check that you can log in over SSH before you leave; the console always works.\n"+
-			"  Put right what is named above and run: vgw-init unit")
+		fmt.Fprintln(errw, "  Before you go, make sure that you can log in over SSH. The console always works.\n"+
+			"  Correct the problem above, then run: vgw-init unit")
 	case err != nil:
-		wrong("SSH is as it was, and does not take keys alone yet:", err)
-		fmt.Fprintln(errw, "  Who logged in over SSH before this upgrade still does: the gateway's own\n"+
-			"  accounts with the password and the code.\n"+
-			"  Put right what is named above and run: vgw-init unit")
+		wrong("SSH did not change, and it does not accept keys alone yet:", err)
+		fmt.Fprintln(errw, "  The accounts that logged in over SSH before this upgrade can still do so: the\n"+
+			"  gateway's own accounts, with the password and the code.\n"+
+			"  Correct the problem above, then run: vgw-init unit")
 	}
 	for _, n := range notes {
 		fmt.Fprintln(errw, "SSH:", n)
@@ -204,7 +205,7 @@ func unit(ctx context.Context, lx unitMachine, stateDir, vgwd string, out, errw 
 		if err != nil {
 			wrong("swap:", err)
 		} else if wrote {
-			fmt.Fprintf(out, "Encrypted swap on %s: opened by systemd at boot from now on.\n", r.Device)
+			fmt.Fprintf(out, "Encrypted swap on %s: from now on, systemd opens it at boot.\n", r.Device)
 		}
 	}
 	return rc
@@ -231,30 +232,30 @@ func apply(ctx context.Context, lx *platform.Linux, yes bool, timeout time.Durat
 		printReport(out, c.Report)
 	}
 	if errors.Is(err, initflow.ErrChecks) {
-		return errors.New("the checks above failed; nothing was changed")
+		return errors.New("the checks above failed. Nothing was changed")
 	}
 	if err != nil {
 		return err
 	}
 	c.Timeout = timeout
 	m := c.Management
-	fmt.Fprintf(out, "\nManagement interface: %s (%s), kept exactly as it is", m.Name, m.MAC)
+	fmt.Fprintf(out, "\nManagement interface: %s (%s), kept with no change", m.Name, m.MAC)
 	var addrs []string
 	for _, a := range m.Addrs {
 		addrs = append(addrs, a.String())
 	}
 	fmt.Fprintf(out, "\n  addresses: %s\n", strings.Join(addrs, ", "))
-	fmt.Fprintln(out, "\nSSH will take a public key and no password any more, for every user of this machine."+
-		"\nThe console stays as it is.")
+	fmt.Fprintln(out, "\nFrom now on, SSH will accept only a public key and no password, for each user of this machine."+
+		"\nThe console does not change.")
 	if len(c.Changes) == 0 {
-		fmt.Fprintln(out, "\nNothing to change: the interfaces are already placed.")
+		fmt.Fprintln(out, "\nThere is nothing to change: the interfaces are already set up.")
 	} else {
 		fmt.Fprintln(out, "\nPlan:")
 		for _, x := range c.Changes {
 			fmt.Fprintln(out, "  -", x)
 		}
 		if !yes && !askYes(out) {
-			return errors.New("not confirmed; nothing was changed")
+			return errors.New("not confirmed. Nothing was changed")
 		}
 	}
 	// The first account, before anything is changed (D362). Without a
@@ -266,7 +267,7 @@ func apply(ctx context.Context, lx *platform.Linux, yes bool, timeout time.Durat
 		password, err := askFirstPassword(tty)
 		tty.Close()
 		if err != nil {
-			return fmt.Errorf("%w; nothing was changed", err)
+			return fmt.Errorf("%w. Nothing was changed", err)
 		}
 		made = true
 		steps = append([]initflow.Step{{Name: "Create the first account, " + accounts.InitialName, Run: func(ctx context.Context) ([]string, error) {
@@ -289,10 +290,10 @@ func apply(ctx context.Context, lx *platform.Linux, yes bool, timeout time.Durat
 		fmt.Fprintf(out, "\nGateway UUID:          %s\n", id.UUID)
 		fmt.Fprintf(out, "Gateway certificate:   %s (valid until %s)\n", id.GatewayName, id.Gateway.NotAfter.Format("2006-01-02"))
 		fmt.Fprintf(out, "ClusterCA fingerprint: %s\n", id.CAFingerprint())
-		fmt.Fprintf(out, "Web UI certificate, SHA-256 fingerprint (check it at first login):\n  %s\n", id.WebFingerprint())
+		fmt.Fprintf(out, "Web interface certificate, SHA-256 fingerprint (compare it at the first login):\n  %s\n", id.WebFingerprint())
 	}
 	fmt.Fprint(out, closing(c, made))
-	fmt.Fprintln(out, "\nDone.")
+	fmt.Fprintln(out, "\nThe conversion is complete.")
 	return nil
 }
 
@@ -309,24 +310,24 @@ func closing(c *initflow.Conversion, made bool) string {
 	}
 	var b strings.Builder
 	if made {
-		fmt.Fprintf(&b, "\nThe web interface: %s\n  Log in as %s with the password you chose.\n", url, accounts.InitialName)
+		fmt.Fprintf(&b, "\nThe web interface: %s\n  Log in as %s with the password that you selected.\n", url, accounts.InitialName)
 	} else {
 		fmt.Fprintf(&b, `
 No account was made, so nobody can log in to the web interface yet. Make
-the first one here, as root (it asks for a password):
+the first account here, as root (the command asks for a password):
   vgw admin create %s
 Then log in with it at %s
 `, accounts.InitialName, url)
 	}
 	if c.First {
 		fmt.Fprintf(&b, `
-IMPORTANT: confirm within %s (before %s).
-  Log in to the web interface, or open a NEW SSH connection to this
-  machine through its management interface (%s; SSH takes a key now, no
-  password) and run, as root:
+IMPORTANT: confirm in %s or less (before %s).
+  To confirm, log in to the web interface. Or open a NEW SSH connection
+  to this machine through its management interface (%s) and run this
+  command as root (SSH now accepts a key, not a password):
     vgw-init confirm
-  If neither happens, the conversion is undone at that time and the
-  machine reboots into the network configuration it had before.
+  If you do not confirm in time, the gateway undoes the conversion at
+  that time. The machine then reboots with its old network configuration.
 `, initflow.Plain(c.Timeout), c.Deadline.Format("15:04:05"), c.Management.Name)
 	}
 	return b.String()
@@ -335,7 +336,7 @@ IMPORTANT: confirm within %s (before %s).
 // askFirstPassword asks for the password of the first account on the
 // terminal itself, as askYes does, and shows nothing of what is typed.
 func askFirstPassword(tty *os.File) (string, error) {
-	fmt.Fprintf(tty, "\nThe gateway's first account is %s, a superuser. Choose its password: you\nlog in with it in the web browser. At least %d characters; a few words with\nspaces between them are easy to remember and hard to guess.\n",
+	fmt.Fprintf(tty, "\nThe first account of the gateway is %s, a superuser. Select its password.\nYou use it to log in with the web browser. Use at least %d characters. Some\nwords with spaces between them are easy to remember and hard to guess.\n",
 		accounts.InitialName, accounts.MinPassword)
 	return firstPassword(func(prompt string) (string, error) {
 		fmt.Fprint(tty, prompt)
@@ -352,16 +353,16 @@ func firstPassword(read func(prompt string) (string, error), say io.Writer) (str
 		if err != nil {
 			return "", fmt.Errorf("no password was given: %w", err)
 		}
-		b, err := read("The same again: ")
+		b, err := read("Type it again: ")
 		if err != nil {
 			return "", fmt.Errorf("no password was given: %w", err)
 		}
 		if err = setup.Password(a, b); err == nil {
 			return a, nil
 		}
-		fmt.Fprintf(say, "That will not do: %v.\n", err)
+		fmt.Fprintf(say, "This password is not acceptable: %v.\n", err)
 	}
-	return "", errors.New("no password was chosen")
+	return "", errors.New("no password was selected")
 }
 
 // askYes asks on the terminal itself: when the installer is piped into a
@@ -369,11 +370,11 @@ func firstPassword(read func(prompt string) (string, error), say io.Writer) (str
 func askYes(out io.Writer) bool {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		fmt.Fprintln(out, "No terminal to ask on; run again with --yes to proceed.")
+		fmt.Fprintln(out, "There is no terminal for the question. To continue, run the command again with --yes.")
 		return false
 	}
 	defer tty.Close()
-	fmt.Fprint(tty, "\nProceed? Type yes: ")
+	fmt.Fprint(tty, "\nContinue? Type yes: ")
 	line, _ := bufio.NewReader(tty).ReadString('\n')
 	return strings.TrimSpace(line) == "yes"
 }

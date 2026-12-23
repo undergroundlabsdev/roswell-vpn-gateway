@@ -1,7 +1,7 @@
 {{template "top" .}}
 {{with .MismatchData}}
 <div class="pagehead"><div class="titles"><h1>Configuration Mismatch</h1>
-  <p class="lead">{{if .Mismatch}}The configuration on this machine belongs to another gateway, so nothing of it is applied here. That is so after a configuration was restored onto other hardware, after a gateway was reset and joined its cluster again, and on a copy of a gateway. Say which gateway of the configuration this machine is.{{else if .Warning}}The configuration holds values of a gateway that is not a member. This gateway's own values are applied; the others are unused.{{else}}There is no mismatch: the configuration belongs to this gateway.{{end}}</p></div></div>
+  <p class="lead">{{if .Mismatch}}The configuration on this machine is the configuration of a different gateway. Thus this machine uses no part of it. This occurs after you restore a configuration on different hardware, after you reset a gateway and it joins its cluster again, and on a copy of a gateway. Select the gateway of the configuration that this machine is.{{else if .Warning}}The configuration has values for a gateway that is not a member. This gateway uses only its own values. It does not use the other values.{{else}}There is no mismatch. The configuration is for this gateway.{{end}}</p></div></div>
 {{template "notes" $}}
 {{if .Report}}<div class="card flush"><table class="facts"><tbody>{{range .Report}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table></div>{{end}}
 <div class="card flush">
@@ -32,10 +32,10 @@
   {{if .Mismatch}}{{if eq $.Role "superuser"}}
   <fieldset>
     <label class="check"><input type="checkbox" name="sure" value="1" data-seg-yes><span>Take Over the Chosen Gateway's Configuration</span></label>
-    <p class="hint">Everything of the chosen gateway in the configuration becomes this gateway's{{if $.Over.Members}}, and goes to the other member of the cluster{{end}}. It is applied once every interface label of the configuration is on an interface of this machine: give them under Network, Interfaces, Ethernet. That gateway's management settings (host name, addresses, routes) are applied with it. This cannot be undone here.</p>
+    <p class="hint">All values of the selected gateway in the configuration become the values of this gateway.{{if $.Over.Members}} The other member of the cluster also gets them.{{end}} The gateway uses them after each interface label of the configuration is on an interface of this machine. To give the labels, go to Network, Interfaces, Ethernet. The gateway also uses the management settings of the selected gateway (host name, addresses, routes). You cannot undo this on this page.</p>
   </fieldset>
   <div class="actions"><button type="submit">Take Over</button></div>
-  {{else}}<p class="note">Only a superuser may say which gateway this one is.</p>{{end}}{{end}}
+  {{else}}<p class="note">Only a superuser can select which gateway this machine is.</p>{{end}}{{end}}
 </form>
 {{end}}
 {{end}}

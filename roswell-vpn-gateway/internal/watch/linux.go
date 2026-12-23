@@ -53,11 +53,11 @@ func bounded(timeout time.Duration, name string, args ...string) (string, error)
 	select {
 	case err := <-done:
 		if ctx.Err() != nil {
-			return "", fmt.Errorf("no answer within %s", timeout)
+			return "", fmt.Errorf("no answer in %s", timeout)
 		}
 		return strings.TrimSpace(out.String()), err
 	case <-time.After(timeout + 5*time.Second):
-		return "", fmt.Errorf("%s did not end within %s and could not be ended", name, timeout)
+		return "", fmt.Errorf("%s did not stop in %s, and the watchdog cannot stop it", name, timeout)
 	}
 }
 

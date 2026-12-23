@@ -119,11 +119,11 @@ func (s *Server) clusterPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Cluster = s.loadCluster(tok, &p)
 	p.Notice = map[string]string{
-		"establish": "This gateway now awaits the new member.",
-		"left":      "This gateway is by itself again.",
-		"mine":      "What this gateway holds stays. It is sent to the other member now.",
-		"theirs":    "What the other member holds stays. It replaces this gateway's within a few seconds.",
-		"rehome":    "Done. The members find each other again within a few seconds, if the other one was told too.",
+		"establish": "This gateway now waits for the new member.",
+		"left":      "This gateway is not in a cluster now.",
+		"mine":      "The data of this gateway stays. This gateway sends it to the other member now.",
+		"theirs":    "The data of the other member stays. In a few seconds, it replaces the data of this gateway.",
+		"rehome":    "The change is complete. If the other member has the same change, the members find each other again in a few seconds.",
 	}[r.URL.Query().Get("done")]
 	s.clusterTab(tok, &p, r)
 	s.render(w, http.StatusOK, "cluster.html", p)
@@ -146,7 +146,7 @@ func (s *Server) clusterPost(w http.ResponseWriter, r *http.Request) {
 		action, address = "rehome", ""
 	case "rehome":
 		if address == "" {
-			p.Error = "Give the other member's new address, or choose Accept from the Management Network."
+			p.Error = "Type the new address of the other member, or select Accept from the Management Network."
 			p.Cluster = s.loadCluster(tok, &p)
 			s.clusterTab(tok, &p, r)
 			s.render(w, http.StatusOK, "cluster.html", p)

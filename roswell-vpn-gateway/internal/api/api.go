@@ -161,7 +161,7 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the request was not understood")
+		fail(w, http.StatusBadRequest, "bad_request", "the gateway did not understand the request")
 		return false
 	}
 	return true
@@ -289,7 +289,7 @@ func (s *Server) Handler() http.Handler {
 		// Only the web server and root on this gateway are answered.
 		uid, ok := peer(r)
 		if !ok || (uid != 0 && uid != s.WebUID) {
-			fail(w, http.StatusForbidden, "forbidden", "this process may not use the API")
+			fail(w, http.StatusForbidden, "forbidden", "this process cannot use the API")
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -422,11 +422,11 @@ func accountChange(op, role string) string {
 }
 
 // loginFailed is the one answer to a login that failed (D293).
-const loginFailed = "the name, password or code is not right, or logins to this account from your address are refused for a while after too many failed ones"
+const loginFailed = "the name, password or code is not correct. Or, after too many failed logins, the gateway refuses logins to this account from your address for some time"
 
 // outsideDown is added to that answer while a server outside the gateway
 // cannot be asked, whatever name was typed (D361).
-const outsideDown = "The gateway cannot reach %s now; its own accounts still work"
+const outsideDown = "The gateway cannot reach %s now. The accounts of the gateway can still log in"
 
 // refusalStep: a refused login is answered at a whole step after it came.
 // Tests take none.
@@ -461,7 +461,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	from := fromAddr(req.From)
 	key := s.sourceKey(r, from)
 	if req.Crowded && key != "" && !s.Accounts.KnownSource(key) {
-		fail(w, http.StatusTooManyRequests, "too_many", "too many logins from that network; wait a minute and try again")
+		fail(w, http.StatusTooManyRequests, "too_many", "too many logins came from that network. Wait one minute and try again")
 		return
 	}
 	// Counted as a failure of the address before anything is checked, and
@@ -613,7 +613,7 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, tok := s.find(r)
 	if sess == nil || !sess.awaitingCode {
-		fail(w, http.StatusUnauthorized, "login_failed", "log in with name and password first")
+		fail(w, http.StatusUnauthorized, "login_failed", "first, log in with your name and password")
 		return
 	}
 	s.takeUsedCodes()
@@ -648,7 +648,7 @@ func (s *Server) loginEnrol(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, tok := s.find(r)
 	if sess == nil || !sess.enrolling {
-		fail(w, http.StatusUnauthorized, "login_failed", "log in with name and password first")
+		fail(w, http.StatusUnauthorized, "login_failed", "first, log in with your name and password")
 		return
 	}
 	if err := s.Accounts.ConfirmEnrolment(sess.name, req.Code, sess.limitKey, sess.secret); err != nil {
@@ -752,7 +752,7 @@ func (s *Server) sessionTheme(w http.ResponseWriter, r *http.Request, sess *sess
 func (s *Server) ask(w http.ResponseWriter, req control.Request) *control.Response {
 	resp, err := s.Backend(req)
 	if err != nil {
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 		return nil
 	}
 	if resp.Changed {
@@ -775,7 +775,7 @@ func changed(w http.ResponseWriter, resp *control.Response) {
 // status is readable by every role except the auditor, who sees logs only.
 func (s *Server) status(w http.ResponseWriter, _ *http.Request, sess *session) {
 	if sess.role == accounts.RoleAuditor {
-		fail(w, http.StatusForbidden, "forbidden", "this role may not see the status")
+		fail(w, http.StatusForbidden, "forbidden", "this role cannot see the status")
 		return
 	}
 	// In a cluster the session's Gateway choice decides whose status this
@@ -842,7 +842,7 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request, sess *session) {
 // locked out. It is not reachable through the web server.
 func (s *Server) localAccounts(w http.ResponseWriter, r *http.Request) {
 	if uid, _ := peer(r); uid != 0 {
-		fail(w, http.StatusForbidden, "forbidden", "only root on the gateway may do this")
+		fail(w, http.StatusForbidden, "forbidden", "only root on the gateway can do this")
 		return
 	}
 	var req struct {
@@ -941,7 +941,7 @@ func canWrite(role string) bool {
 
 func (s *Server) need(w http.ResponseWriter, sess *session, ok func(string) bool) bool {
 	if !ok(sess.role) {
-		fail(w, http.StatusForbidden, "forbidden", "the role "+sess.role+" may not do this")
+		fail(w, http.StatusForbidden, "forbidden", "the role "+sess.role+" cannot do this")
 		return false
 	}
 	return true
@@ -977,7 +977,7 @@ func (s *Server) load(w http.ResponseWriter, sess *session, which string) (*conf
 func (s *Server) configGet(w http.ResponseWriter, r *http.Request, sess *session) {
 	which := r.PathValue("which")
 	if which != "running" && which != "candidate" && which != "revisions" && which != "revision" {
-		fail(w, http.StatusNotFound, "not_found", "there is a running and a candidate configuration, and the revisions before")
+		fail(w, http.StatusNotFound, "not_found", "there is a running configuration, a candidate configuration and the revisions before them")
 		return
 	}
 	if !s.need(w, sess, canRead) {
@@ -1062,7 +1062,7 @@ func (s *Server) configPut(w http.ResponseWriter, r *http.Request, sess *session
 	c.Base = cand.Base
 	if n := seen(r); n != 0 && n != cand.Base {
 		changed(w, &control.Response{CandidateRevision: cand.Base,
-			Error: "the configuration was changed since this text was made from it, so nothing was saved: look at the configuration as it is now, and then save again"})
+			Error: "the configuration changed after this text was made from it. Thus nothing was saved. Look at the configuration as it is now, and then save again"})
 		return
 	}
 	refused := func(problems []string) bool {
@@ -1156,7 +1156,7 @@ func (s *Server) configAct(w http.ResponseWriter, r *http.Request, sess *session
 				for _, p := range parts {
 					problems = append(problems, "only a superuser can change "+p)
 				}
-				reply(w, http.StatusOK, map[string]any{"ok": false, "message": "this revision differs in what only a superuser may change", "problems": problems})
+				reply(w, http.StatusOK, map[string]any{"ok": false, "message": "this revision has differences in settings that only a superuser can change", "problems": problems})
 				return
 			}
 		} else if !old.Backups.SameDestination(cand.Backups) {
@@ -1164,7 +1164,7 @@ func (s *Server) configAct(w http.ResponseWriter, r *http.Request, sess *session
 			if !ok {
 				return
 			}
-			if !old.Backups.SameDestination(run.Backups) && !s.proven(w, sess, body.Password, "this revision sends the scheduled backups elsewhere, or seals them with another passphrase") {
+			if !old.Backups.SameDestination(run.Backups) && !s.proven(w, sess, body.Password, "this revision sends the scheduled backups to a different place, or seals them with a different passphrase") {
 				return
 			}
 		}
@@ -1179,14 +1179,14 @@ func (s *Server) configAct(w http.ResponseWriter, r *http.Request, sess *session
 			return
 		}
 		if body.ConnSince <= 0 {
-			fail(w, http.StatusBadRequest, "bad_request", "a confirmation must say when its connection began")
+			fail(w, http.StatusBadRequest, "bad_request", "a confirmation must give the time when its connection started")
 			return
 		}
 		req.Since = body.ConnSince
 	}
 	resp, err := s.Backend(req)
 	if err != nil {
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 		return
 	}
 	if resp.Changed {
@@ -1236,7 +1236,7 @@ func (s *Server) labelSet(w http.ResponseWriter, r *http.Request, sess *session)
 	}
 	resp, err := s.Backend(control.Request{By: sess.name, Role: sess.role, Op: control.OpLabel, Label: req.Label, Device: req.Device})
 	if err != nil {
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 		return
 	}
 	if resp.Error != "" {
@@ -1260,7 +1260,7 @@ func (s *Server) vlanAdd(w http.ResponseWriter, r *http.Request, sess *session) 
 	}
 	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpVLAN, Sub: "add", Device: req.Device, VLAN: req.VLAN})
 	if err != nil {
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 		return
 	}
 	if resp.Error != "" {
@@ -1277,7 +1277,7 @@ func (s *Server) vlanDelete(w http.ResponseWriter, r *http.Request, sess *sessio
 	}
 	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpVLAN, Sub: "delete", Device: r.PathValue("device")})
 	if err != nil {
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 		return
 	}
 	if resp.Error != "" {
@@ -1372,17 +1372,17 @@ func (s *Server) sessionGateway(w http.ResponseWriter, r *http.Request, sess *se
 // neighbor (?vr=VR-01&neighbor=169.254.1.2), as the routing daemon has them.
 func (s *Server) bgpRoutesGet(w http.ResponseWriter, r *http.Request, sess *session) {
 	if sess.role == accounts.RoleAuditor {
-		fail(w, http.StatusForbidden, "forbidden", "this role may not see the routing tables")
+		fail(w, http.StatusForbidden, "forbidden", "this role cannot see the routing tables")
 		return
 	}
 	resp, err := s.Backend(control.Request{Op: control.OpBGPRoutes, Name: r.URL.Query().Get("vr"), Neighbor: r.URL.Query().Get("neighbor")})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusNotFound, "not_found", resp.Error)
 	case resp.BGPRoutes == nil:
-		fail(w, http.StatusBadGateway, "backend", "no answer about that neighbor")
+		fail(w, http.StatusBadGateway, "backend", "there is no answer about that neighbor")
 	default:
 		b := resp.BGPRoutes
 		if b.Received == nil {
@@ -1399,7 +1399,7 @@ func (s *Server) bgpRoutesGet(w http.ResponseWriter, r *http.Request, sess *sess
 func (s *Server) routesGet(w http.ResponseWriter, _ *http.Request, sess *session) {
 	// As the status: every role except the auditor.
 	if sess.role == accounts.RoleAuditor {
-		fail(w, http.StatusForbidden, "forbidden", "this role may not see the routing tables")
+		fail(w, http.StatusForbidden, "forbidden", "this role cannot see the routing tables")
 		return
 	}
 	resp := s.ask(w, control.Request{Op: control.OpRoutes})
@@ -1433,7 +1433,7 @@ func (s *Server) filterGet(w http.ResponseWriter, _ *http.Request, sess *session
 	chains := []filterrender.Chain{}
 	message := ""
 	if resp, err := s.Backend(control.Request{Op: control.OpFilter}); err != nil {
-		message = "the gateway's apply daemon does not answer"
+		message = "the apply daemon of the gateway does not answer"
 	} else if resp.Error != "" {
 		message = resp.Error
 	} else if resp.Filter != nil {
@@ -1472,17 +1472,17 @@ func (s *Server) managementPut(w http.ResponseWriter, r *http.Request, sess *ses
 // neighbor in full with the routes exchanged with it.
 func (s *Server) bgpStatusGet(w http.ResponseWriter, r *http.Request, sess *session) {
 	if sess.role == accounts.RoleAuditor {
-		fail(w, http.StatusForbidden, "forbidden", "this role may not see the routing tables")
+		fail(w, http.StatusForbidden, "forbidden", "this role cannot see the routing tables")
 		return
 	}
 	resp, err := s.Backend(control.Request{Op: control.OpBGPStatus, Name: r.URL.Query().Get("vr"), Neighbor: r.URL.Query().Get("neighbor")})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusNotFound, "not_found", resp.Error)
 	case resp.BGPStatus == nil:
-		fail(w, http.StatusBadGateway, "backend", "no answer about BGP")
+		fail(w, http.StatusBadGateway, "backend", "there is no answer about BGP")
 	default:
 		reply(w, http.StatusOK, resp.BGPStatus)
 	}
@@ -1492,17 +1492,17 @@ func (s *Server) bgpStatusGet(w http.ResponseWriter, r *http.Request, sess *sess
 // one Virtual Router (?vr=VR-01), the defaults filled in (D256).
 func (s *Server) bgpDetailGet(w http.ResponseWriter, r *http.Request, sess *session) {
 	if sess.role == accounts.RoleAuditor {
-		fail(w, http.StatusForbidden, "forbidden", "this role may not see the routing tables")
+		fail(w, http.StatusForbidden, "forbidden", "this role cannot see the routing tables")
 		return
 	}
 	resp, err := s.Backend(control.Request{Op: control.OpBGPDetail, Name: r.URL.Query().Get("vr")})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusNotFound, "not_found", resp.Error)
 	case resp.BGPDetail == nil:
-		fail(w, http.StatusBadGateway, "backend", "no answer about BGP")
+		fail(w, http.StatusBadGateway, "backend", "there is no answer about BGP")
 	default:
 		reply(w, http.StatusOK, resp.BGPDetail)
 	}
@@ -1525,7 +1525,7 @@ func (s *Server) bgpClearPost(w http.ResponseWriter, r *http.Request, sess *sess
 	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpBGPClear, Name: in.VR, Neighbor: in.Neighbor, Sub: in.What})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusConflict, "refused", resp.Error)
 	default:
@@ -1537,17 +1537,17 @@ func (s *Server) bgpClearPost(w http.ResponseWriter, r *http.Request, sess *sess
 // neighbors, interfaces, routes and the link-state database (?vr=VR-01).
 func (s *Server) ospfStatusGet(w http.ResponseWriter, r *http.Request, sess *session) {
 	if sess.role == accounts.RoleAuditor {
-		fail(w, http.StatusForbidden, "forbidden", "this role may not see the routing tables")
+		fail(w, http.StatusForbidden, "forbidden", "this role cannot see the routing tables")
 		return
 	}
 	resp, err := s.Backend(control.Request{Op: control.OpOSPFStatus, Name: r.URL.Query().Get("vr")})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusNotFound, "not_found", resp.Error)
 	case resp.OSPFStatus == nil:
-		fail(w, http.StatusBadGateway, "backend", "no answer about OSPF")
+		fail(w, http.StatusBadGateway, "backend", "there is no answer about OSPF")
 	default:
 		reply(w, http.StatusOK, resp.OSPFStatus)
 	}
@@ -1565,11 +1565,11 @@ const maxBundle = 8 << 20
 func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request, sess *session) {
 	what := r.PathValue("what")
 	if what != "export" && what != "show" && what != "import" {
-		fail(w, http.StatusNotFound, "not_found", "no such thing to do with a bundle")
+		fail(w, http.StatusNotFound, "not_found", "this is not an action for a bundle")
 		return
 	}
 	if sess.role != accounts.RoleSuperuser {
-		fail(w, http.StatusForbidden, "forbidden", "only a superuser may export or import a gateway bundle")
+		fail(w, http.StatusForbidden, "forbidden", "only a superuser can export or import a gateway bundle")
 		return
 	}
 	var in struct {
@@ -1580,20 +1580,20 @@ func (s *Server) bundlePost(w http.ResponseWriter, r *http.Request, sess *sessio
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBundle*4/3+4096))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the request was not understood, or the bundle is larger than 8 MB")
+		fail(w, http.StatusBadRequest, "bad_request", "the gateway did not understand the request, or the bundle is larger than 8 MB")
 		return
 	}
-	if !s.proven(w, sess, in.Password, "a gateway bundle holds every key and every account") {
+	if !s.proven(w, sess, in.Password, "a gateway bundle contains every key and every account") {
 		return
 	}
 	if what != "export" && len(in.Data) == 0 {
-		fail(w, http.StatusBadRequest, "bad_request", "no bundle came with the request")
+		fail(w, http.StatusBadRequest, "bad_request", "the request did not contain a bundle")
 		return
 	}
 	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpBundle, Sub: what + "-data", Text: in.Passphrase, Data: in.Data})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		reply(w, http.StatusConflict, map[string]any{"error": "refused", "message": resp.Error, "report": list(resp.Report), "problems": list(resp.Problems)})
 	default:
@@ -1610,9 +1610,9 @@ func (s *Server) mismatchGet(w http.ResponseWriter, r *http.Request, sess *sessi
 	resp, err := s.Backend(control.Request{Op: control.OpMismatch})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "" || resp.Mismatch == nil:
-		fail(w, http.StatusBadGateway, "backend", "no answer about the configuration's gateways")
+		fail(w, http.StatusBadGateway, "backend", "there is no answer about the gateways of the configuration")
 	default:
 		reply(w, http.StatusOK, resp.Mismatch)
 	}
@@ -1622,7 +1622,7 @@ func (s *Server) mismatchGet(w http.ResponseWriter, r *http.Request, sess *sessi
 // named: {"uuid": "..."}. A superuser only: it decides what this machine is.
 func (s *Server) mismatchPost(w http.ResponseWriter, r *http.Request, sess *session) {
 	if sess.role != accounts.RoleSuperuser {
-		fail(w, http.StatusForbidden, "forbidden", "only a superuser may say which gateway this one is")
+		fail(w, http.StatusForbidden, "forbidden", "only a superuser can set which gateway this one is")
 		return
 	}
 	var in struct {
@@ -1634,7 +1634,7 @@ func (s *Server) mismatchPost(w http.ResponseWriter, r *http.Request, sess *sess
 	resp, err := s.Backend(control.Request{Op: control.OpMismatch, Sub: "take", Name: in.UUID})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		reply(w, http.StatusConflict, map[string]any{"error": "refused", "message": resp.Error, "report": list(resp.Report), "problems": list(resp.Problems)})
 	default:

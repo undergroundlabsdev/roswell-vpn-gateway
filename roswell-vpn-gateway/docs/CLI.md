@@ -1,6 +1,6 @@
 # Roswell VPN Gateway: command line reference
 
-This document describes every command an administrator can type on a gateway. It was written for release 1.12.0.
+This document describes all the commands that an admin can type on a gateway. It was written for release 1.12.0.
 
 - [1. Introduction](#1-introduction)
 - [2. All commands at a glance](#2-all-commands-at-a-glance)
@@ -12,7 +12,7 @@ This document describes every command an administrator can type on a gateway. It
 - [8. Cluster](#8-cluster)
 - [9. Backups and replacement hardware](#9-backups-and-replacement-hardware)
 - [10. Status](#10-status)
-- [11. Restarting the IKE daemons](#11-restarting-the-ike-daemons)
+- [11. Restart the IKE daemons](#11-restart-the-ike-daemons)
 - [12. Troubleshooting](#12-troubleshooting)
 - [13. Other `vgw` commands](#13-other-vgw-commands)
 - [14. `vgw-init`: examine and convert a machine](#14-vgw-init-examine-and-convert-a-machine)
@@ -20,7 +20,7 @@ This document describes every command an administrator can type on a gateway. It
 - [16. Service programs](#16-service-programs)
 - [17. Common tasks](#17-common-tasks)
 
-The addresses, names and keys in the examples are made up. Long output is shortened.
+The addresses, names and keys in the examples are not real. Long output is shortened.
 
 ---
 
@@ -30,171 +30,175 @@ The addresses, names and keys in the examples are made up. Long output is shorte
 
 | Program | Use it to |
 |---|---|
-| `vgw` | Run a gateway: configuration, certificates, accounts, cluster, status, troubleshooting. This is the one you use every day. |
-| `vgw-setup` | Set up a new gateway with a wizard that asks for everything it needs. |
-| `vgw-init` | Examine a machine, convert it into a gateway without the wizard, or confirm a setup. |
-| `vgwd` and others | The gateway's services. They start by themselves; see [section 16](#16-service-programs). |
+| `vgw` | Operate a gateway: configuration, certificates, accounts, cluster, status and troubleshooting. You use this program every day. |
+| `vgw-setup` | Set up a new gateway with a wizard. The wizard asks for all the data that it must have. |
+| `vgw-init` | Examine a machine. Convert it into a gateway without the wizard, or keep a setup (`vgw-init confirm`). |
+| `vgwd` and others | The services of the gateway. They start automatically. Refer to [section 16](#16-service-programs). |
 
-`vgw` changes nothing itself. It sends each request to the service `vgwd`, which does the work and answers. If `vgwd` is not running, `vgw` can only show its help and its version.
+`vgw` does not change anything itself. It sends each request to the service `vgwd`. `vgwd` does the work and answers. If `vgwd` does not run, `vgw` can show only its help and its version.
 
-### 1.2 Who may run them
+### 1.2 Who can run them
 
-All commands need root. On a gateway set up with the wizard, root cannot log in: log in as an administrator and put `sudo` before the command.
+All commands must run as root. On a gateway that the wizard set up, root cannot log in. Log in as an admin and put `sudo` before the command.
 
 ```
 $ sudo vgw show status
 ```
 
-You can log in
+You can log in in two ways:
 
-- at the gateway's console, with the operating system's account (`admin` when the wizard made it), or
-- over SSH through the management interface, with a **superuser** account of the gateway and one of its SSH keys: [`vgw admin key add`](#vgw-admin-key-add). SSH takes a public key and never a password, whoever logs in. Accounts with another role cannot log in over SSH.
+- At the console of the gateway, with the account of the operating system (`admin` if the wizard made it).
+- With SSH through the management interface, with a **superuser** account of the gateway and one of its SSH keys: [`vgw admin key add`](#vgw-admin-key-add). SSH accepts only a public key, never a password, for all accounts. Accounts with other roles cannot log in with SSH.
 
-The programs are in `/usr/sbin`. The package adds that directory to the `PATH` of login shells. If a shell still says "command not found", use the full path, for example `sudo /usr/sbin/vgw show status`.
+The programs are in `/usr/sbin`. The package adds that directory to the `PATH` of login shells. If a shell still shows "command not found", use the full path. For example: `sudo /usr/sbin/vgw show status`.
 
-The examples below leave `sudo` out.
+The examples below do not show `sudo`.
 
 ### 1.3 How changes work
 
-The gateway holds two configurations:
+The gateway keeps two configurations:
 
-- the **running** configuration, which is in force, and
-- the **candidate**, where changes are prepared. Until you change something, it is the same as the running one.
+- The **running** configuration. The gateway uses this configuration now.
+- The **candidate** configuration. You prepare changes in the candidate. Before you change something, the candidate is the same as the running configuration.
 
 The steps are always the same:
 
-1. **Change the candidate**: `vgw edit`, `vgw load`, `vgw web certificate set`, or the web interface. Nothing happens to the gateway yet. There is one candidate: what you prepare on the command line also shows in the web interface, and the other way round.
-2. **Check it**: `vgw validate`.
-3. **Put it in force**: `vgw commit`, or drop it with `vgw discard`.
-4. **Confirm, if asked**: a commit that changes who or what can reach the management interface is undone after 5 minutes unless you run `vgw confirm` from a new session. This protects you from locking yourself out.
+1. **Change the candidate**: use `vgw edit`, `vgw load`, `vgw web certificate set` or the web interface. The gateway does not change yet. There is only one candidate. The changes that you prepare on the command line also show in the web interface. The changes that you prepare in the web interface also show on the command line.
+2. **Examine the candidate**: use `vgw validate`.
+3. **Commit the candidate**: use `vgw commit`. To remove your changes, use `vgw discard`.
+4. **Confirm, if the gateway asks**: a commit can change who or what can reach the management interface. After such a commit, run `vgw confirm` from a new session in 5 minutes. If you do not, the gateway undoes the commit. Thus you cannot lock yourself out by mistake.
 
-The configuration that a commit replaces is kept as a **revision**. The last 50 are kept, and any of them can be loaded again.
+When you commit, the gateway keeps the configuration that it replaces as a **revision**. The gateway keeps the last 50 revisions. You can load each of them again.
 
-Some commands do not use the candidate and **take effect at once**: accounts, certificates, cluster, VLAN sub-interfaces, restarts and bundles. Each section below says which kind a command is.
+Some commands do not use the candidate and **take effect immediately**: accounts, certificates, cluster, VLAN sub-interfaces, restarts and bundles. Each section below tells which type of command it is.
 
 ### 1.4 In a cluster
 
-Two gateways in a cluster share one configuration, one set of certificates and one set of admin accounts. A commit, a certificate change or an account change made on one member is sent to the other. Work on one member at a time.
+Two gateways in a cluster share one configuration, one set of certificates and one set of admin accounts. When you commit, change a certificate or change an account on one member, that member sends the change to the other member. Work on only one member at a time.
 
-Status commands show the gateway you are logged in to. [`vgw show status other`](#vgw-show-status-vgw-show-status-other) and the option `--other` of the [troubleshooting commands](#12-troubleshooting) ask the other member.
+Status commands show the gateway that you are logged in to. [`vgw show status other`](#vgw-show-status-vgw-show-status-other) and the option `--other` of the [troubleshooting commands](#12-troubleshooting) ask the other member.
 
 ### 1.5 Help and completion
 
-- `vgw help` (also `vgw -h` and `vgw --help`) prints all commands. `vgw` with a command it does not understand prints the same text.
-- In bash, the Tab key completes commands and options, also after `sudo`. This needs the Debian package `bash-completion`. For root (for example after `sudo -i`), Tab also completes the names the gateway has: VPN Connections, Virtual Routers, interfaces, BGP neighbors, revisions, certificates and accounts.
+- `vgw help` (also `vgw -h` and `vgw --help`) shows all commands. If you type `vgw` with a command that it does not know, it shows the same text.
+- In bash, the Tab key completes commands and options, also after `sudo`. The Debian package `bash-completion` is necessary for this. For root (for example after `sudo -i`), Tab also completes the names that the gateway has: VPN Connections, Virtual Routers, interfaces, BGP neighbors, revisions, certificates and accounts.
 
 ### 1.6 Exit status
 
-For use in scripts:
+For scripts:
 
 | Status | Meaning |
 |---|---|
-| 0 | Done. |
-| 1 | Not done, or done with problems: the gateway refused, a check found problems, a question was not answered with yes, or `vgwd` does not answer. The reason is on standard error. |
-| 2 | The command was not understood: a wrong word, a missing argument or an unknown option. |
+| 0 | The command was successful. |
+| 1 | The command was not successful, or it was successful with problems. The causes: the gateway refused, an examination found problems, a question did not get the answer yes, or `vgwd` does not answer. The reason is on standard error. |
+| 2 | `vgw` did not understand the command: a wrong word, an argument that is missing or an unknown option. |
 
-Two cases to know:
+Know these two cases:
 
-- `vgw load`, `vgw edit` and `vgw web certificate set` end with 1 when the new candidate has problems, **although the candidate was saved**.
-- `vgw ping` and `vgw traceroute` end with 0 even when nothing answered. Read their output.
+- `vgw load`, `vgw edit` and `vgw web certificate set` stop with status 1 if the new candidate has problems. **But the candidate is saved.**
+- `vgw ping` and `vgw traceroute` stop with status 0 also if no answer came. Read their output.
 
 ### 1.7 Passwords in scripts
 
-Commands that need a password or passphrase ask for it twice and do not show it. When standard input is not a terminal, they read it from there once, without asking:
+Some commands must have a password or a passphrase. They ask for it two times and do not show it. If standard input is not a terminal, they do not ask. They read it one time from standard input:
 
 ```
 vgw admin password alice < /root/new-password
 ```
 
-Never put a password on the command line itself: other users of the machine could see it, and the shell keeps it in its history.
+Do not put a password on the command line. Other users of the machine can see it, and the shell keeps it in its history.
 
-### 1.8 Messages any `vgw` command can give
+### 1.8 Messages that all `vgw` commands can give
 
 | Message | Meaning |
 |---|---|
-| `cannot reach vgwd (is it running, and are you root?)` | You forgot `sudo`, or the service is down: `systemctl status roswell-vgwd.service`. |
-| `cannot reach the API server (is vgwd running, and are you root?)` | The same, for `vgw admin`. |
-| `no answer from vgwd` | `vgwd` did not answer in time, or stopped while it worked. Look at `vgw show system-log`. |
-| `problem: ...` | Something in the configuration is wrong. The text names the object and what to change. |
+| `cannot connect to vgwd. Make sure that vgwd runs and that you are root` | You did not type `sudo`, or the service does not run. Examine the service with `systemctl status roswell-vgwd.service`. |
+| `cannot connect to the API server. Make sure that vgwd runs and that you are root` | The same, for `vgw admin`. |
+| `vgwd did not answer` | `vgwd` did not answer in time, or it stopped during the work. Look at `vgw show system-log`. |
+| `problem: ...` | Something in the configuration is wrong. The text gives the object and what to change. |
 
 ### 1.9 Names used in this document
 
 | Word | Meaning |
 |---|---|
-| **Management** | The network through which the gateway is administered. Its interface has the label `Mgmt`; further ones are `Mgmt-02`, `Mgmt-03` and so on. |
-| **Outside interface** | Faces the internet or the peers; VPN tunnels end here. Label `OUT-0001` to `OUT-0998`. |
-| **Inside interface** | Faces your own networks. Label `IN-0001` to `IN-9999`. |
-| **Tunnel Interface** | Where the traffic of a VPN Connection enters and leaves the tunnel: `TUN-0001` and so on. |
-| **Virtual Router** | A routing table of its own for Inside and Tunnel Interfaces: `VR-01` and so on. |
+| **Management** | The network that admins use to control the gateway. Its interface has the label `Mgmt`. Other management interfaces have the labels `Mgmt-02`, `Mgmt-03` and so on. |
+| **Outside interface** | An interface that faces the internet or the peers. VPN tunnels end here. Labels `OUT-0001` to `OUT-0998`. |
+| **Inside interface** | An interface that faces your own networks. Labels `IN-0001` to `IN-9999`. |
+| **Tunnel Interface** | The point where the traffic of a VPN Connection goes into and out of the tunnel: `TUN-0001` and so on. |
+| **Virtual Router** | A separate routing table for Inside and Tunnel Interfaces: `VR-01` and so on. |
 | **VPN Connection** | One tunnel to one peer, with its addresses, authentication and encryption settings. |
-| **IKE daemon** | The process that negotiates tunnels. Each Outside interface with a VPN Connection has its own. |
+| **IKE daemon** | The process that negotiates tunnels. Each Outside interface with a VPN Connection has its own IKE daemon. |
 
 ---
 
 ## 2. All commands at a glance
 
-"Takes effect": **reads** means that nothing changes; **candidate** means at the next `vgw commit`; **at once** means immediately.
+The column "Takes effect" has three values:
+
+- **reads**: nothing changes.
+- **candidate**: the change takes effect at the next `vgw commit`.
+- **immediately**: the change takes effect when the command is complete.
 
 | Command | What it does | Takes effect |
 |---|---|---|
-| [`vgw show candidate`](#vgw-show-candidate-vgw-show-running) | The configuration being prepared | reads |
-| [`vgw show running`](#vgw-show-candidate-vgw-show-running) | The configuration in force | reads |
+| [`vgw show candidate`](#vgw-show-candidate-vgw-show-running) | The configuration that you prepare | reads |
+| [`vgw show running`](#vgw-show-candidate-vgw-show-running) | The configuration that the gateway uses now | reads |
 | [`vgw show revisions`](#vgw-show-revisions) | The configurations that ran before | reads |
 | [`vgw show revision`](#vgw-show-revision) | One of them | reads |
 | [`vgw load`](#vgw-load) | Replace the candidate with a file | candidate |
 | [`vgw load revision`](#vgw-load-revision) | Replace the candidate with an earlier configuration | candidate |
-| [`vgw edit`](#vgw-edit) | Edit the candidate in an editor | candidate |
-| [`vgw validate`](#vgw-validate) | Check the candidate | reads |
-| [`vgw commit`](#vgw-commit) | Put the candidate in force | at once |
-| [`vgw discard`](#vgw-discard) | Drop the candidate | at once |
-| [`vgw confirm`](#vgw-confirm) | Keep a commit that waits for a confirmation | at once |
+| [`vgw edit`](#vgw-edit) | Change the candidate in an editor | candidate |
+| [`vgw validate`](#vgw-validate) | Examine the candidate | reads |
+| [`vgw commit`](#vgw-commit) | Commit the candidate | immediately |
+| [`vgw discard`](#vgw-discard) | Discard the candidate | immediately |
+| [`vgw confirm`](#vgw-confirm) | Keep a commit that waits for a confirmation | immediately |
 | [`vgw show ports`](#vgw-show-ports) | The Ethernet interfaces and their labels | reads |
 | [`vgw label set`](#vgw-label-set) | Give an interface its label | candidate |
-| [`vgw label clear`](#vgw-label-clear) | Take a label off | at once |
-| [`vgw vlan add`](#vgw-vlan-add) | Make a VLAN sub-interface | at once |
-| [`vgw vlan delete`](#vgw-vlan-delete) | Remove a VLAN sub-interface | at once |
+| [`vgw label clear`](#vgw-label-clear) | Remove a label | immediately |
+| [`vgw vlan add`](#vgw-vlan-add) | Make a VLAN sub-interface | immediately |
+| [`vgw vlan delete`](#vgw-vlan-delete) | Remove a VLAN sub-interface | immediately |
 | [`vgw pki list`](#vgw-pki-list) | All CAs and certificates | reads |
-| [`vgw pki ca create`](#vgw-pki-ca-create) | Make a CA of this gateway | at once |
-| [`vgw pki cert issue`](#vgw-pki-cert-issue) | Make a certificate for this gateway | at once |
-| [`vgw pki cert import`](#vgw-pki-cert-import) | Import this gateway's certificate from another CA | at once |
-| [`vgw pki cert show`](#vgw-pki-cert-show) | Print a certificate | reads |
-| [`vgw pki peer import`](#vgw-pki-peer-import) | Import a peer's own certificate | at once |
-| [`vgw pki trust import`](#vgw-pki-trust-import) | Trust a CA | at once |
-| [`vgw pki sign`](#vgw-pki-sign) | Sign a peer's certificate request | at once |
-| [`vgw pki signed`](#vgw-pki-signed) | Print a signed certificate again | reads |
-| [`vgw pki revoke`](#vgw-pki-revoke) | Revoke a certificate | at once |
-| [`vgw pki crl import`](#vgw-pki-crl-import) | Import another CA's revocation list | at once |
-| [`vgw pki crl renew`](#vgw-pki-crl-renew) | Sign a CA's revocation list again | at once |
-| [`vgw pki cert delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a certificate of this gateway | at once |
-| [`vgw pki peer delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a peer's certificate | at once |
-| [`vgw pki ca delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a CA of this gateway | at once |
-| [`vgw pki trust delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Stop trusting a CA | at once |
+| [`vgw pki ca create`](#vgw-pki-ca-create) | Make a CA of this gateway | immediately |
+| [`vgw pki cert issue`](#vgw-pki-cert-issue) | Make a certificate for this gateway | immediately |
+| [`vgw pki cert import`](#vgw-pki-cert-import) | Import this gateway's certificate from another CA | immediately |
+| [`vgw pki cert show`](#vgw-pki-cert-show) | Show a certificate | reads |
+| [`vgw pki peer import`](#vgw-pki-peer-import) | Import a peer's own certificate | immediately |
+| [`vgw pki trust import`](#vgw-pki-trust-import) | Trust a CA | immediately |
+| [`vgw pki sign`](#vgw-pki-sign) | Sign a peer's certificate request | immediately |
+| [`vgw pki signed`](#vgw-pki-signed) | Show a signed certificate again | reads |
+| [`vgw pki revoke`](#vgw-pki-revoke) | Revoke a certificate | immediately |
+| [`vgw pki crl import`](#vgw-pki-crl-import) | Import another CA's revocation list | immediately |
+| [`vgw pki crl renew`](#vgw-pki-crl-renew) | Sign a CA's revocation list again | immediately |
+| [`vgw pki cert delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a certificate of this gateway | immediately |
+| [`vgw pki peer delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a peer's certificate | immediately |
+| [`vgw pki ca delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a CA of this gateway | immediately |
+| [`vgw pki trust delete`](#vgw-pki-cert-delete-vgw-pki-peer-delete-vgw-pki-ca-delete-vgw-pki-trust-delete) | Remove a trusted CA | immediately |
 | [`vgw web certificate`](#vgw-web-certificate) | The certificates the web interface uses | reads |
-| [`vgw web certificate set`](#vgw-web-certificate-set) | Choose them | candidate |
+| [`vgw web certificate set`](#vgw-web-certificate-set) | Select them | candidate |
 | [`vgw admin list`](#vgw-admin-list) | The admin accounts | reads |
-| [`vgw admin create`](#vgw-admin-create) | Add an account | at once |
-| [`vgw admin password`](#vgw-admin-password) | Set a new password | at once |
-| [`vgw admin reset-mfa`](#vgw-admin-reset-mfa) | Forget the second factor | at once |
-| [`vgw admin delete`](#vgw-admin-delete) | Remove an account | at once |
-| [`vgw admin allow`](#vgw-admin-allow) | Allow a second name at a RADIUS or TACACS+ server | at once |
+| [`vgw admin create`](#vgw-admin-create) | Add an account | immediately |
+| [`vgw admin password`](#vgw-admin-password) | Set a new password | immediately |
+| [`vgw admin reset-mfa`](#vgw-admin-reset-mfa) | Forget the second factor | immediately |
+| [`vgw admin delete`](#vgw-admin-delete) | Remove an account | immediately |
+| [`vgw admin allow`](#vgw-admin-allow) | Let a second name of a RADIUS or TACACS+ server log in | immediately |
 | [`vgw admin key list`](#vgw-admin-key-list) | The SSH keys of the superusers | reads |
-| [`vgw admin key add`](#vgw-admin-key-add) | Let a superuser log in over SSH with a key | at once |
-| [`vgw admin key delete`](#vgw-admin-key-delete) | Take a key away | at once |
+| [`vgw admin key add`](#vgw-admin-key-add) | Let a superuser log in with SSH with a key | immediately |
+| [`vgw admin key delete`](#vgw-admin-key-delete) | Remove a key | immediately |
 | [`vgw admin key check`](#vgw-admin-key-check) | Which superusers have no key | reads |
 | [`vgw cluster`](#vgw-cluster) | This gateway's part in a cluster | reads |
-| [`vgw cluster establish`](#vgw-cluster-establish) | Wait for a second gateway to join | at once |
-| [`vgw cluster join`](#vgw-cluster-join) | Join the first gateway | at once |
-| [`vgw cluster leave`](#vgw-cluster-leave) | Leave the cluster | at once |
-| [`vgw cluster resolve`](#vgw-cluster-resolve) | Choose which member's data stays | at once |
-| [`vgw rehome`](#vgw-rehome) | Find the other member after its address changed | at once |
+| [`vgw cluster establish`](#vgw-cluster-establish) | Wait for a second gateway to join | immediately |
+| [`vgw cluster join`](#vgw-cluster-join) | Join the first gateway | immediately |
+| [`vgw cluster leave`](#vgw-cluster-leave) | Leave the cluster | immediately |
+| [`vgw cluster resolve`](#vgw-cluster-resolve) | Select the member whose data stays | immediately |
+| [`vgw rehome`](#vgw-rehome) | Find the other member after its address changes | immediately |
 | [`vgw show failover`](#vgw-show-failover) | The cluster addresses | reads |
-| [`vgw failover release`](#vgw-failover-release) | Hand the cluster addresses over | at once |
+| [`vgw failover release`](#vgw-failover-release) | Give the cluster addresses to the other member | immediately |
 | [`vgw backup status`](#vgw-backup-status) | The last scheduled backup, and the key | reads |
 | [`vgw backup test`](#vgw-backup-test) | Test the backup server | reads |
-| [`vgw backup run`](#vgw-backup-run) | Make a backup now | at once |
-| [`vgw bundle export`](#vgw-bundle-export) | Write the whole gateway to an encrypted file | at once |
-| [`vgw bundle show`](#vgw-bundle-show) | What a bundle holds | reads |
-| [`vgw bundle import`](#vgw-bundle-import) | Become the gateway of a bundle | at once |
+| [`vgw backup run`](#vgw-backup-run) | Make a backup now | immediately |
+| [`vgw bundle export`](#vgw-bundle-export) | Write the whole gateway to an encrypted file | immediately |
+| [`vgw bundle show`](#vgw-bundle-show) | What a bundle contains | reads |
+| [`vgw bundle import`](#vgw-bundle-import) | Become the gateway of a bundle | immediately |
 | [`vgw show status`](#vgw-show-status-vgw-show-status-other) | The VPN tunnels | reads |
 | [`vgw show status other`](#vgw-show-status-vgw-show-status-other) | The same on the other cluster member | reads |
 | [`vgw show bgp`](#vgw-show-bgp) | BGP neighbors, and the routes exchanged with one | reads |
@@ -204,23 +208,23 @@ Never put a password on the command line itself: other users of the machine coul
 | [`vgw show filter`](#vgw-show-filter) | The packet filter | reads |
 | [`vgw show watchdog`](#vgw-show-watchdog) | What the watchdog restarted | reads |
 | [`vgw show updates`](#vgw-show-updates) | Updates of the operating system | reads |
-| [`vgw restart ike`](#vgw-restart-ike) | Restart IKE daemons | at once |
+| [`vgw restart ike`](#vgw-restart-ike) | Restart IKE daemons | immediately |
 | [`vgw ping`](#vgw-ping) | Ping | reads |
 | [`vgw traceroute`](#vgw-traceroute) | Trace the path to an address | reads |
-| [`vgw route-lookup`](#vgw-route-lookup) | Which way a packet would go | reads |
-| [`vgw show arp`](#vgw-show-arp) | Neighboring devices | reads |
+| [`vgw route-lookup`](#vgw-route-lookup) | The path that a packet will take | reads |
+| [`vgw show arp`](#vgw-show-arp) | The devices on the connected networks | reads |
 | [`vgw show counters`](#vgw-show-counters) | Packet counters per interface | reads |
 | [`vgw show ike-log`](#vgw-show-ike-log) | The IKE log | reads |
-| [`vgw show audit-log`](#vgw-show-audit-log) | Logins and what admins did | reads |
+| [`vgw show audit-log`](#vgw-show-audit-log) | Logins and the actions of admins | reads |
 | [`vgw show system-log`](#vgw-show-system-log) | The log of the gateway's services | reads |
 | [`vgw capture`](#vgw-capture) | Capture packets | reads |
 | [`vgw version`](#vgw-version), [`vgw help`](#vgw-help) | Release, help | reads |
 | [`vgw-init check`](#vgw-init-check) | Can this machine become a gateway? | reads |
-| [`vgw-init apply`](#vgw-init-apply) | Convert it | at once |
-| [`vgw-init confirm`](#vgw-init-confirm) | Keep the setup | at once |
-| [`vgw-init unit`](#vgw-init-unit) | Write the service files again (used by upgrades) | at once |
+| [`vgw-init apply`](#vgw-init-apply) | Convert it | immediately |
+| [`vgw-init confirm`](#vgw-init-confirm) | Keep the setup | immediately |
+| [`vgw-init unit`](#vgw-init-unit) | Write the service files again (used by upgrades) | immediately |
 | [`vgw-init version`](#vgw-init-version) | Release | reads |
-| [`vgw-setup`](#15-vgw-setup-the-setup-wizard) | The setup wizard | when you choose Apply |
+| [`vgw-setup`](#15-vgw-setup-the-setup-wizard) | The setup wizard | when you select Apply |
 
 ---
 
@@ -228,7 +232,7 @@ Never put a password on the command line itself: other users of the machine coul
 
 ### `vgw show candidate`, `vgw show running`
 
-Print the configuration being prepared, or the one in force, as text (YAML). The output can be saved, changed and given to `vgw load`.
+Shows the configuration that you prepare (the candidate) or the running configuration as text (YAML). You can save the output, change it and give it to `vgw load`.
 
 ```
 vgw show candidate [--secrets]
@@ -237,7 +241,7 @@ vgw show running [--secrets]
 
 | Option | Meaning |
 |---|---|
-| `--secrets` | Show pre-shared keys, passwords and other secrets in clear text. Without it, each is shown as `********`. |
+| `--secrets` | Show pre-shared keys, passwords and other secrets in clear text. Without this option, each secret shows as `********`. |
 
 **Changes:** nothing.
 
@@ -272,22 +276,28 @@ gateways:
         outside_interface: OUT-0001
         local_address: 198.51.100.1
 ...
-(the candidate differs from the running configuration; "vgw commit" applies it)
+(the candidate is not the same as the running configuration. "vgw commit" makes it the running configuration)
 ```
 
-The text has two parts. What is common to a whole cluster comes first. Under `gateways:` each gateway has a section with what only it has: the addresses of its interfaces, its routes, BGP and OSPF, and its own end of each VPN Connection (Outside interface, Local Address, Local ID, certificate). A gateway by itself has one section.
+The text has two parts. The first part has the data that is common to the whole cluster. Under `gateways:`, each gateway has a section with its own data:
 
-The last line appears only while uncommitted changes wait. It goes to standard error, so it does not end up in a file made with `>`.
+- the addresses of its interfaces
+- its routes, BGP and OSPF
+- its own end of each VPN Connection (Outside interface, Local Address, Local ID, certificate).
 
-Output with `--secrets` is as sensitive as the keys themselves. Do not send it by e-mail, and delete files made from it.
+A gateway that is not in a cluster has one section.
 
-**Errors:** `this configuration cannot be read by this release, so its secrets cannot be hidden`: the stored text was made by another release. `--secrets` shows it as it is stored.
+The last line shows only when there are changes that are not committed. It goes to standard error. Thus it does not go into a file that you make with `>`.
+
+Do not send the output of `--secrets` by e-mail. This output is as sensitive as the keys themselves. Delete the files that you make from it.
+
+**Errors:** `this release cannot read this configuration, so it cannot hide its secrets`: another release made the stored text. `--secrets` shows the text as it is stored.
 
 **See also:** [`vgw edit`](#vgw-edit), [`vgw load`](#vgw-load)
 
 ### `vgw show revisions`
 
-Lists the running configuration and the ones that ran before it, newest first. Up to 50 earlier ones are kept.
+Shows the running configuration and the configurations that ran before it. The newest is first. The gateway keeps up to 50 earlier configurations.
 
 ```
 vgw show revisions
@@ -303,17 +313,17 @@ Revision  Since             By           ID
 10        2026-01-10 09:11  carol        20260114T160207.565623874Z
 ```
 
-- **Since**: when it became the running configuration, in the gateway's time zone.
-- **By**: who made it so. `(vgw)` means on the command line. In a cluster, a configuration that came from the other member says so, and one that came back because a commit was not confirmed says `undone: ...`.
-- **ID**: the name to use with `vgw show revision` and `vgw load revision`. It is the moment the configuration was *replaced*, in UTC, so it does not match "Since".
+- **Since**: the time when the configuration became the running configuration, in the time zone of the gateway.
+- **By**: the person who made it the running configuration. `(vgw)` means that the change came from the command line. In a cluster, this column shows if a configuration came from the other member. If a configuration came back because nobody confirmed a commit, the column shows `undone: ...`.
+- **ID**: the name to use with `vgw show revision` and `vgw load revision`. The ID is the time when the gateway *replaced* the configuration, in UTC. Thus the ID is not the same as "Since".
 
-A dash means that the value was not recorded.
+A dash means that the gateway did not record the value.
 
 **See also:** [`vgw load revision`](#vgw-load-revision)
 
 ### `vgw show revision`
 
-Prints one earlier configuration.
+Shows one earlier configuration.
 
 ```
 vgw show revision <id> [--secrets]
@@ -322,7 +332,7 @@ vgw show revision <id> [--secrets]
 | Argument | Meaning |
 |---|---|
 | `<id>` | The ID from `vgw show revisions`. |
-| `--secrets` | Show secrets in clear text, as they were then. |
+| `--secrets` | Show secrets in clear text, with the values of that time. |
 
 **Changes:** nothing.
 
@@ -330,7 +340,7 @@ vgw show revision <id> [--secrets]
 vgw show revision 20260115T102031.420466514Z > before.yaml
 ```
 
-**Errors:** `no revision "..."`: the ID is wrong, or the revision was dropped because more than 50 newer ones exist.
+**Errors:** `no revision "..."`: the ID is wrong, or the gateway deleted the revision because more than 50 newer revisions exist.
 
 ### `vgw load`
 
@@ -343,30 +353,30 @@ vgw load -
 
 | Argument | Meaning |
 |---|---|
-| `<file>` | A configuration as `vgw show` prints it. `-` reads it from standard input. |
+| `<file>` | A configuration in the format that `vgw show` gives. `-` reads it from standard input. |
 
-**Changes:** the candidate only. The gateway keeps running as before until `vgw commit`. A candidate that was already waiting is overwritten.
+**Changes:** only the candidate. The gateway continues to operate as before until `vgw commit`. If a candidate was already there, `vgw load` overwrites it.
 
-**The file must be complete.** What is not in it is gone from the candidate. Start from `vgw show candidate` rather than from an empty file.
+**The file must be complete.** All that is not in the file is removed from the candidate. Start from `vgw show candidate`, not from an empty file.
 
-**Secrets:** where the file has `********`, the gateway puts in the secret it already has for the object of the same name. So you can save, change and load a configuration without ever seeing its secrets. For a new or renamed object you must write the secret itself.
+**Secrets:** where the file has `********`, the gateway puts in the secret that it already has for the object with the same name. Thus you can save, change and load a configuration, and you do not see its secrets. For a new object or an object with a new name, you must write the secret itself.
 
-The pre-shared key of a VPN Connection is put in only for the peer it was entered for: the same peer addresses (or some of them) and the same peer ID and Local ID. If you change one of these, write the key too, also when you take this gateway's end out and put it back with another Local ID. The value of an address object counts as an address.
+The gateway puts in the pre-shared key of a VPN Connection only for the peer that the key is for. This peer has the same peer addresses (or some of them), the same peer ID and the same Local ID. If you change one of these, write the key too. This is also necessary when you remove the end of this gateway and put it back with another Local ID. The value of an address object counts as an address.
 
-**Somebody else's changes:** `vgw load` replaces whatever candidate there is, also one that another admin changed after you saved your file. `vgw edit` does not.
+**Changes of other admins:** `vgw load` replaces the candidate that is there. It also replaces a candidate that another admin changed after you saved your file. `vgw edit` does not do this.
 
 ```
 # vgw show candidate > new.yaml
 # nano new.yaml
 # vgw load new.yaml
-Loaded as the candidate and valid. "vgw commit" applies it.
+The text is loaded as the candidate and is valid. To commit it, use "vgw commit".
 ```
 
-With problems, the candidate is saved all the same, and the exit status is 1:
+If there are problems, the gateway also saves the candidate, and the exit status is 1:
 
 ```
 # vgw load new.yaml
-Loaded as the candidate, but it has problems and cannot be committed yet:
+The text is loaded as the candidate. It has problems, so you cannot commit it yet:
 problem: VPN Connection branch: certificate "gw1" is not in the PKI
 ```
 
@@ -374,33 +384,33 @@ problem: VPN Connection branch: certificate "gw1" is not in the PKI
 
 | Message | Meaning |
 |---|---|
-| `the configuration cannot be read: ...` | Not valid YAML, or a setting is misspelled. Nothing was loaded. |
-| `... the configuration has no anchors (&) and aliases (*)` | These YAML shortcuts are not accepted. Write the value where it is used. Nothing was loaded. |
-| `... enter its pre-shared key again: the one that is kept is for another peer address, or another identity` | The peer address or an ID of this VPN Connection changed. Write its key in the file. Nothing was loaded. |
-| `the configuration is larger than 4 MB as text` | Nothing was loaded. |
-| `problem: ... the two pre-shared keys are the same; give one key` | `psk` and `peer_psk` have the same value. Leave `peer_psk` out: one key then serves both directions. |
-| `problem: SNMP user ...: the authentication and the privacy passphrase must differ` | Give the user two different passphrases. |
-| `******** stands for a value kept on the gateway, and none is kept for: ...` | No secret is known for the object named. Write the secret in the file. Nothing was loaded. |
-| `this file is in the format of before ...` | The file has no section per gateway, and loading it would drop the other cluster member's values. Start from `vgw show candidate`. |
+| `the configuration cannot be read: ...` | The text is not valid YAML, or the name of a setting is wrong. The gateway did not load the file. |
+| `... The configuration has no anchors (&) and aliases (*)` | The gateway does not accept these YAML shortcuts. Write the value at each place where it is used. The gateway did not load the file. |
+| `... type its pre-shared key again. The key that the gateway kept is for a different peer address or a different identity` | The peer address or an ID of this VPN Connection changed. Write its key in the file. The gateway did not load the file. |
+| `the configuration is larger than 4 MB as text` | The gateway did not load the file. |
+| `problem: ... the two pre-shared keys are the same. Give only one key` | `psk` and `peer_psk` have the same value. Remove `peer_psk`. Then the gateway uses one key in the two directions. |
+| `problem: SNMP user ...: the authentication passphrase and the privacy passphrase must be different` | Give the user two different passphrases. |
+| `******** is a placeholder for a value that the gateway keeps, but the gateway keeps no value for: ...` | The gateway has no secret for the object with that name. Write the secret in the file. The gateway did not load the file. |
+| `this file is in the old format, with no sections for each gateway ...` | The file does not have a section for each gateway. If the gateway loads it, the values of the other cluster member are lost. Start from `vgw show candidate`. |
 
 **See also:** [`vgw validate`](#vgw-validate), [`vgw commit`](#vgw-commit)
 
 ### `vgw load revision`
 
-Makes an earlier configuration the candidate: the way back to how things were.
+Makes an earlier configuration the candidate. Use this command to go back to an earlier configuration.
 
 ```
 vgw load revision <id>
 ```
 
-**Changes:** the candidate only; a waiting candidate is replaced. `vgw commit` puts it in force.
+**Changes:** only the candidate. If a candidate waits, this command replaces it. `vgw commit` makes it the running configuration.
 
 ```
 # vgw load revision 20260115T102031.420466514Z
-Revision 20260115T102031.420466514Z is the candidate now. Look at it with "vgw show candidate", then "vgw commit" or "vgw discard".
+Revision 20260115T102031.420466514Z is now the candidate. Examine it with "vgw show candidate". Then use "vgw commit" or "vgw discard".
 ```
 
-Certificates and admin accounts are not part of the configuration, so they do not go back with it.
+Certificates and admin accounts are not part of the configuration. Thus they do not go back with it.
 
 **Errors:** `no revision "..."`, or `revision ... cannot be read as a configuration of this release`.
 
@@ -408,37 +418,37 @@ Certificates and admin accounts are not part of the configuration, so they do no
 
 ### `vgw edit`
 
-Opens the candidate in a text editor. When you save and leave the editor, the result becomes the candidate, as with `vgw load`.
+Opens the candidate in a text editor. When you save and close the editor, the result becomes the candidate, as with `vgw load`.
 
 ```
 vgw edit
 ```
 
-The editor is the one named in the environment variable `EDITOR`, and `nano` if it is not set. `EDITOR` must be the name of a program without options. `sudo` does not pass the variable on; use:
+The editor is the program in the environment variable `EDITOR`. If `EDITOR` is not set, the editor is `nano`. `EDITOR` must be the name of a program without options. `sudo` does not give the variable to the command. Use this command:
 
 ```
 sudo env EDITOR=vim vgw edit
 ```
 
-**Changes:** the candidate only. Without a change, `vgw edit` says `No change.` and does nothing. Secrets are shown as `********`; leave them so to keep them.
+**Changes:** only the candidate. If you do not change anything, `vgw edit` shows `There is no change.` and does nothing. Secrets show as `********`. To keep a secret, do not change its `********`.
 
-If somebody changes the candidate while your editor is open, in the web interface for example, your text is not loaded: it would undo that change. `vgw` says so, with the name of who it was, and keeps your text in a file. Run `vgw edit` again and make your change there.
+Another person can change the candidate while your editor is open, for example in the web interface. In that case, `vgw` does not load your text, because your text will undo that change. `vgw` tells you this, with the name of that person. It keeps your text in a file. Run `vgw edit` again and make your change there.
 
-**Errors:** as for [`vgw load`](#vgw-load). If the text cannot be read, for example because of a wrong indentation, `vgw` says what is wrong and asks whether to edit it again. If you do not, your text is **kept** in a file that only root can read, and its name is printed:
+**Errors:** the same as for [`vgw load`](#vgw-load). If `vgw` cannot read the text (for example, because the indentation is wrong), it tells you what is wrong. Then it asks if you want to change the text again. If you do not, `vgw` **keeps** your text in a file that only root can read. It shows the name of the file:
 
 ```
-Nothing was loaded. Your text is kept in /tmp/vgw-candidate-1234567890.yaml: correct it there and run "vgw load /tmp/vgw-candidate-1234567890.yaml". Delete the file afterwards; it holds any secret you typed.
+Nothing was loaded. Your text is kept in /tmp/vgw-candidate-1234567890.yaml. Correct it there, then run "vgw load /tmp/vgw-candidate-1234567890.yaml". After this, delete the file. It contains all secrets that you typed.
 ```
 
 ### `vgw validate`
 
-Checks the candidate without applying it.
+Examines the candidate. It does not commit the candidate.
 
 ```
 vgw validate
 ```
 
-**Changes:** nothing. Every problem is listed, not only the first. The exit status is 1 when there is one.
+**Changes:** nothing. The command shows all problems, not only the first. If there is a problem, the exit status is 1.
 
 ```
 # vgw validate
@@ -448,30 +458,30 @@ problem: label IN-0002 ...
 
 | Problem | What to do |
 |---|---|
-| `label ...` | The configuration uses a label that no interface of this gateway has: [`vgw label set`](#vgw-label-set). |
-| `... is not in the PKI` | Import or make the certificate or CA first: [section 5](#5-certificates). |
-| `the local ID ... is not in certificate ...` | The VPN Connection's Local ID must be one of the names in its certificate. The message lists them. |
-| `this configuration holds values for ... and none for this gateway` | The configuration belongs to other hardware. Resolve it in the web interface under System, Configuration Mismatch. |
-| `... a member's management addresses cannot be changed while it is one` | Leave the cluster on both gateways, change the addresses, form the cluster again. |
+| `label ...` | The configuration uses a label that no interface of this gateway has. Use [`vgw label set`](#vgw-label-set). |
+| `... is not in the PKI` | First, import or make the certificate or the CA. Refer to [section 5](#5-certificates). |
+| `the local ID ... is not in certificate ...` | The Local ID of the VPN Connection must be one of the names in its certificate. The message shows these names. |
+| `this configuration has values for ... and no values for this gateway` | The configuration is for other hardware. Correct this in the web interface, on System, Configuration Mismatch. |
+| `... You cannot change the management addresses of a member` | Leave the cluster on the two gateways. Change the addresses. Then form the cluster again. |
 
 ### `vgw commit`
 
-Puts the candidate in force. It checks the candidate first; with a problem, nothing is changed.
+Makes the candidate the running configuration. First, the command examines the candidate. If there is a problem, the command does not change anything.
 
 ```
 vgw commit
 ```
 
-**Changes:** at once. The replaced configuration is kept as a revision.
+**Changes:** immediately. The gateway keeps the replaced configuration as a revision.
 
 **Interrupts:**
 
-- Tunnels whose VPN Connection did not change stay up.
-- A tunnel is closed when its VPN Connection was removed or disabled, or got another peer, local address or Outside interface. The peer is told.
-- An IKE daemon is restarted when its own settings change, for example the interfaces it uses. All tunnels of that Outside interface are then negotiated again. The report says `IKE daemon for OUT-0001 restarted`.
-- Choosing another web certificate restarts the web server for a moment.
+- If the VPN Connection of a tunnel did not change, the tunnel stays up.
+- The gateway closes a tunnel if its VPN Connection was removed or disabled. It also closes the tunnel if the VPN Connection got another peer, local address or Outside interface. The gateway tells the peer.
+- If the settings of an IKE daemon change (for example, the interfaces that it uses), the gateway restarts the daemon. Then all tunnels of that Outside interface are negotiated again. The report shows `IKE daemon for OUT-0001 restarted`.
+- If you select another web certificate, the web server restarts and stops for a short time.
 
-The command waits until everything is done, up to 4 minutes.
+The command waits until all the work is complete, for a maximum of 4 minutes.
 
 ```
 # vgw commit
@@ -481,46 +491,52 @@ The command waits until everything is done, up to 4 minutes.
   routing configuration applied
   packet filter applied
   OUT-0001: 1 VPN Connection(s) loaded: branch
-Committed.
+The commit is complete.
 ```
 
-In a cluster, the last line of the report says what the other member did: `The other member of the cluster: applied on gw2.`
+In a cluster, the last line of the report shows what the other member did: `The other member of the cluster: applied on gw2.`
 
-**When a confirmation is needed.** If the commit changes the admin networks (who may reach the web interface and SSH) or the management addresses, default gateways or static routes, it is **on trial**:
+**When a confirmation is necessary.** A commit can change the admin networks (who can reach the web interface and SSH). It can also change the management addresses, default gateways or static routes. Such a commit is **on trial**:
 
 ```
-  The admin networks or the management addresses and routes changed. CONFIRM before 10:25:31 that you can still reach the gateway, over a new connection, or the change is undone.
-Committed.
+  The admin networks or the management addresses and routes changed. Before 10:25:31, open a new connection and CONFIRM that you can still reach the gateway. If you do not, the gateway undoes the change.
+The commit is complete.
 ```
 
-Keep your session open, log in again in a second one, and run [`vgw confirm`](#vgw-confirm) there within 5 minutes. Otherwise the gateway goes back to the configuration before, and keeps yours as the candidate so that you can correct it. A restart of the gateway during that time also undoes the commit. Removing all admin networks, which lets any address in, needs no confirmation.
+To keep the commit, do these steps:
+
+1. Keep your session open.
+2. Log in again in a second session.
+3. In the second session, run [`vgw confirm`](#vgw-confirm) in 5 minutes.
+
+If you do not, the gateway goes back to the configuration before. It keeps your configuration as the candidate, so that you can correct it. If the gateway restarts during that time, it also undoes the commit. If you remove all admin networks, all addresses can come in. A confirmation is not necessary for this change.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `the candidate has problems; nothing was changed` | The problems are listed above it. |
-| `the last commit still waits to be confirmed` | Run `vgw confirm`, or wait until the last commit is undone. |
-| `the other member of the cluster committed after this candidate was begun` | Your candidate is based on an old configuration. Run `vgw discard` and make your change again. |
-| `problem: ... (gw2, of release 1.11.3, would refuse it, and the two members would differ)` | Two secrets that must differ are the same, and the other member's release does not accept that. Change one of them, or upgrade the other member first. `of release that is not known now`: the other member has not answered since this gateway's service started. |
-| `commit failed: ...; the running configuration was applied again` | Something could not be applied. The gateway went back to the configuration before. |
-| `THE OTHER MEMBER OF THE CLUSTER DID NOT TAKE THIS CONFIGURATION` | It is in force here but not there. The reason follows. Often a label has no interface on the other member. |
+| `the candidate configuration has problems. Nothing changed` | The problems show above this message. |
+| `the last commit is not confirmed yet` | Run `vgw confirm`, or wait until the gateway undoes the last commit. |
+| `the other member of the cluster committed after this candidate was started ...` | Your candidate starts from an old configuration. Run `vgw discard` and make your change again. |
+| `problem: ... (gw2, of release 1.11.3, will refuse it, and the two members will be different)` | Two secrets that must be different are the same. The release of the other member does not accept this. Change one of the secrets, or upgrade the other member first. If the message shows `of release that is not known now`, the other member did not answer after the service of this gateway started. |
+| `commit failed: .... The running configuration was applied again` | The gateway could not put a part of the configuration into effect. The gateway went back to the configuration before. |
+| `THE OTHER MEMBER OF THE CLUSTER DID NOT TAKE THIS CONFIGURATION` | The configuration is in effect on this member, but not on the other member. The reason shows after the message. Frequently, a label has no interface on the other member. |
 
 **See also:** [`vgw confirm`](#vgw-confirm), [Commit a configuration safely](#172-commit-a-configuration-safely)
 
 ### `vgw discard`
 
-Drops the candidate. The running configuration is not touched.
+Discards the candidate. The running configuration does not change.
 
 ```
 vgw discard
 ```
 
-**Changes:** the candidate is gone at once, without a question and for good, including what others prepared in the web interface.
+**Changes:** the gateway deletes the candidate immediately and permanently. It does not ask a question. It also deletes the changes that other admins prepared in the web interface.
 
 ```
 # vgw discard
-Candidate dropped.
+The changes that were not committed are discarded.
 ```
 
 ### `vgw confirm`
@@ -531,28 +547,28 @@ Keeps a commit that is on trial.
 vgw confirm
 ```
 
-Run it **from a new session**, opened after the commit, or on the gateway's console. A session that was already open proves nothing: the packet filter lets open connections continue even if new ones are refused. The gateway refuses a confirmation from an old session, with `sudo` too. It also refuses one from inside `tmux` or `screen`, where it cannot tell how old the connection is: run the command directly in the new session.
+Run it **from a new session** that you opened after the commit, or on the console of the gateway. A session that was already open does not prove anything. The packet filter lets open connections continue, also if it refuses new connections. The gateway refuses a confirmation from an old session, also with `sudo`. It also refuses a confirmation from inside `tmux` or `screen`, because there it cannot know the age of the connection. Run the command directly in the new session.
 
-**Changes:** ends the 5-minute wait. In a cluster, the other member gets the configuration now.
+**Changes:** stops the 5-minute wait. In a cluster, the other member gets the configuration now.
 
 ```
 # vgw confirm
-Confirmed. The change stays.
+The change is confirmed. It stays.
 ```
 
-When no commit waits, it says `Nothing waits to be confirmed.`
+If no commit waits, the command shows `There is nothing to confirm.`
 
-**Errors:** `this connection was open before the commit ...`: log in again in a new session and repeat the command.
+**Errors:** `this connection was open before the commit ...`: log in again in a new session and do the command again.
 
-With `sudo`, this is `sudo vgw confirm`.
+With `sudo`, the command is `sudo vgw confirm`.
 
-This command is for commits. The first setup of a gateway is confirmed with [`vgw-init confirm`](#vgw-init-confirm).
+This command is for commits. To confirm the first setup of a gateway, use [`vgw-init confirm`](#vgw-init-confirm).
 
 ---
 
 ## 4. Interfaces
 
-The configuration never names a network card. It names **labels**, such as `OUT-0001`. Each gateway knows by itself which card carries which label. That is why the same configuration works on two gateways, and on replacement hardware.
+The configuration never gives the name of a network interface of the operating system. It uses **labels**, for example `OUT-0001`. Each gateway knows which of its interfaces has which label. Thus the same configuration works on two gateways and on replacement hardware.
 
 ### `vgw show ports`
 
@@ -562,7 +578,7 @@ Lists the Ethernet interfaces and VLAN sub-interfaces.
 vgw show ports
 ```
 
-**Changes:** nothing in the configuration. A network card that was added while the gateway runs is put with the unused interfaces when it is first seen.
+**Changes:** nothing in the configuration. If you add a network interface while the gateway runs, the gateway puts it with the unused interfaces when it first sees it.
 
 ```
 # vgw show ports
@@ -573,10 +589,14 @@ enp3s0     00:00:5e:00:53:03  up       IN-0001    VR-01        192.0.2.129/26
 enp4s0     00:00:5e:00:53:04  down     -          VR-HOLD
 ```
 
-- **INTERFACE**: the operating system's name, which `vgw label set` and `vgw vlan add` take.
-- **INSTANCE**: where the interface is. `default` is management, `VR-OUT-...` an Outside interface's own routing instance, `VR-01` and so on a Virtual Router, and `VR-HOLD` the place of unused interfaces, which carry no traffic.
+- **INTERFACE**: the name in the operating system. `vgw label set` and `vgw vlan add` use this name.
+- **INSTANCE**: the location of the interface:
+  - `default`: management.
+  - `VR-OUT-...`: the routing instance of an Outside interface.
+  - `VR-01` and so on: a Virtual Router.
+  - `VR-HOLD`: the location of unused interfaces. These interfaces do not carry traffic.
 
-A line `label without an interface: OUT-0002 (was enp5s0, 00:00:5e:00:53:05)` means that the card with that label is gone. Give the label to another card.
+A line `label without an interface: OUT-0002 (was enp5s0, 00:00:5e:00:53:05)` means that the interface with that label is not there now. Give the label to another interface.
 
 ### `vgw label set`
 
@@ -588,10 +608,10 @@ vgw label set <label> <device>
 
 | Argument | Meaning |
 |---|---|
-| `<label>` | `OUT-0001` to `OUT-0998` for an Outside interface, `IN-0001` to `IN-9999` for an Inside one. Always four digits, capital letters. `Mgmt-02` to `Mgmt-99` is a further management interface. |
-| `<device>` | The interface's name from `vgw show ports`. |
+| `<label>` | `OUT-0001` to `OUT-0998` for an Outside interface, `IN-0001` to `IN-9999` for an Inside interface. Always use four digits and capital letters. `Mgmt-02` to `Mgmt-99` is for one more management interface. |
+| `<device>` | The name of the interface from `vgw show ports`. |
 
-**Changes:** the label is remembered at once; the interface is put to use by the next `vgw commit` of a configuration that uses the label. Exception: a label `Mgmt-02` to `Mgmt-99` takes effect at once. In a cluster, the other member gives the same label to its own interface of the same name, if that one has no label yet.
+**Changes:** the gateway records the label immediately. The gateway starts to use the interface at the next `vgw commit` of a configuration that uses the label. Exception: a label `Mgmt-02` to `Mgmt-99` takes effect immediately. In a cluster, the other member gives the same label to its interface with the same name, if that interface has no label yet.
 
 ```
 # vgw label set OUT-0001 enp2s0
@@ -600,38 +620,38 @@ enp2s0 is now OUT-0001. It takes effect at the next commit.
 enp4s0 is now Mgmt-02, in the management network from now on.
 ```
 
-While a commit waits to be confirmed, a label `Mgmt-02` to `Mgmt-99` waits too, and the answer says so.
+While a commit waits for a confirmation, a label `Mgmt-02` to `Mgmt-99` also waits. The answer tells you this.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `"..." is not a label that can be assigned` | Wrong form. Write `OUT-0001`, not `OUT-1` or `out-0001`. |
-| `no Ethernet interface named ...` | See `vgw show ports`. |
-| `... already carries the label ...` | One interface has one label. Clear the other first. |
-| `... is the label of ...; clear it there first` | The label is on another interface that is still there. |
-| `that is the management interface; it cannot carry another label` | Choose another interface. |
+| `"..." is not a label that can be assigned` | The format is wrong. Write `OUT-0001`, not `OUT-1` or `out-0001`. |
+| `there is no Ethernet interface with the name ...` | Refer to `vgw show ports`. |
+| `... already has the label ...` | One interface has only one label. First, clear the other label. |
+| `... is the label of .... Clear it there first` | The label is on another interface that is still there. |
+| `that is the management interface. It cannot have a different label` | Select another interface. |
 
 ### `vgw label clear`
 
-Takes a label off its interface.
+Removes a label from its interface.
 
 ```
 vgw label clear <label>
 ```
 
-**Changes:** at once. It is only possible when the running configuration does not use the label, so no traffic is affected. An additional management interface (`Mgmt-02` and up) is taken out of the management network at once; the first management interface cannot be cleared.
+**Changes:** immediately. You can do this only if the running configuration does not use the label. Thus the command has no effect on traffic. The gateway removes one more management interface (`Mgmt-02` and higher) from the management network immediately. You cannot clear the first management interface.
 
 ```
 # vgw label clear IN-0003
 IN-0003 cleared.
 ```
 
-**Errors:** `the running configuration uses IN-0003; remove it there and commit first`. For an additional management interface: `the running configuration has addresses for Mgmt-02; ...`.
+**Errors:** `the running configuration uses IN-0003. Remove it there and commit first`. For one more management interface: `the running configuration has addresses for Mgmt-02. Remove them on the IP Address tab and commit first`.
 
 ### `vgw vlan add`
 
-Makes a VLAN sub-interface on an Ethernet interface. It is then an interface of its own and takes a label like any other.
+Makes a VLAN sub-interface on an Ethernet interface. The sub-interface is then a separate interface. You can give it a label, as for all other interfaces.
 
 ```
 vgw vlan add <device> <number>
@@ -639,10 +659,10 @@ vgw vlan add <device> <number>
 
 | Argument | Meaning |
 |---|---|
-| `<device>` | An Ethernet interface, not a management interface and not another VLAN. |
+| `<device>` | An Ethernet interface. It cannot be a management interface or another VLAN. |
 | `<number>` | The VLAN number, 1 to 4094. |
 
-**Changes:** at once, but the new interface carries no traffic until it has a label and a commit uses it. Other interfaces are not disturbed.
+**Changes:** immediately. But the new interface does not carry traffic until it has a label and a commit uses it. The command has no effect on other interfaces.
 
 ```
 # vgw vlan add enp3s0 110
@@ -651,7 +671,7 @@ enp3s0.110 is VLAN 110 on enp3s0. Give it a label with "vgw label set".
 enp3s0.110 is now IN-0002. It takes effect at the next commit.
 ```
 
-**Errors:** `the VLAN number must be 1 to 4094`, `no Ethernet interface named ...`, `... is a management interface; a VLAN is made on a data interface`, `VLAN 110 on enp3s0 is there already, as enp3s0.110`.
+**Errors:** `the VLAN number must be 1 to 4094`, `there is no Ethernet interface with the name ...`, `... is a management interface. Make a VLAN on a data interface`, `VLAN 110 on enp3s0 already exists, as enp3s0.110`.
 
 ### `vgw vlan delete`
 
@@ -661,43 +681,43 @@ Removes a VLAN sub-interface.
 vgw vlan delete <device>
 ```
 
-`<device>` is the VLAN's own name, for example `enp3s0.110`.
+`<device>` is the name of the VLAN, for example `enp3s0.110`.
 
-**Changes:** at once. It must have no label, so it is not in use.
+**Changes:** immediately. The VLAN must not have a label. Thus it is not in use.
 
 ```
 # vgw vlan delete enp3s0.110
 enp3s0.110 removed.
 ```
 
-**Errors:** `... carries the label IN-0002; remove the label first` ([`vgw label clear`](#vgw-label-clear)); `... is not a VLAN made on this gateway`.
+**Errors:** `... has the label IN-0002. Remove the label first` ([`vgw label clear`](#vgw-label-clear)); `... is not a VLAN made on this gateway`.
 
 ---
 
 ## 5. Certificates
 
-These commands manage the certificates for VPN Connections. The gateway keeps four kinds:
+These commands are for the certificates of VPN Connections. The gateway keeps four types:
 
-| Kind | What it is | In `vgw pki list` |
+| Type | What it is | In `vgw pki list` |
 |---|---|---|
 | **CA** | A certificate authority of this gateway. It can issue and revoke certificates. | `CA` |
-| **Certificate** | One of this gateway's own, with its private key | `certificate` |
-| **Peer certificate** | A peer's certificate, without a key, to accept exactly that one | `peer cert` |
-| **Trusted CA** | A CA whose certificates are accepted from peers. Each CA of this gateway is also one. | `trusted CA` |
+| **Certificate** | A certificate of this gateway, with its private key. | `certificate` |
+| **Peer certificate** | The certificate of a peer, without a key. The gateway accepts only that certificate. | `peer cert` |
+| **Trusted CA** | A CA. The gateway accepts certificates from peers that this CA issued. Each CA of this gateway is also a trusted CA. | `trusted CA` |
 
-Common to all of them:
+These rules are the same for the four types:
 
-- **Names** are yours to choose. They start with a letter, hold letters, digits, `-` and `_`, and have at most 32 characters; another one is refused with `the name "..." will not do`. A name is used once across all four kinds.
-- **They take effect at once** and need no commit. A new certificate is used only when a VPN Connection names it and that is committed.
-- **They do not interrupt tunnels.** After a change of a revocation list, the IKE daemons load the new data without a restart.
-- **In a cluster**, the change is sent to the other member, private keys included.
-- Files are read by `vgw` and may be anywhere. PEM files work; a private key must not have a passphrase.
-- If a file cannot be read, `vgw` says why (`open ...: no such file or directory`) and ends with status 1.
-- An option that a command does not have is refused (`"vgw pki ca create" has no option --san; it has --cn, --key`), with status 2. Nothing is made.
+- **Names**: you select the names. A name starts with a letter. It contains letters, digits, `-` and `_`. It has a maximum of 32 characters. The gateway refuses other names with `the name "..." is not valid`. You can use a name only one time in the four types.
+- **They take effect immediately.** A commit is not necessary. The gateway uses a new certificate only when a VPN Connection gives its name and you commit that change.
+- **They do not interrupt tunnels.** After a revocation list changes, the IKE daemons load the new data without a restart.
+- **In a cluster**, the gateway sends the change to the other member, with the private keys.
+- `vgw` reads the files. The files can be in all directories. PEM files are correct. A private key must not have a passphrase.
+- If `vgw` cannot read a file, it tells you why (`open ...: no such file or directory`). Then it stops with status 1.
+- If you give an option that a command does not have, the command refuses it with status 2 (`"vgw pki ca create" has no option --san. Its options are --cn, --key`). The command does not make anything.
 
 ### `vgw pki list`
 
-Lists everything in the certificate store.
+Shows all items in the certificate store.
 
 ```
 vgw pki list
@@ -717,15 +737,15 @@ certificate  gw1                  CN=gw1                             until 2028-
 peer cert    partner              CN=partner.example.net             until 2027-03-31  ECDSA P-256, partner.example.net
 ```
 
-- The number after `issued` is the **serial**, which `vgw pki signed` and `vgw pki revoke` take.
-- `CRL until` is the date the revocation list must be renewed by.
-- The names and addresses at the end of a certificate's line are the ones a VPN Connection can use as its Local ID.
-- A line `Web interface of ...` follows when a gateway was given certificates of its own choice for the web interface.
-- `unreadable: ...` names a file in the store that is damaged.
+- The number after `issued` is the **serial**. `vgw pki signed` and `vgw pki revoke` use this number.
+- `CRL until` is the last date on which you can renew the revocation list.
+- A VPN Connection can use the names and addresses at the end of the line of a certificate as its Local ID.
+- A line `Web interface of ...` shows after the list if an admin selected other certificates for the web interface of a gateway.
+- `unreadable: ...` gives a file in the store that is damaged.
 
 ### `vgw pki ca create`
 
-Makes a CA on this gateway. Certificates it issues are accepted from peers.
+Makes a CA on this gateway. The gateway accepts certificates from peers that this CA issued.
 
 ```
 vgw pki ca create <name> [--cn <common name>] [--key <type>]
@@ -733,18 +753,18 @@ vgw pki ca create <name> [--cn <common name>] [--key <type>]
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<name>` | | The CA's name on the gateway. |
-| `--cn` | the name | The name written into the CA's certificate. |
-| `--key` | `ecdsa-p384` | `ecdsa-p384`, `ecdsa-p256`, `mldsa65` or `mldsa87`. The last two are post-quantum keys (ML-DSA). Use them only if every peer supports them. |
+| `<name>` | | The name of the CA on the gateway. |
+| `--cn` | the name | The name that the gateway writes into the certificate of the CA. |
+| `--key` | `ecdsa-p384` | `ecdsa-p384`, `ecdsa-p256`, `mldsa65` or `mldsa87`. The last two are post-quantum keys (ML-DSA). Use them only if all peers support them. |
 
-The CA is valid for 10 years. Its revocation list is made with it and renewed automatically.
+The CA is valid for 10 years. The gateway makes its revocation list at the same time and renews the list automatically.
 
 ```
 # vgw pki ca create site-ca --cn "Example VPN CA"
-CA site-ca created. Certificates it issues are trusted.
+CA site-ca is created. The certificates that it issues are trusted.
 ```
 
-The peers need the CA's certificate: `vgw pki cert show site-ca`.
+The peers must have the certificate of the CA. To get it, use `vgw pki cert show site-ca`.
 
 **Errors:** `a certificate or CA named "site-ca" already exists`; `there is no key type "..."`.
 
@@ -758,24 +778,29 @@ vgw pki cert issue <name> --ca <ca> [--cn <cn>] [--san <a,b,...>] [--key <type>]
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<name>` | | The certificate's name on the gateway. |
-| `--ca` | required | A CA of this gateway. |
+| `<name>` | | The name of the certificate on the gateway. |
+| `--ca` | necessary | A CA of this gateway. |
 | `--cn` | the name | The common name in the certificate. |
-| `--san` | none | Names and addresses the certificate stands for, separated by commas, without spaces: IP addresses, host names or e-mail addresses. **Give the VPN Connection's Local ID here**, which is the Local Address unless you set another. |
-| `--key` | the CA's kind | `ecdsa-p256`, `ecdsa-p384`, `mldsa65` or `mldsa87`. Without it: `ecdsa-p256` from a CA with an ECDSA key; from an ML-DSA CA, the CA's own level. A CA signs only keys of its own kind. |
+| `--san` | none | The names and addresses of the certificate: IP addresses, host names or e-mail addresses. Put commas between them and no spaces. **Give the Local ID of the VPN Connection here.** If you did not set another Local ID, it is the Local Address. |
+| `--key` | the type of the CA | `ecdsa-p256`, `ecdsa-p384`, `mldsa65` or `mldsa87`. Without this option, a CA with an ECDSA key uses `ecdsa-p256`, and an ML-DSA CA uses its own level. A CA signs only keys of its own type. |
 
-The certificate is valid for 2 years. It is not renewed automatically: make a new one under another name, choose it in the VPN Connection, commit, then delete the old one.
+The certificate is valid for 2 years. The gateway does not renew it automatically. To renew it, do these steps:
+
+1. Make a new certificate with another name.
+2. Select the new certificate in the VPN Connection.
+3. Commit.
+4. Delete the old certificate.
 
 ```
 # vgw pki cert issue gw1 --ca site-ca --san 198.51.100.1,gw1.example.net
 Certificate gw1 issued.
 ```
 
-A VPN Connection whose own certificate is ML-DSA accepts only a peer that signs with ML-DSA too.
+If the certificate of a VPN Connection is ML-DSA, the VPN Connection accepts only a peer that also signs with ML-DSA.
 
-In the web interface, only a superuser can issue or sign a certificate for a name or address of the gateways' web interface. This command may, as it is run by root.
+In the web interface, only a superuser can issue or sign a certificate for a name or an address of the web interface of the gateways. This command can do it, because root runs it.
 
-**Errors:** `CA ...: no ca.pem` or similar: there is no CA of that name on this gateway (a trusted CA cannot issue). `this CA has a post-quantum key (...): it signs only ML-DSA keys`: leave `--key` out.
+**Errors:** `CA ...: no ca.pem` or a similar message: there is no CA with that name on this gateway (a trusted CA cannot issue certificates). `this CA has a post-quantum key (...). It signs only ML-DSA keys`: do not use `--key`.
 
 ### `vgw pki cert import`
 
@@ -785,33 +810,33 @@ Imports a certificate for this gateway that another CA issued, with its private 
 vgw pki cert import <name> <cert.pem> <key.pem>
 ```
 
-The certificate file may also hold the CA certificates above it, after the gateway's own. These are stored as trusted CAs named `<name>-chain1`, `<name>-chain2` and so on.
+After the certificate of the gateway, the certificate file can also contain the CA certificates above it. The gateway keeps these as trusted CAs with the names `<name>-chain1`, `<name>-chain2` and so on.
 
 ```
 # vgw pki cert import gw1 gw1.pem gw1-key.pem
 Certificate gw1 imported with its key.
 ```
 
-Afterwards delete the key file; the gateway has its own copy.
+After the import, delete the key file. The gateway has its own copy.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
 | `the key does not belong to the certificate` | The two files do not match. |
-| `encrypted private keys are not supported; remove the passphrase first` | Write the key without a passphrase. |
-| `..., in the chain, is not a CA certificate` | The file holds a certificate that does not belong there. |
-| `..., in the chain, would be stored as ...: ... already exists` | Another object has that name. Choose another `<name>`. |
+| `encrypted private keys are not supported. Remove the passphrase first` | Write the key without a passphrase. |
+| `..., in the chain, is not a CA certificate` | The file contains a certificate that must not be there. |
+| `..., in the chain, cannot be stored as ...: ... already exists` | Another object has that name. Select another `<name>`. |
 
 ### `vgw pki cert show`
 
-Prints a certificate as PEM text, to give to a peer. It never prints a private key.
+Shows a certificate as PEM text, so that you can give it to a peer. It never shows a private key.
 
 ```
 vgw pki cert show <name>
 ```
 
-`<name>` may also be a peer certificate, a CA of this gateway or a trusted CA.
+`<name>` can also be a peer certificate, a CA of this gateway or a trusted CA.
 
 **Changes:** nothing.
 
@@ -819,47 +844,47 @@ vgw pki cert show <name>
 # vgw pki cert show site-ca > site-ca.pem
 ```
 
-**Errors:** `no certificate or CA named ...`.
+**Errors:** `there is no certificate or CA with the name ...`.
 
 ### `vgw pki peer import`
 
-Imports the certificate of one peer, to accept that certificate and no other ("pinning"). Use it when the peer has a self-signed certificate, or when you do not want to trust its whole CA.
+Imports the certificate of one peer. The gateway then accepts that certificate and no other certificate ("pinning"). Use it if the peer has a self-signed certificate, or if you do not want to trust its full CA.
 
 ```
 vgw pki peer import <name> <cert.pem>
 ```
 
-Only the first certificate in the file is used.
+The gateway uses only the first certificate in the file.
 
 ```
 # vgw pki peer import partner partner.pem
 Peer certificate partner imported.
 ```
 
-When the peer renews its certificate, import the new one and choose it in the VPN Connection; until then the tunnel cannot be set up.
+When the peer renews its certificate, import the new certificate and select it in the VPN Connection. Until you do this, the tunnel cannot start.
 
 ### `vgw pki trust import`
 
-Trusts a CA: peers with a certificate from it can be accepted.
+Trusts a CA. The gateway can then accept peers that have a certificate from this CA.
 
 ```
 vgw pki trust import <name> <ca.pem>
 ```
 
-If the file holds several CA certificates, the first is stored as `<name>` and the others as `<name>-2`, `<name>-3` and so on.
+If the file contains more than one CA certificate, the gateway keeps the first as `<name>`. It keeps the others as `<name>-2`, `<name>-3` and so on.
 
 ```
 # vgw pki trust import peer-ca example-ca.pem
 CA peer-ca is now trusted.
 ```
 
-A trusted CA is used only where the configuration names it, so importing one does not open the gateway to anybody by itself.
+The gateway uses a trusted CA only where the configuration gives its name. Thus the import alone does not let other persons or devices connect to the gateway.
 
-**Errors:** `... is not a CA certificate; import it as a peer certificate instead`: use [`vgw pki peer import`](#vgw-pki-peer-import).
+**Errors:** `... is not a CA certificate. Import it as a peer certificate`: use [`vgw pki peer import`](#vgw-pki-peer-import).
 
 ### `vgw pki sign`
 
-Signs a certificate request (CSR) of a peer with a CA of this gateway, and prints the certificate. The peer keeps its private key.
+Signs a certificate request (CSR) of a peer with a CA of this gateway. Then it shows the certificate. The peer keeps its private key.
 
 ```
 vgw pki sign <name> <request.pem> --ca <ca> [--san <a,b,...>]
@@ -867,10 +892,10 @@ vgw pki sign <name> <request.pem> --ca <ca> [--san <a,b,...>]
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<name>` | | Your name for this certificate in the CA's list. |
-| `<request.pem>` | | The peer's request. |
-| `--ca` | required | A CA of this gateway. |
-| `--san` | from the request | Names and addresses to write into the certificate. They **replace** those of the request. |
+| `<name>` | | Your name for this certificate in the list of the CA. |
+| `<request.pem>` | | The request of the peer. |
+| `--ca` | necessary | A CA of this gateway. |
+| `--san` | from the request | The names and addresses that the gateway writes into the certificate. They **replace** the names and addresses of the request. |
 
 The certificate is valid for 2 years. The CA keeps a copy.
 
@@ -878,27 +903,27 @@ The certificate is valid for 2 years. The CA keeps a copy.
 # vgw pki sign branch-fw branch.csr --ca site-ca --san 203.0.113.7 > branch.pem
 ```
 
-Check that the request really comes from the peer before you sign it: whoever holds the certificate can be accepted as that peer.
+Before you sign the request, make sure that it comes from the peer. The gateway can accept all persons who have the certificate as that peer.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `not a certificate request, or its signature does not hold` | Wrong or damaged file. |
+| `the file is not a certificate request, or its signature is not valid` | The file is wrong or damaged. |
 | `the request names nothing` | Add `--san`. |
-| `CA site-ca has a certificate named branch-fw already` | Choose another name. Names of revoked certificates are not free either. |
-| `the request's RSA key has ... bits: at least 2048 are needed` | The peer must make a stronger key. |
-| `this CA has a post-quantum key ...` | A CA signs only keys of its own kind. |
+| `CA site-ca has a certificate named branch-fw already` | Select another name. You also cannot use the names of revoked certificates again. |
+| `the RSA key of the request has ... bits. At least 2048 bits are necessary` | The peer must make a stronger key. |
+| `this CA has a post-quantum key ...` | A CA signs only keys of its own type. |
 
 ### `vgw pki signed`
 
-Prints a certificate again that `vgw pki sign` made.
+Shows again a certificate that `vgw pki sign` made.
 
 ```
 vgw pki signed <ca> <serial>
 ```
 
-`<serial>` is the number after `issued` in `vgw pki list`, hexadecimal, in capital or small letters.
+`<serial>` is the number after `issued` in `vgw pki list`. It is hexadecimal, in capital or small letters.
 
 **Changes:** nothing.
 
@@ -906,35 +931,35 @@ vgw pki signed <ca> <serial>
 # vgw pki signed site-ca 3 > branch.pem
 ```
 
-**Errors:** `CA site-ca keeps no signed certificate with the serial 2`: wrong number, or a certificate of this gateway's own; print those with `vgw pki cert show`.
+**Errors:** `CA site-ca keeps no signed certificate with the serial 2`: the number is wrong, or it is a certificate of this gateway. To show the certificates of this gateway, use `vgw pki cert show`.
 
 ### `vgw pki revoke`
 
-Revokes a certificate that a CA of this gateway issued, for example because a device was lost. **This cannot be undone.**
+Revokes a certificate that a CA of this gateway issued, for example because a device is lost. **You cannot undo this.**
 
 ```
 vgw pki revoke <ca> <serial>
 ```
 
-**Changes:** at once, without a question. The CA's revocation list is signed again and loaded.
+**Changes:** immediately, without a question. The gateway signs the revocation list of the CA again and loads it.
 
-**Interrupts:** the tunnel of the peer with that certificate, if it is up, on both members of a cluster. The answer names what was closed. A tunnel whose peer uses an identity the gateway does not know from this CA is closed too; if its certificate is good, it comes back by itself. Other tunnels are not touched.
+**Interrupts:** the tunnel of the peer with that certificate, if it is up, on the two members of a cluster. The answer gives the tunnels that the gateway closed. The gateway also closes a tunnel if its peer uses an identity that the gateway does not know from this CA. If the certificate of that peer is good, the tunnel comes back automatically. Other tunnels do not change.
 
 ```
 # vgw pki revoke site-ca 4
-  VPN Connection branch-fw: IKE SA #12 with 203.0.113.7 closed (a certificate of its peer's is revoked); the peer confirmed the delete
-Certificate 4 of CA site-ca is revoked: a peer that shows it is refused from now on.
+  VPN Connection branch-fw: IKE SA #12 with 203.0.113.7 closed (a certificate of its peer's is revoked). The peer confirmed the delete
+Certificate 4 of CA site-ca is revoked. From now on, the gateway refuses a peer that shows it.
 ```
 
-Revoking a certificate again closes a tunnel that is up with it, for instance one from before release 1.12. If a VPN Connection names this very certificate as its peer's, it goes on accepting it: the answer says so. Change or disable that VPN Connection.
+If you revoke a certificate again, the gateway closes a tunnel that is up with it (for example, a tunnel from before release 1.12). A VPN Connection can give this certificate as the certificate of its peer. Such a VPN Connection continues to accept it, and the answer tells you this. Change or disable that VPN Connection.
 
-The revocation list works on this gateway and the other member of its cluster. Other devices that trust the same CA do not learn of it.
+The revocation list works on this gateway and on the other member of its cluster. Other devices that trust the same CA do not get this information.
 
-**Errors:** `CA site-ca did not issue serial 9`; `revoked, but the VPN Connections could not be loaded again: ...`: the certificate is on the list, and the next commit loads it.
+**Errors:** `CA site-ca did not issue serial 9`. `revoked, but the VPN Connections could not be loaded again: ...`: the certificate is on the list, and the next commit loads it.
 
 ### `vgw pki crl import`
 
-Imports a revocation list (CRL) of a trusted CA. Use it for CAs that are not on this gateway.
+Imports a revocation list (CRL) of a trusted CA. Use this command for CAs that are not on this gateway.
 
 ```
 vgw pki crl import <trusted ca> <crl file>
@@ -945,31 +970,31 @@ vgw pki crl import <trusted ca> <crl file>
 | `<trusted ca>` | The name of the trusted CA that signed the list. |
 | `<crl file>` | The list. |
 
-**Changes:** at once; the list is loaded.
+**Changes:** immediately. The gateway loads the list.
 
-**Interrupts:** nothing when the list has no new entry. A list names serial numbers, not peers, so when it has a new one, the tunnels of **every** VPN Connection that trusts this CA are closed. Peers that are still accepted come back by themselves. The answer names the tunnels.
+**Interrupts:** nothing if the list has no new entry. A list gives serial numbers, not peers. Thus, if the list has a new entry, the gateway closes the tunnels of **all** VPN Connections that trust this CA. The peers that the gateway still accepts come back automatically. The answer gives the tunnels.
 
 ```
 # vgw pki crl import peer-ca example.crl
-Revocation list for peer-ca imported: a peer whose certificate is on it is refused from now on.
+The revocation list for peer-ca is imported. From now on, the gateway refuses a peer whose certificate is on the list.
 ```
 
-The gateway does not fetch new lists by itself. Import a new one before the date `CRL until` in `vgw pki list`. `vgw show status` warns 30 days before.
+The gateway does not get new lists automatically. Import a new list before the date `CRL until` in `vgw pki list`. `vgw show status` gives a warning 30 days before that date.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `no trusted CA named ...` | Check the name with `vgw pki list`. |
-| `this CRL was not signed by ...` | The list is another CA's. |
-| `this CRL (...) is older than the one stored (...)` | You have a newer one already. An old list would let revoked certificates in again. |
-| `this CRL is out of date: the next one was due on ...` | Get the present list from the CA. |
+| `there is no trusted CA with the name ...` | Examine the name with `vgw pki list`. |
+| `this CRL was not signed by ...` | The list is from another CA. |
+| `this CRL (...) is older than the stored CRL (...) ...` | You already have a newer list. An old list lets revoked certificates in again. |
+| `this CRL is out of date. The next CRL was due on ...` | Get the current list from the CA. |
 | `this is a delta CRL ...` | Get the full list. |
-| `... is a CA of this gateway: the gateway signs its revocation list itself` | Use [`vgw pki revoke`](#vgw-pki-revoke). |
+| `... is a CA of this gateway. The gateway signs its revocation list itself` | Use [`vgw pki revoke`](#vgw-pki-revoke). |
 
 ### `vgw pki crl renew`
 
-Signs the revocation list of a CA of this gateway again. You rarely need it: a list is valid for 90 days, and the gateway renews it by itself when 35 days are left.
+Signs the revocation list of a CA of this gateway again. This command is almost never necessary. A list is valid for 90 days, and the gateway renews it automatically when 35 days are left.
 
 ```
 vgw pki crl renew <ca>
@@ -984,7 +1009,7 @@ Revocation list of CA site-ca signed again: number 5, valid until 2026-04-15.
 
 ### `vgw pki cert delete`, `vgw pki peer delete`, `vgw pki ca delete`, `vgw pki trust delete`
 
-Remove a certificate of this gateway, a peer's certificate, a CA of this gateway, or a trusted CA.
+These commands remove a certificate of this gateway, the certificate of a peer, a CA of this gateway or a trusted CA.
 
 ```
 vgw pki cert delete <name>
@@ -993,36 +1018,36 @@ vgw pki ca delete <name>
 vgw pki trust delete <name>
 ```
 
-**Changes:** at once, without a question. A deleted private key cannot be brought back, except from a bundle.
+**Changes:** immediately, without a question. You cannot get a deleted private key back, except from a bundle.
 
-What a VPN Connection, LDAP authentication, remote syslog or a web interface uses cannot be deleted, whether in the running configuration or in the candidate, on either member of a cluster. So no tunnel is interrupted. LDAP authentication and remote syslog count while they are switched off as well.
+You cannot delete an item that a VPN Connection, LDAP authentication, remote syslog or a web interface uses. This rule is for the running configuration and for the candidate, on the two members of a cluster. Thus no tunnel is interrupted. The rule is also for LDAP authentication and remote syslog when they are disabled.
 
 ```
 # vgw pki cert delete gw1-old
 Certificate gw1-old deleted.
 ```
 
-Deleting a certificate does not revoke it. If somebody else may have the key, run `vgw pki revoke` first.
+When you delete a certificate, the gateway does not revoke it. If it is possible that another person has the key, run `vgw pki revoke` first.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `... is in use by VPN Connection branch` | Choose another in the VPN Connection and commit. With `in the candidate`, the waiting changes use it. |
-| `... is in use by LDAP authentication`, `... by remote syslog (server ...)` | Choose another in those settings, under System, and commit. |
-| `... is in use by ...: choose another under Management, Web Certificate` | The web interface uses it: [`vgw web certificate set`](#vgw-web-certificate-set). |
-| `site-ca issued gw1, still on this gateway; delete those first` | Delete the CA's certificates first. A CA that is gone can no longer revoke what it signed for peers. |
-| `... is a CA of this gateway; delete it under Certificate Authorities` | Use `vgw pki ca delete`. This removes the trusted copy too. |
+| `... is in use by VPN Connection branch` | Select another item in the VPN Connection and commit. If the message has `in the candidate`, the changes that are not committed use it. |
+| `... is in use by LDAP authentication`, `... by remote syslog (server ...)` | Select another item in those settings, on System, and commit. |
+| `... is in use by .... Select a different certificate under Management, Web Certificate` | The web interface uses it. Use [`vgw web certificate set`](#vgw-web-certificate-set). |
+| `site-ca issued gw1, which are still on this gateway. Delete them first` | First, delete the certificates of the CA. A CA that is deleted cannot revoke the certificates that it signed for peers. |
+| `... is a CA of this gateway. Delete it under Certificate Authorities` | Use `vgw pki ca delete`. This command also removes the trusted copy. |
 
 ---
 
 ## 6. Certificates of the web interface
 
-Each gateway makes its own certificate for the web interface at setup. You can replace it with one from the certificate store. The choice belongs to the gateway you are on, not to the whole cluster.
+Each gateway makes its own certificate for the web interface during the setup. You can replace it with a certificate from the certificate store. This selection is for the gateway that you are on, not for the full cluster.
 
 ### `vgw web certificate`
 
-Shows which certificates the web interface uses.
+Shows the certificates that the web interface uses.
 
 ```
 vgw web certificate
@@ -1034,15 +1059,15 @@ vgw web certificate
 # vgw web certificate
 Classical certificate:      web-gw1
 Post-quantum (ML-DSA):      none
-Browsers that offer ML-DSA get the ML-DSA certificate; every other browser gets the classical one.
+Browsers that offer ML-DSA get the ML-DSA certificate. All other browsers get the classical certificate.
 ...
 ```
 
-A line `In the candidate, to commit: ...` follows when another choice waits for a commit. `Warning: certificate ...` tells you of a problem browsers may have with it.
+A line `In the candidate, not committed: ...` shows after this if another selection waits for a commit. `Warning: certificate ...` tells you about a problem that browsers can have with the certificate.
 
 ### `vgw web certificate set`
 
-Chooses them.
+Selects the certificates of the web interface.
 
 ```
 vgw web certificate set [--classical <name>] [--mldsa <name>]
@@ -1050,48 +1075,53 @@ vgw web certificate set [--classical <name>] [--mldsa <name>]
 
 | Option | Meaning |
 |---|---|
-| `--classical` | A certificate with an ECDSA or RSA key, for all usual browsers. `own` goes back to the gateway's own certificate. |
-| `--mldsa` | A certificate with an ML-DSA (post-quantum) key, shown only to browsers and programs that offer ML-DSA. `none` removes it. |
+| `--classical` | A certificate with an ECDSA or RSA key, for all usual browsers. `own` selects the own certificate of the gateway again. |
+| `--mldsa` | A certificate with an ML-DSA (post-quantum) key. The gateway shows it only to browsers and programs that offer ML-DSA. `none` removes it. |
 
-At least one option is needed. What you leave out stays as it is.
+You must give at least one option. The settings that you do not give do not change.
 
-**Changes:** the candidate. At the commit, the web server restarts with the new certificates, which takes a moment. VPN tunnels are not affected.
+**Changes:** the candidate. At the commit, the web server restarts with the new certificates. This takes a short time. There is no effect on VPN tunnels.
 
 ```
 # vgw pki cert issue web-gw1 --ca site-ca --san gw1.example.net,192.0.2.11
 Certificate web-gw1 issued.
 # vgw web certificate set --classical web-gw1
-Saved in the candidate. "vgw commit" applies it: the web server then starts again with the new certificates.
+The change is saved in the candidate. To commit it, use "vgw commit". The web server then restarts with the new certificates.
 # vgw commit
 ```
 
-Install the CA's certificate on the admins' computers first, or their browsers warn. This matters most for `--mldsa`: a program that offers ML-DSA gets that certificate even if it does not trust its CA. Recent versions of `curl` do so by default.
+First, install the certificate of the CA on the computers of the admins. If you do not, their browsers show a warning. This is most important for `--mldsa`. A program that offers ML-DSA gets that certificate, also if it does not trust its CA. Recent versions of `curl` do this by default.
 
-If somebody else changes the candidate at the same moment, nothing is saved, and the message says so: run the command again.
+If another person changes the candidate at the same time, the command does not save anything, and the message tells you this. Run the command again.
 
-**Errors:** `there is no certificate "..." in the PKI`; `certificate "..." has an ... key, not an ML-DSA one`; `certificate "..." has no private key here`.
+**Errors:** `there is no certificate "..." in the PKI`; `certificate "..." has an ... key, not an ML-DSA key`; `certificate "..." has no private key here`.
 
-**If the web interface can no longer be used:** `vgw web certificate set --classical own --mldsa none`, then `vgw commit`.
+**If you cannot use the web interface after this change:** run `vgw web certificate set --classical own --mldsa none`, then `vgw commit`.
 
 ---
 
 ## 7. Admin accounts
 
-These accounts are for the web interface. Superusers can also log in over SSH, with a key that the gateway holds for the account ([`vgw admin key`](#vgw-admin-key-add)). The commands work at once and need no commit. In a cluster, the other member gets the change.
+These accounts are for the web interface. Superusers can also log in with SSH, with a key that the gateway keeps for the account ([`vgw admin key`](#vgw-admin-key-add)). The commands take effect immediately. A commit is not necessary. In a cluster, the other member gets the change.
 
-| Role | May |
+| Role | Can |
 |---|---|
-| `superuser` | Everything, including accounts and SSH. |
+| `superuser` | Do all actions, also on accounts and SSH. |
 | `admin` | Change and commit the configuration. |
-| `operator` | See everything and act on tunnels, but not change the configuration. |
+| `operator` | See all data and do actions on tunnels. An operator cannot change the configuration. |
 | `read-only` | See the configuration and the status. |
-| `auditor` | See the logs only. |
+| `auditor` | See only the logs. |
 
-**Failed logins close the way they came, not the account.** After 5 failed logins to an account from one address, logins to that account from that address are refused for 15 minutes. From other addresses it can still log in. When failed logins come from several addresses, logins from addresses the account has not logged in from in the last 30 days wait as well, for 1 minute at first and 30 minutes at most. An address you log in from is refused for wrong passwords from that address only, whatever its neighbours in the network do. `sudo` on the gateway is counted by itself: 5 wrong passwords there refuse `sudo` for that account for 15 minutes, and nothing else. A right password ends that count.
+**Failed logins lock the path that they came from, not the account.**
+
+- After 5 failed logins to an account from one address, the gateway refuses logins to that account from that address for 15 minutes. The account can still log in from other addresses.
+- If failed logins come from more than one address, logins from new addresses must also wait. A new address is an address that the account did not log in from in the last 30 days. The first wait is 1 minute. The maximum wait is 30 minutes.
+- The gateway refuses an address that you log in from only for wrong passwords from that address. Wrong passwords from its neighbors in the network have no effect on it.
+- The gateway counts the passwords for `sudo` on the gateway separately. After 5 wrong passwords there, the gateway refuses `sudo` for that account for 15 minutes. It does not refuse other logins. A correct password resets that count.
 
 ### `vgw admin list`
 
-Lists the accounts.
+Shows the accounts.
 
 ```
 vgw admin list
@@ -1107,15 +1137,22 @@ alice                local   admin        not set up     ok
 bob                  LDAP    operator     set up         logins from 198.51.100.7 refused until 10:15
 ```
 
-**STATE** is `ok`, or from where logins to the account are refused after failed ones, and until when: an address (or an IPv6 network, `/64`, whose addresses failed very often together; those the account logs in from still work), `the gateway itself (sudo)`, or `new addresses`, those the account has not logged in from in the last 30 days. In a cluster, each member counts for itself.
+**STATE** is `ok`. Or it shows the source from which the gateway refuses logins to the account after failed logins, and until when. The source can be:
 
-`no password: vgw admin password admin` stands for an account nobody has chosen a password for. Releases before 1.12 made the first account with a password that was the same on every gateway; if it was never changed, it stopped working with the upgrade. Set one with that command.
+- an address
+- an IPv6 network (`/64`) whose addresses failed very frequently together. The addresses that the account logs in from still work.
+- `the gateway itself (sudo)`
+- `new addresses`: the addresses that the account did not log in from in the last 30 days.
 
-**SOURCE** is `local` for an account of the gateway itself, or `LDAP`, `RADIUS` or `TACACS` for an admin that such a server knows. These appear after the admin's first login; their password and role are set on that server.
+In a cluster, each member counts its own failed logins.
+
+`no password: vgw admin password admin` shows an account that has no password. Releases before 1.12 made the first account with a password that was the same on all gateways. If nobody changed that password, it does not work after the upgrade. Set a password with that command.
+
+**SOURCE** is `local` for an account of the gateway. It is `LDAP`, `RADIUS` or `TACACS` for an admin that such a server knows. These accounts show after the first login of the admin. Their password and role are set on that server.
 
 ### `vgw admin create`
 
-Adds a local account. It asks for the password.
+Adds a local account. The command asks for the password.
 
 ```
 vgw admin create <name> [--role <role>]
@@ -1123,67 +1160,67 @@ vgw admin create <name> [--role <role>]
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<name>` | | Starts with a small letter; small letters, digits, `.`, `-` and `_`; at most 32 characters. |
-| `--role` | **`superuser`** | `superuser`, `admin`, `operator`, `read-only` or `auditor`. Must come after the name. |
+| `<name>` | | It starts with a small letter. It contains small letters, digits, `.`, `-` and `_`. It has a maximum of 32 characters. |
+| `--role` | **`superuser`** | `superuser`, `admin`, `operator`, `read-only` or `auditor`. It must come after the name. |
 
-Without `--role` the account can do everything. Give each person the smallest role that is enough.
+If you do not give `--role`, the account can do all actions. Give each person the smallest role that is sufficient.
 
-The password needs at least 12 characters.
+The password must have at least 12 characters.
 
 ```
 # vgw admin create alice --role admin
-New password (12 characters at least):
+New password (at least 12 characters):
 Again:
-Account alice created with the role admin. The first login sets the second factor up.
+Account alice is created with the role admin. At the first login, the account sets up its second factor.
 ```
 
-At the first login in the web interface, alice connects an authenticator app on her phone. Until then, whoever has the password can do this, so do not leave a new account unused.
+At the first login in the web interface, alice connects an authenticator app on her phone. Do not leave a new account unused. Until the first login, all persons who have the password can connect their authenticator app.
 
-For SSH, a superuser needs a key ([`vgw admin key add`](#vgw-admin-key-add)), and the name must not contain a dot.
+For SSH, a superuser must have a key ([`vgw admin key add`](#vgw-admin-key-add)), and the name must not contain a dot.
 
-On a gateway that has no account yet, this command makes the first one: `vgw admin create admin`.
+If a gateway has no account yet, this command makes the first account: `vgw admin create admin`.
 
-**Errors:** `an account with that name exists already`; `the password must have at least 12 characters`; `the two entries differ`; `unknown role "..."`.
+**Errors:** `an account with that name exists already`; `the password must have at least 12 characters`; `the two entries are not the same`; `unknown role "..."`.
 
 ### `vgw admin password`
 
-Sets a new password for a local account. Logins that were refused after failed ones are let in again.
+Sets a new password for a local account. The gateway accepts logins again that it refused after failed logins.
 
 ```
 vgw admin password <name>
 ```
 
-**Changes:** at once. All sessions of that account in the web interface end.
+**Changes:** immediately. All sessions of that account in the web interface stop.
 
 ```
 # vgw admin password alice
-New password (12 characters at least):
+New password (at least 12 characters):
 Again:
-Password set. The account's sessions were ended.
+The password is set. The sessions of the account are stopped.
 ```
 
-This changes the gateway's account. The operating system's account `admin`, used to log in on the console, has a password of its own: change that with `sudo passwd admin`.
+This command changes the account of the gateway. The operating system account `admin` (for the login on the console) has a separate password. To change that password, use `sudo passwd admin`.
 
-**Errors:** `no account with that name`; `this admin is known to a server outside the gateway: the password and the role are set there`.
+**Errors:** `an account with that name does not exist`; `a server outside the gateway knows this admin. The password and the role are set on that server`.
 
 ### `vgw admin reset-mfa`
 
-Makes the gateway forget an account's second factor, for example after a phone was lost. At the next login the admin sets up a new one. The password stays.
+Makes the gateway forget the second factor of an account, for example if a person lost a phone. At the next login, the admin sets up a new second factor. The password does not change.
 
 ```
 vgw admin reset-mfa <name>
 ```
 
-**Changes:** at once, without a question. The account's sessions end. It works for LDAP, RADIUS and TACACS+ admins too.
+**Changes:** immediately, without a question. The sessions of the account stop. The command also works for LDAP, RADIUS and TACACS+ admins.
 
-The account of an LDAP admin belongs to one entry of the directory. If the directory was replaced by another, or the entry was made again, its admins are refused, and the log says `bound to another entry of the directory`. This command lets the account belong to the entry that logs in next.
+The account of an LDAP admin is linked to one entry of the directory. If another directory replaced the directory, or if somebody made the entry again, the gateway refuses its admins. The log shows `bound to another entry of the directory`. This command links the account to the entry that logs in next.
 
 ```
 # vgw admin reset-mfa alice
-Done.
+The operation is complete.
 ```
 
-Be sure who is asking. Until the new second factor is set up, the password alone is enough to log in and to set one up.
+Make sure that you know who asks for the reset. Until the admin sets up the new second factor, the password alone is sufficient to log in and to set up a second factor.
 
 ### `vgw admin delete`
 
@@ -1193,13 +1230,13 @@ Removes an account.
 vgw admin delete <name>
 ```
 
-**Changes:** at once, without a question. The account's sessions end. The account's SSH keys are gone too, at once and for good: an account of the same name made later does not have them. Its open SSH sessions are ended, with everything that runs under the login the gateway made; files in the home directory stay. The operating system's account `admin` that the wizard made keeps its login on the console and its `sudo`, but SSH no longer lets it in. (`gpasswd -d admin roswell-logins` gives its SSH back to the machine, with the keys in its `~/.ssh`.)
+**Changes:** immediately, without a question. The sessions of the account stop. The gateway also deletes the SSH keys of the account, immediately and permanently. If you make an account with the same name later, it does not have these keys. The gateway stops the open SSH sessions of the account and all the processes that run under the login that the gateway made. The files in the home directory stay. The operating system account `admin` that the wizard made keeps its login on the console and its `sudo`. But SSH does not let it in after this. (`gpasswd -d admin roswell-logins` gives its SSH back to the machine, with the keys in its `~/.ssh`.)
 
-The same happens to a superuser who gets another role.
+The same occurs when a superuser gets another role.
 
-An LDAP, RADIUS or TACACS+ admin who is deleted here comes back at the next successful login. Remove such an admin on that server.
+If you delete an LDAP, RADIUS or TACACS+ admin here, the admin comes back at the next successful login. Remove such an admin on that server.
 
-**Errors:** `this is the last superuser account; it cannot be removed`: only local accounts count, so that you can always get in when an outside server is down.
+**Errors:** `this is the last superuser account. It cannot be removed`: only local accounts count. Thus you can always log in when a server outside the gateway is not available.
 
 ### `vgw admin key list`
 
@@ -1219,11 +1256,11 @@ alice:
      SHA256:a96xwy/1mxCkzh3a8nYle8f7Mg1H4L0hTxRb+1xta8I
 ```
 
-The line that begins with `SHA256:` is the key's fingerprint. `ssh-keygen -l -f id_ed25519.pub` shows the same on alice's computer, and [`vgw show audit-log`](#vgw-show-audit-log) has it for each login.
+The line that starts with `SHA256:` is the fingerprint of the key. On the computer of alice, `ssh-keygen -l -f id_ed25519.pub` shows the same fingerprint. [`vgw show audit-log`](#vgw-show-audit-log) shows it for each login.
 
 ### `vgw admin key add`
 
-Lets a superuser log in over SSH with a key. SSH takes nothing else: no password, for nobody.
+Lets a superuser log in with SSH with a key. SSH accepts only keys. It does not accept a password from any person.
 
 ```
 vgw admin key add <name> [<file>]
@@ -1231,41 +1268,41 @@ vgw admin key add <name> [<file>]
 
 | Argument | Meaning |
 |---|---|
-| `<name>` | A superuser's account. |
-| `<file>` | The file with the **public** key. Without it, `vgw` asks for the key: paste the line. The key itself may also follow the name. |
+| `<name>` | The account of a superuser. |
+| `<file>` | The file with the **public** key. If you do not give the file, `vgw` asks for the key: paste the line. You can also type the key itself after the name. |
 
-A key is a pair of files on the admin's own computer, made there with `ssh-keygen -t ed25519`. The **public** key is the one line in the file whose name ends in `.pub`. It is no secret. The other file is the private key: it stays on that computer, and the gateway refuses it.
+A key is a pair of files on the computer of the admin. The admin makes them there with `ssh-keygen -t ed25519`. The **public** key is the one line in the file whose name ends in `.pub`. It is not a secret. The other file is the private key. It stays on that computer, and the gateway refuses it.
 
-**Changes:** at once. In a cluster, the other member gets the key too, as soon as both run release 1.12 or later. If keys were added or removed on both members while they could not reach each other, both changes count: the keys are put together, and you do not have to choose.
+**Changes:** immediately. In a cluster, the other member also gets the key when the two members run release 1.12 or later. Admins can add or remove keys on the two members while the members cannot reach each other. In that case, the gateway keeps the two changes. It merges the keys, and you do not have to select.
 
 ```
 # vgw admin key add alice /root/alice.pub
-Key added: alice logs in over SSH with it (Ed25519, SHA256:a96xwy/1mxCkzh3a8nYle8f7Mg1H4L0hTxRb+1xta8I).
+The key is added. alice can log in over SSH with it (Ed25519, SHA256:a96xwy/1mxCkzh3a8nYle8f7Mg1H4L0hTxRb+1xta8I).
 # vgw admin key add alice ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIc6a50JF5e8LG5NEUhO3AbC5DHlq1rXV7xkgDnShrxw "alice's laptop"
 ```
 
-Then alice logs in with `ssh alice@192.0.2.11`. She gets a command line as an ordinary user; `sudo` asks for her gateway password.
+Then alice logs in with `ssh alice@192.0.2.11`. She gets a command line as a usual user. `sudo` asks for her gateway password.
 
-Taken are Ed25519, ECDSA, RSA of at least 3072 bits, and keys on a security key (FIDO). An account has 20 keys at most. The same is in the web interface on the Accounts page (your own name at the foot of the menu); there a superuser types the own password again to add a key.
+The gateway accepts Ed25519, ECDSA, RSA of at least 3072 bits, and keys on a security key (FIDO). An account has a maximum of 20 keys. The web interface has the same function on the Accounts page (your own name at the bottom of the menu). To add a key there, superusers must type their own password again.
 
-**Which keys count.** For the superusers of the gateway, only the keys listed here. A file `~/.ssh/authorized_keys` in the home directory of such an account is not used, not even for the account `admin` the wizard made. Other users of the machine, and root where it may log in, keep their own keys in their own files: the gateway does not manage them.
+**Which keys count.** For the superusers of the gateway, only the keys in this list count. The gateway does not use a file `~/.ssh/authorized_keys` in the home directory of such an account. This is also true for the account `admin` that the wizard made. Other users of the machine, and root where it can log in, keep their own keys in their own files. The gateway does not control these keys.
 
-**A directory's admins.** For a superuser known to an LDAP directory, the gateway asks the directory at each login whether the account is still good. If the entry was renamed in the directory, log in to the web interface once with the new name; SSH and `sudo` then go on with the name of the gateway's account, as before. It cannot ask a RADIUS or TACACS+ server that without the password: remove the key here too when such an admin leaves.
+**Admins of a directory.** For a superuser that an LDAP directory knows, the gateway asks the directory at each login if the account is still valid. If the entry got a new name in the directory, log in to the web interface one time with the new name. Then SSH and `sudo` continue with the name of the account of the gateway, as before. The gateway cannot ask a RADIUS or TACACS+ server this question without the password. When such an admin leaves, also remove the key here.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `this is a private key ...` | You gave the wrong file. Take the one that ends in `.pub`. If the private key was sent around to get here, make a new pair. |
-| `options before the key are not taken ...` | Give the line from `ssh-ed25519` (or the other type) on. |
-| `the key is not whole ...` | Something was lost in copying. Copy the whole line again. |
+| `this is a private key ...` | You gave the wrong file. Use the file whose name ends in `.pub`. If the private key went through other computers to get here, make a new pair. |
+| `options before the key are not taken ...` | Give the line from `ssh-ed25519` (or the other type) to the end. |
+| `the key is not whole ...` | A part of the key was lost when you copied it. Copy the full line again. |
 | `an RSA key of 2048 bits is too weak ...`, `DSA keys are too weak ...` | Make a new key with `ssh-keygen -t ed25519`. |
-| `only a superuser logs in over SSH ...` | Other roles have no SSH. |
-| `the account has that key already` | Nothing to do. |
+| `only a superuser logs in over SSH ...` | Other roles cannot use SSH. |
+| `the account has that key already` | You do not have to do anything. |
 
 ### `vgw admin key delete`
 
-Takes a key away, for example after a computer was lost.
+Removes a key, for example if a computer is lost.
 
 ```
 vgw admin key delete <name> <key>
@@ -1273,16 +1310,16 @@ vgw admin key delete <name> <key>
 
 `<key>` is the number in [`vgw admin key list`](#vgw-admin-key-list), or the fingerprint.
 
-**Changes:** at once, without a question. **All open SSH sessions of the account are ended**, also those of its other keys: the gateway does not know which key a session came with. If it is your own account, your session ends too; log in again with a key that is left.
+**Changes:** immediately, without a question. **The gateway stops all open SSH sessions of the account**, also the sessions of its other keys. The gateway does not know which key a session used. If it is your own account, your session also stops. Log in again with a key that is left.
 
 ```
 # vgw admin key delete alice 1
-Key removed. The open SSH sessions of alice are ended now.
+The key is deleted. The open SSH sessions of alice are stopped now.
 ```
 
 ### `vgw admin key check`
 
-Says which superusers have no key, so cannot log in over SSH, and what to do. The package runs it at each upgrade. It waits up to a minute for the gateway's services.
+Shows the superusers that have no key and thus cannot log in with SSH. It also tells you what to do. The package runs this command at each upgrade. The command waits up to 1 minute for the services of the gateway.
 
 ```
 vgw admin key check
@@ -1292,32 +1329,32 @@ vgw admin key check
 
 ```
 # vgw admin key check
-SSH takes a public key and no password. Without a key, so without SSH: admin.
-  Add one in the web interface (your own name at the foot of the menu, then SSH keys), or here on the gateway:
+SSH accepts a public key and no password. These superusers have no key, so they cannot use SSH: admin.
+  Add a key in the web interface (click your name at the bottom of the menu, then SSH keys), or here on the gateway:
     vgw admin key add admin
-  The web interface, the console and sudo take the same password as before.
+  The web interface, the console and sudo accept the same password as before.
 ```
 
-**Errors:** `Nobody can log in over SSH with a key of the gateway's accounts now: sshd takes no keys from /etc/ssh/roswell-keys, as others than root may write to / (its mode is 0775): chmod go-w /`. For safety, the SSH server ignores all keys when somebody other than root could replace them: when `/`, `/etc`, `/etc/ssh`, `/etc/ssh/roswell-keys` or a file in it belongs to another user, or others may write to it. Run the command at the end of the message, as root. SSH works again at once. The Accounts page and the log of the gateway's service say the same. The exit status is 1.
+**Errors:** `Nobody can log in over SSH with a key of the gateway's accounts now: sshd does not use keys from /etc/ssh/roswell-keys, because users other than root can write to / (its mode is 0775). Use: chmod go-w /`. For safety, the SSH server ignores all keys if a person other than root can replace them. This occurs if `/`, `/etc`, `/etc/ssh`, `/etc/ssh/roswell-keys` or a file in it belongs to another user, or if other users can write to it. Run the command at the end of the message, as root. SSH works again immediately. The Accounts page and the log of the gateway service show the same message. The exit status is 1.
 
 ### `vgw admin allow`
 
-Lets an admin of a RADIUS or TACACS+ server log in whose name is another admin's too, but for the domain: `rita@branch.example` beside `rita`.
+Lets an admin of a RADIUS or TACACS+ server log in with a name that is the name of another admin plus a domain. For example: `rita@branch.example` and `rita`.
 
 ```
 vgw admin allow <name>
 ```
 
-Such a server does not say whether the two names are one person. If they were, whoever knows the password could set up a second factor of their own with the second name. So the gateway refuses the second name, and the log says `whether ... is somebody else cannot be told`, until you allow it.
+Such a server does not tell if the two names are the same person. If they are, a person who knows the password can set up his or her own second factor with the second name. Thus the gateway refuses the second name until you run this command. The log shows `whether ... is somebody else cannot be told`.
 
-**Changes:** at once. The account appears in the list; its first login sets the second factor up and gives it its role.
+**Changes:** immediately. The account shows in the list. At its first login, the account sets up its second factor and gets its role.
 
 ```
 # vgw admin allow rita@branch.example
-Done.
+The operation is complete.
 ```
 
-Use it only when the two are different people. An LDAP directory needs none of this: there the gateway knows the entry, and two names of one entry are one account.
+Use this command only if the two names are different persons. This command is not necessary for an LDAP directory. There, the gateway knows the entry, and two names of one entry are one account.
 
 **Errors:** `an account with that name exists already`; `no server outside the gateway is asked about admins`.
 
@@ -1325,17 +1362,17 @@ Use it only when the two are different people. An LDAP directory needs none of t
 
 ## 8. Cluster
 
-Two gateways can form a cluster. Before you start:
+Two gateways can form a cluster. Before you start, know these conditions:
 
-- Both management interfaces must be in the same subnet.
-- Both must run the same release.
-- **The second gateway gives up its own configuration, certificates and admin accounts** and takes those of the first.
+- The two management interfaces must be in the same subnet.
+- The two gateways must run the same release.
+- **The second gateway loses its own configuration, certificates and admin accounts.** It gets the configuration, certificates and admin accounts of the first gateway.
 
-The members talk to each other over TCP port 12001 on the management network. The port is closed on a gateway that is not in a cluster.
+The members communicate through TCP port 12001 on the management network. On a gateway that is not in a cluster, this port is closed.
 
 ### `vgw cluster`
 
-Shows this gateway's part in a cluster. `vgw cluster status` is the same.
+Shows the part of this gateway in a cluster. `vgw cluster status` is the same command.
 
 ```
 vgw cluster
@@ -1360,43 +1397,49 @@ Admin accounts: revision 7 here, 7 on the other member
 
 | Text | What to do |
 |---|---|
-| `DOES NOT ANSWER: ...` | Check that the other gateway runs and that the management network works. |
-| `DIFFERENT RELEASES` | Normal during an upgrade. Install the same release on both. |
-| `NOT TAKEN by the other member: ...` | The reason follows, for example a label that no interface has there. |
-| `BOTH MEMBERS WERE CHANGED` | Choose one: [`vgw cluster resolve`](#vgw-cluster-resolve). |
-| `the other member is newer; ...` | Wait a few seconds. |
-| `Last join: ...` | Why the last attempt to join did not work. |
+| `DOES NOT ANSWER: ...` | Make sure that the other gateway runs and that the management network works. |
+| `DIFFERENT RELEASES` | This is usual during an upgrade. Install the same release on the two members. |
+| `NOT TAKEN by the other member: ...` | The reason shows after the message, for example a label that no interface has on that member. |
+| `BOTH MEMBERS WERE CHANGED` | Select one member: [`vgw cluster resolve`](#vgw-cluster-resolve). |
+| `the other member is newer; ...` | Wait some seconds. |
+| `Last join: ...` | The reason why the last try to join did not work. |
 
 ### `vgw cluster establish`
 
-Run it on the **first** gateway, whose configuration stays. It waits 15 minutes for the second gateway to join.
+Run this command on the **first** gateway. The configuration of the first gateway stays. The command waits 15 minutes for the second gateway to join.
 
 ```
 vgw cluster establish
 ```
 
-It asks for a one-time password of 8 to 32 characters. Make one up; you type the same one on the second gateway. It is good for this one join.
+The command asks for a one-time password of 8 to 32 characters. Make a new password. You type the same password on the second gateway. The password is valid only for this join.
 
-**Changes:** at once. Opens the cluster port to the management network until the join is done, the 15 minutes are over, or 100 attempts were made with a wrong password. An address that tried a wrong password 5 times is refused until you run the command again: if it is your second gateway, do that. So is an IPv6 network (`/64`) after 25 wrong ones from its addresses together; the second gateway can still join by the IPv4 address. The gateway makes itself a new cluster CA first, so the fingerprint is another one each time. Tunnels are not affected.
+**Changes:** immediately. The command opens the cluster port to the management network. The port stays open until one of these occurs:
+
+- The join is complete.
+- The 15 minutes are over.
+- There were 100 tries with a wrong password.
+
+If an address tried a wrong password 5 times, the gateway refuses it until you run the command again. If that address is your second gateway, run the command again. The gateway also refuses an IPv6 network (`/64`) after 25 wrong passwords from all its addresses. The second gateway can still join through its IPv4 address. First, the gateway makes a new cluster CA for itself. Thus the fingerprint is different each time. There is no effect on tunnels.
 
 ```
 # vgw cluster establish
-The one-time password is typed on both gateways. It is good for this one join and gone when the join is over.
+Type the same one-time password on both gateways. It is valid for this join only. After the join, it is not valid.
 One-time password (8 to 32 characters):
 Again:
 This gateway:   gw1 (3f0c1a52-0000-4000-8000-000000000001)
-Cluster mode:   Establish: awaiting a new member until 10:35:12
+Cluster mode:   Establish: waits for a new member until 10:35:12
   Fingerprint:  1A2B-3C4D-5E6F-7081-92A3
-  On the other gateway run:  vgw cluster join 192.0.2.11 1A2B-3C4D-5E6F-7081-92A3
+  On the other gateway, run:  vgw cluster join 192.0.2.11 1A2B-3C4D-5E6F-7081-92A3
 ```
 
-To stop waiting, run `vgw cluster leave`.
+To stop the wait, run `vgw cluster leave`.
 
-**Errors:** `the cluster mode is clustered; a join starts from Disabled`: this gateway is already in a cluster or waits for one. `the one-time password must have 8 to 32 characters`.
+**Errors:** `the cluster mode is Clustered. A join starts from Disabled. ...`: this gateway is already in a cluster or waits for a cluster. `the one-time password must have 8 to 32 characters`.
 
 ### `vgw cluster join`
 
-Run it on the **second** gateway, whose own data is replaced.
+Run this command on the **second** gateway. The command replaces the data of the second gateway.
 
 ```
 vgw cluster join <address> <fingerprint>
@@ -1404,62 +1447,62 @@ vgw cluster join <address> <fingerprint>
 
 | Argument | Meaning |
 |---|---|
-| `<address>` | The first gateway's management address. |
-| `<fingerprint>` | What `vgw cluster establish` shows there: 20 digits. Dashes, colons and small letters do not matter. It makes sure that you join the right gateway. |
+| `<address>` | The management address of the first gateway. |
+| `<fingerprint>` | The 20 digits that `vgw cluster establish` shows on the first gateway. Dashes, colons and small letters have no effect. The fingerprint makes sure that you join the correct gateway. |
 
-The easiest way is to copy the whole line that `vgw cluster establish` prints.
+The easiest procedure is to copy the full line that `vgw cluster establish` shows.
 
-**Changes:** at once. **This gateway's configuration, certificates and admin accounts are replaced by the first gateway's.** The configuration it had is kept as a revision. Make a bundle first if you may need the rest: [`vgw bundle export`](#vgw-bundle-export).
+**Changes:** immediately. **The configuration, certificates and admin accounts of the first gateway replace those of this gateway.** The gateway keeps its old configuration as a revision. If it is possible that the other data will be necessary for you, make a bundle first: [`vgw bundle export`](#vgw-bundle-export).
 
-**Interrupts:** tunnels of this gateway that are not in the first gateway's configuration go down. Afterwards log in with an account of the first gateway.
+**Interrupts:** the tunnels of this gateway that are not in the configuration of the first gateway go down. After the join, log in with an account of the first gateway.
 
 ```
 # vgw cluster join 192.0.2.11 1A2B-3C4D-5E6F-7081-92A3
-The one-time password is typed on both gateways. It is good for this one join and gone when the join is over.
+Type the same one-time password on both gateways. It is valid for this join only. After the join, it is not valid.
 One-time password (8 to 32 characters):
 Again:
-Joining....
+The join is in progress....
 This gateway:   gw2 (3f0c1a52-0000-4000-8000-000000000002)
 Cluster mode:   Clustered
 ...
 ```
 
-The command waits up to one minute. On failure it ends with status 1, and `Last join:` gives the reason.
+The command waits up to 1 minute. If the join is not successful, the command stops with status 1, and `Last join:` gives the reason.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `give the first gateway's fingerprint after its address` | The fingerprint is missing. |
-| `... is not another address in this gateway's management network` | The two management interfaces must be in the same subnet. |
-| `the fingerprint has 20 digits ...; this one has ...` | Mistyped. |
-| `the two gateways run different software releases` | Upgrade one of them first. |
-| `the join did not come to an end` | Look at `vgw cluster` and `vgw show system-log` on both. |
+| `give the fingerprint of the first gateway after its address` | The fingerprint is missing. |
+| `... is not a different address in the management network of this gateway` | The two management interfaces must be in the same subnet. |
+| `the fingerprint must have 20 digits ... This fingerprint has ...` | You typed the fingerprint incorrectly. |
+| `the two gateways run different software releases` | First, upgrade one of the gateways. |
+| `the join is not complete yet` | Look at `vgw cluster` and `vgw show system-log` on the two gateways. |
 
 ### `vgw cluster leave`
 
-Makes this gateway stand by itself again, or stops a join.
+Makes this gateway a gateway that is not in a cluster again, or stops a join.
 
 ```
 vgw cluster leave
 ```
 
-**Changes:** at once, without a question. The gateway keeps its configuration, certificates and accounts, but they are no longer kept the same on both. It gets a new cluster CA and a new gateway certificate, so that it no longer trusts anything the other gateway holds. The other member is not told: **run the command there too**, or that gateway goes on trusting what this one held.
+**Changes:** immediately, without a question. The gateway keeps its configuration, certificates and accounts. But the two gateways do not keep them the same after this. The gateway gets a new cluster CA and a new gateway certificate. Thus it does not trust the data of the other gateway after this. The gateway does not tell the other member. **Run the command on the other member too.** If you do not, that gateway continues to trust the data of this gateway.
 
 **Interrupts:** nothing. Tunnels stay up.
 
-The configuration still holds the other gateway's section and any **cluster addresses**. If the two gateways are to go separate ways, remove the cluster addresses on both and commit; otherwise they go on sharing them.
+The configuration still contains the section of the other gateway and all **cluster addresses**. If the two gateways will operate separately, remove the cluster addresses on the two gateways and commit. If you do not, the two gateways continue to share them.
 
 ```
 # vgw cluster leave
-This gateway is by itself again, with a new cluster CA. The other member is not told: run the same there, or it goes on trusting what this one held.
+This gateway is not in a cluster now, and it has a new cluster CA. The other member does not get this information. Run the same command on the other member. If you do not, it continues to trust what this gateway had.
 ```
 
-**Errors:** `this gateway left the cluster, but a new ClusterCA could not be made: ...`: the gateway is out of the cluster, and only the new CA is missing. Put right what the message names, a full disk for example, and run `vgw cluster leave` again. The gateway's service also tries it whenever it starts.
+**Errors:** `this gateway left the cluster, but a new ClusterCA could not be made: ...`: the gateway is not in the cluster, and only the new CA is missing. Correct the problem that the message gives (for example, a full disk). Then run `vgw cluster leave` again. The gateway service also tries this each time it starts.
 
 ### `vgw cluster resolve`
 
-Settles a conflict: both members were changed while they could not reach each other. Until you choose, nothing is sent between them.
+Solves a conflict. A conflict occurs when admins changed the two members while the members could not reach each other. Until you select a member, the members do not send data to each other.
 
 ```
 vgw cluster resolve mine
@@ -1468,25 +1511,25 @@ vgw cluster resolve theirs
 
 | Argument | Meaning |
 |---|---|
-| `mine` | What the gateway you are on holds stays and replaces the other member's. |
-| `theirs` | What the other member holds stays and replaces this gateway's. |
+| `mine` | The data of the gateway that you are on stays. It replaces the data of the other member. |
+| `theirs` | The data of the other member stays. It replaces the data of this gateway. |
 
-**Changes:** within seconds. The choice covers everything that is in conflict: configuration, certificates and accounts. What is not in conflict is left alone. SSH keys alone are never in conflict; when the accounts are, the keys of the side you choose come with them, if both members run release 1.12 or later. Nothing is merged; the changes of the other side must be made again. A replaced configuration is kept as a revision on its gateway.
+**Changes:** in some seconds. The selection is for all the data that is in conflict: configuration, certificates and accounts. The data that is not in conflict does not change. SSH keys alone are never in conflict. If the accounts are in conflict, the keys of the member that you select come with them, if the two members run release 1.12 or later. The command does not merge data. You must make the changes of the other member again. Each gateway keeps its replaced configuration as a revision.
 
-**Interrupts:** as a commit does, on the gateway whose configuration is replaced.
+**Interrupts:** the same as a commit, on the gateway whose configuration is replaced.
 
 ```
 # vgw cluster resolve mine
-What this gateway holds stays. It is sent to the other member now; "vgw cluster" shows the result.
+What this gateway has stays. The gateway sends it to the other member now. "vgw cluster" shows the result.
 ```
 
-**Errors:** `there is nothing to choose ...`: there is no conflict, or the other member does not answer. `this gateway is not in a cluster`.
+**Errors:** `there is nothing to select ...`: there is no conflict, or the other member does not answer. `this gateway is not in a cluster`.
 
-**See also:** [Settle a conflict between the members](#179-settle-a-conflict-between-the-members)
+**See also:** [Solve a conflict between the members](#179-solve-a-conflict-between-the-members)
 
 ### `vgw rehome`
 
-Helps the members find each other after a management address changed outside the gateway's own configuration, for example because a DHCP server gave another one.
+Helps the members find each other after a management address changed outside the configuration of the gateway. For example, a DHCP server gave another address.
 
 ```
 vgw rehome [<address>]
@@ -1494,25 +1537,25 @@ vgw rehome [<address>]
 
 | Form | Meaning |
 |---|---|
-| `vgw rehome` | Accept the other member from any address of the management network. It still needs the cluster's certificate. This ends by itself when the other member was reached. |
+| `vgw rehome` | Accept the other member from all addresses of the management network. The other member must still have the certificate of the cluster. This stops automatically when the gateway reaches the other member. |
 | `vgw rehome <address>` | The other member is at this address now. |
 
-**Changes:** at once. Tunnels are not affected.
+**Changes:** immediately. There is no effect on tunnels.
 
-If only gw2's address changed, run this on gw1:
+If only the address of gw2 changed, run this command on gw1:
 
 ```
 # vgw rehome 192.0.2.22
-The other member is now looked for at 192.0.2.22 only. Once it is reached, the two exchange all their addresses.
+This gateway now looks for the other member only at 192.0.2.22. When it reaches the other member, the two members exchange all their addresses.
 ```
 
-If both changed, run it on both, each with the other's new address.
+If the two addresses changed, run the command on the two members. On each member, give the new address of the other member.
 
-**Errors:** `... is this gateway's own address; give the other member's`; `... is not in this gateway's management network`; `this gateway is not in a cluster`.
+**Errors:** `... is the own address of this gateway. Give the address of the other member`. `... is not in the management network of this gateway`. `this gateway is not in a cluster`.
 
 ### `vgw show failover`
 
-Shows the **cluster addresses**. These belong to the cluster and move to the other member when the one that holds them fails.
+Shows the **cluster addresses**. These addresses are for the cluster. If the member that has them fails, they move to the other member.
 
 ```
 vgw show failover
@@ -1522,7 +1565,7 @@ vgw show failover
 
 ```
 # vgw show failover
-This member is active: it holds the cluster addresses.
+This member is active. It holds the cluster addresses.
 
 INTERFACE  CLUSTER ADDRESS
 OUT-0001   198.51.100.10/24
@@ -1531,49 +1574,49 @@ IN-0001    192.0.2.190/26
 Failover VPN Connections: branch
 ```
 
-The other states are `on standby` and `not using the cluster addresses`. The VPN Connections named end on a cluster address and run only on the active member. Without a cluster address, it says `No cluster address is configured.`
+The other states are `This member is on standby.` and `This member does not use the cluster addresses.` The VPN Connections in the last line end on a cluster address. They run only on the active member. If there is no cluster address, the command shows `No cluster address is configured.`
 
 ### `vgw failover release`
 
-Hands the cluster addresses to the other member, for example before maintenance. Run it on the active member.
+Gives the cluster addresses to the other member, for example before maintenance. Run this command on the active member.
 
 ```
 vgw failover release
 ```
 
-**Changes:** at once. **Interrupts:** the Failover tunnels go down here and are set up again by the other member. Other tunnels stay up.
+**Changes:** immediately. **Interrupts:** the Failover tunnels go down on this member. The other member starts them again. Other tunnels stay up.
 
 ```
 # vgw failover release
-Handed over. The other member takes the cluster addresses and starts the Failover tunnels.
+The cluster addresses are released. The other member takes them and starts the Failover tunnels.
 ```
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `this member does not hold the cluster addresses` | Run it on the other member. |
-| `this member is the preferred one: it would take the cluster addresses back within a minute` | Choose the other member, or none, as the preferred one (web interface: Network, Interfaces, Cluster Addresses), commit, and try again. |
+| `this member does not hold the cluster addresses. Only the member that holds them can move them to the other member` | Run the command on the other member. |
+| `this member is the preferred member. It will take the cluster addresses back in less than one minute` | Select the other member, or no member, as the preferred member (web interface: Network, Interfaces, Cluster Addresses). Commit and try again. |
 
 ---
 
 ## 9. Backups and replacement hardware
 
-A **gateway bundle** is one encrypted file with everything that makes this gateway what it is: configuration, admin accounts, certificates with their private keys, and the gateway's identity. A backup is a bundle, and restoring is importing one.
+A **gateway bundle** is one encrypted file with all the data that makes this gateway: configuration, admin accounts, certificates with their private keys, and the identity of the gateway. A backup is a bundle. To restore a backup, you import a bundle.
 
-There are two ways to make one: by hand with `vgw bundle export`, or on a schedule. The schedule uploads a bundle to your server by SFTP. It is set up in the web interface under System, Backups, or in the `backups:` part of the configuration. Each member of a cluster makes its own.
+You can make a bundle in two ways: manually with `vgw bundle export`, or on a schedule. The schedule uploads a bundle to your server with SFTP. You set up the schedule in the web interface on System, Backups, or in the `backups:` part of the configuration. Each member of a cluster makes its own bundle.
 
-Without its passphrase a bundle cannot be read by anyone, including you. Keep the passphrase somewhere else than the bundle.
+Without its passphrase, no person can read a bundle. This is also true for you. Do not keep the passphrase at the same location as the bundle.
 
 ### `vgw backup status`
 
-Shows the key with which this gateway logs in to the backup server, and the last scheduled backups.
+Shows the key that this gateway uses to log in to the backup server. It also shows the last scheduled backups.
 
 ```
 vgw backup status
 ```
 
-**Changes:** nothing. The key is made the first time it is needed.
+**Changes:** nothing. The gateway makes the key the first time that it is necessary.
 
 ```
 # vgw backup status
@@ -1582,26 +1625,26 @@ Last try:     2026-01-15 02:00
 Last success: 2026-01-15 02:00, gw1-20260115-0200.bundle
 ```
 
-Add the `Key` line to the file `authorized_keys` of the user on the backup server. It is a public key and not a secret. After a failure, a line `Failed:` gives the reason; the gateway tries again every 30 minutes.
+Add the `Key` line to the file `authorized_keys` of the user on the backup server. It is a public key and not a secret. After a failure, a line `Failed:` gives the reason. The gateway tries again each 30 minutes.
 
 ### `vgw backup test`
 
-Logs in to the backup server and lists the directory. It uploads nothing.
+Logs in to the backup server and shows the directory. It does not upload anything.
 
 ```
 vgw backup test
 ```
 
-It uses the settings in the **candidate**, so you can test them before you commit.
+It uses the settings in the **candidate**. Thus you can test them before you commit.
 
 ```
 # vgw backup test
 The gateway logged in and read the directory.
 ```
 
-It does not prove that the gateway may write there; `vgw backup run` does.
+It does not prove that the gateway can write there. `vgw backup run` proves this.
 
-**Errors:** `set the server up and pin its key first`: the server's address or host key is missing in the settings. `the server answered: ...`: the rest is the server's message; `Permission denied` mostly means that the gateway's key is not in the server's `authorized_keys`.
+**Errors:** `first, set up the server and pin its key`: the address or the host key of the server is missing in the settings. `the server answered: ...`: the remaining text is the message of the server. `Permission denied` usually means that the key of the gateway is not in the `authorized_keys` of the server.
 
 ### `vgw backup run`
 
@@ -1611,46 +1654,51 @@ Makes a backup now and uploads it.
 vgw backup run
 ```
 
-It uses the settings of the **running** configuration. They must be complete, but the schedule need not be switched on. Nothing on the gateway is interrupted. It prints what `vgw backup status` prints.
+It uses the settings of the **running** configuration. The settings must be complete, but the schedule does not have to be enabled. The command does not interrupt the gateway. It shows the same output as `vgw backup status`.
 
-**Errors:** `the backups are not set up in the running configuration`: commit the settings first. `a backup is being made already`. `the backup could not be uploaded: ...`.
+**Errors:** `the backups are not set up in the running configuration`: commit the settings first. `the gateway already makes a backup now`. `the backup could not be uploaded: ...`.
 
 ### `vgw bundle export`
 
-Writes this gateway to an encrypted file.
+Writes all the data of this gateway to an encrypted file.
 
 ```
 vgw bundle export <file>
 ```
 
-`<file>` must not exist yet. It must be below `/root`, `/home`, `/tmp`, `/var/tmp`, `/var/backups`, `/media` or `/mnt`; the service may not write elsewhere. Only root can read it.
+`<file>` must not exist yet. It must be below `/root`, `/home`, `/tmp`, `/var/tmp`, `/var/backups`, `/media` or `/mnt`. The service cannot write to other directories. Only root can read the file.
 
-The passphrase needs at least 12 characters.
+The passphrase must have at least 12 characters.
 
-**Changes:** nothing but the new file. It holds the **running** configuration; a waiting candidate is not in it.
+**Changes:** only the new file. The file contains the **running** configuration. It does not contain a candidate that waits.
 
 ```
 # vgw bundle export /root/gw1.bundle
-Passphrase for the new bundle (12 characters at least):
+Passphrase for the new bundle (at least 12 characters):
 Again:
   Gateway bundle of gw1 (3f0c1a52-0000-4000-8000-000000000001) written to /root/gw1.bundle, 48211 bytes.
-  It holds the configuration (revision 12), the admin accounts, 9 files of certificates and keys, and the ClusterCA with its key.
-  It is encrypted with the passphrase. Without the passphrase it cannot be read; keep both, apart.
+  It contains the configuration (revision 12), the admin accounts, 9 files of certificates and keys, and the ClusterCA with its key.
+  It is encrypted with the passphrase. Without the passphrase, nobody can read it. Keep the bundle and the passphrase in different places.
 ```
 
-Copy the file off the gateway.
+Copy the file from the gateway to a different location.
 
-**Errors:** `... is there already; give the name of a new file`; `the passphrase must have at least 12 characters`; `permission denied` for a place not in the list above; `the admin accounts could not be read: ...; try again in a few seconds`: the service has just started.
+**Errors:**
+
+- `... already exists. Give the name of a new file`.
+- `the passphrase must have at least 12 characters`.
+- `permission denied`: the directory is not in the list above.
+- `the admin accounts could not be read: .... Try again in a few seconds`: the service started a short time before.
 
 ### `vgw bundle show`
 
-Says what a bundle holds. Use it to check a backup and its passphrase.
+Shows the contents of a bundle. Use it to examine a backup and its passphrase.
 
 ```
 vgw bundle show <file>
 ```
 
-It asks for the passphrase twice, like the other commands.
+It asks for the passphrase two times, as the other commands do.
 
 **Changes:** nothing.
 
@@ -1660,76 +1708,76 @@ Passphrase of the bundle:
 Again:
   Gateway bundle of gw1 (3f0c1a52-0000-4000-8000-000000000001), made 2026-01-15T10:20:30Z by release 1.12.0.
   Configuration: revision 12, with 2 interfaces, 1 Tunnel Interfaces, 1 Virtual Routers and 1 VPN Connections.
-  Certificates and keys: 9 files. Admin accounts and the ClusterCA with its key: included.
+  Certificates and keys: 9 files. The admin accounts and the ClusterCA with its key are included.
   It is a bundle of this gateway.
 ```
 
-**Errors:** `the bundle does not open: the passphrase is wrong, or the file was changed or is damaged`; `the file is not a gateway bundle`.
+**Errors:** `the bundle does not open. The passphrase is wrong, or the file was changed or is damaged`. `the file is not a gateway bundle`.
 
 ### `vgw bundle import`
 
-Makes this machine the gateway of the bundle: to restore a backup, or to replace broken hardware.
+Makes this machine the gateway of the bundle. Use it to restore a backup or to replace broken hardware.
 
 ```
 vgw bundle import <file> [--yes]
 ```
 
-`--yes` asks no question. A script needs it: without a terminal there is nobody to ask, and nothing is done.
+With `--yes`, the command does not ask a question. A script must use this option. Without a terminal, the command cannot ask, and it does nothing.
 
-**Changes:** at once, after you answered `y` and gave the passphrase. These are replaced:
+**Changes:** immediately, after you answer `y` and give the passphrase. The command replaces these items:
 
-- the admin accounts, with their SSH keys. A bundle of a release before 1.12 has no keys: add them afterwards,
-- all certificates and keys; those before are kept once, in the directory `pki.before` of the gateway's state,
-- the gateway's identity,
-- the running configuration; the one before is kept as a revision.
+- The admin accounts, with their SSH keys. A bundle of a release before 1.12 has no keys. Add them after the import.
+- All certificates and keys. The gateway keeps the old certificates and keys one time, in the directory `pki.before` of the gateway state.
+- The identity of the gateway.
+- The running configuration. The gateway keeps the old configuration as a revision.
 
-**Interrupts:** the gateway's service restarts and applies the new configuration. Sessions in the web interface end; tunnels can go down and are negotiated again. Use the console, or be ready for the management address to change: the bundle's configuration may contain management settings.
+**Interrupts:** the gateway service restarts and puts the new configuration into effect. Sessions in the web interface stop. Tunnels can go down, and the gateway negotiates them again. Use the console, or be ready for a change of the management address. The configuration of the bundle can contain management settings.
 
 ```
 # vgw bundle import /root/gw1.bundle
-This machine takes over the identity, configuration, certificates and admin accounts of the gateway the bundle was made on, in place of its own. Its VPN tunnels go down.
-Import it now? [y/N] y
+This machine replaces its identity, configuration, certificates and admin accounts with those of the gateway that made the bundle. Its VPN tunnels go down.
+Import the bundle now? [y/N] y
 Passphrase of the bundle:
 Again:
   Gateway bundle of gw1 (3f0c1a52-0000-4000-8000-000000000001), made 2026-01-15T10:20:30Z by release 1.12.0.
-  The admin accounts are those of the bundle: log in with one of them.
-  9 files of certificates and keys replaced; those before are kept once in pki.before.
-  This machine is now gateway 3f0c1a52-0000-4000-8000-000000000001, with a new gateway certificate from the bundle's ClusterCA.
-  The configuration is that of the bundle (revision 12); the one before is kept as a revision.
-  The gateway service restarts now and applies the configuration. Labels that are on no interface of this machine are given to its interfaces under Network, Interfaces, Ethernet; then commit.
-  The gateway the bundle was made on must not run beside this one: retire it or reset it.
+  The admin accounts are now the accounts of the bundle. Log in with one of them.
+  9 files of certificates and keys are replaced. The gateway keeps one copy of the files from before in pki.before.
+  This machine is now gateway 3f0c1a52-0000-4000-8000-000000000001, with a new gateway certificate from the ClusterCA of the bundle.
+  The configuration is now the configuration of the bundle (revision 12). The configuration from before is kept as a revision.
+  The gateway service restarts now and applies the configuration. If a label is on no interface of this machine, give it to an interface under Network, Interfaces, Ethernet. Then commit.
+  The gateway that made the bundle must not run together with this gateway. Retire it or reset it.
 ```
 
-On other hardware, give the labels to the new machine's interfaces afterwards (`vgw show ports`, `vgw label set`) and run `vgw commit`.
+On other hardware, after the import, give the labels to the interfaces of the new machine (`vgw show ports`, `vgw label set`). Then run `vgw commit`.
 
-Everything is checked before anything is changed.
+The command examines all the data before it changes anything.
 
 **Errors**
 
 | Message | Meaning |
 |---|---|
-| `this gateway is a member of a cluster ...` | Run `vgw cluster leave` first. |
-| `a commit waits to be confirmed` | Confirm it, or wait until it is undone. |
-| `the bundle's configuration is not read by this release` | Install the release that made the bundle, or a newer one. |
-| `the web service on this gateway does not answer ...` | Try again in a few seconds. |
-| `the bundle does not open ...` | Wrong passphrase or a damaged file. |
+| `this gateway is a member of a cluster ...` | First, run `vgw cluster leave`. |
+| `a commit is not confirmed yet ...` | Confirm the commit, or wait until the gateway undoes it. |
+| `this release cannot read the configuration of the bundle` | Install the release that made the bundle, or a newer release. |
+| `the web service on this gateway does not answer ...` | Try again in some seconds. |
+| `the bundle does not open ...` | The passphrase is wrong or the file is damaged. |
 
 ---
 
 ## 10. Status
 
-None of these commands changes anything.
+These commands do not change anything.
 
 ### `vgw show status`, `vgw show status other`
 
-Shows the VPN tunnels, per Outside interface.
+Shows the VPN tunnels for each Outside interface.
 
 ```
 vgw show status
 vgw show status other
 ```
 
-With `other`, it shows the other member of the cluster, and how old the answer is.
+With `other`, it shows the other member of the cluster and the age of the answer.
 
 ```
 # vgw show status
@@ -1753,32 +1801,32 @@ Expiring:
   certificate gw1: expires on 2026-02-03, in 18 day(s)
 ```
 
-How to read it:
+How to read the output:
 
 | What you see | Meaning |
 |---|---|
 | `ESTABLISHED` and, below it, `INSTALLED` | The tunnel is up. |
-| `ESTABLISHED` without an `INSTALLED` part | The peers know each other, but the networks or encryption of the tunnel itself were not agreed on. |
-| `CONNECTING` | Being negotiated. If it stays so, the peer does not answer. |
-| The VPN Connection is not listed | Nothing is being negotiated: it starts only on demand, the peer is to start it, or the last attempt failed. |
-| `no tunnel is up` | No VPN Connection of this interface is up or being negotiated. |
-| `... waiting for its peer's host name to resolve` | The peer's host name has no address yet. Check the name and the gateway's name servers. |
-| `in` grows but `out` does not, or the other way round | Traffic goes one way only. Check the routes on the side that does not send. |
-| `[4500]` instead of `[500]` | There is address translation (NAT) between the peers. This is normal. |
+| `ESTABLISHED` without an `INSTALLED` part | The peers know each other. But they did not agree on the networks or the encryption of the tunnel itself. |
+| `CONNECTING` | The gateway negotiates the tunnel. If this state does not change, the peer does not answer. |
+| The VPN Connection is not in the list | The gateway does not negotiate the tunnel. It starts only on demand, or the peer must start it, or the last try failed. |
+| `no tunnel is up` | No VPN Connection of this interface is up or in negotiation. |
+| `...: the host name of its peer does not resolve yet` | The host name of the peer has no address yet. Examine the name and the DNS servers of the gateway. |
+| `in` increases but `out` does not, or `out` increases but `in` does not | Traffic goes in only one direction. Examine the routes on the side that does not send. |
+| `[4500]` instead of `[500]` | There is address translation (NAT) between the peers. This is usual. |
 
-The number after the interface counts the VPN Connections loaded there. Disabled ones are not counted.
+The number after the interface is the number of VPN Connections that are loaded there. The gateway does not count disabled VPN Connections.
 
-**Expiring** lists what expires within 30 days: certificates, CAs and revocation lists.
+**Expiring** shows the items that expire in 30 days or less: certificates, CAs and revocation lists.
 
-`CONFIGURATION MISMATCH` at the top means that the configuration belongs to another gateway and is not applied. Resolve it in the web interface under System, Configuration Mismatch.
+`CONFIGURATION MISMATCH: the configuration is for a different gateway ...` at the top means that the configuration is for another gateway, and the gateway does not use it. Correct this in the web interface, on System, Configuration Mismatch.
 
-**Errors with `other`:** `this gateway is not in a cluster`; `... has not given its status yet; the cluster channel may be down`.
+**Errors with `other`:** `this gateway is not in a cluster`. `... did not give its status yet. It is possible that the cluster channel is down`.
 
 **See also:** [`vgw show ike-log`](#vgw-show-ike-log), [Why is a tunnel down?](#173-why-is-a-tunnel-down)
 
 ### `vgw show bgp`
 
-Shows the BGP neighbors, or the routes exchanged with one of them.
+Shows the BGP neighbors, or the routes that the gateway exchanges with one of them.
 
 ```
 vgw show bgp
@@ -1787,8 +1835,8 @@ vgw show bgp <VR-nn> <neighbor>
 
 | Argument | Meaning |
 |---|---|
-| `<VR-nn>` | The Virtual Router the neighbor is in. |
-| `<neighbor>` | The neighbor's address. |
+| `<VR-nn>` | The Virtual Router of the neighbor. |
+| `<neighbor>` | The address of the neighbor. |
 
 ```
 # vgw show bgp
@@ -1797,7 +1845,7 @@ VR-01      192.0.2.202                64501       up          2d03h10m        3 
 VR-01      192.0.2.206                64502       down                        0      0
 ```
 
-**STATE** is `up`, `connecting`, `down` or `disabled`. **FOR** is how long. **PFXRCD** and **PFXSNT** count the networks received and sent.
+**STATE** is `up`, `connecting`, `down` or `disabled`. **FOR** is the time in that state. **PFXRCD** and **PFXSNT** are the numbers of networks that the gateway received and sent.
 
 ```
 # vgw show bgp VR-01 192.0.2.202
@@ -1810,13 +1858,17 @@ Sent to 192.0.2.202 (no route map):
   192.0.2.128/26               0        64500
 ```
 
-**RESULT**: `used` is the best path to that network; `accepted` is known, but another path is better; `received` was received but not accepted, for example because the route map refused it.
+**RESULT**:
 
-**Errors:** `Virtual Router VR-02 has no BGP`; `... is not a BGP neighbor of VR-01`.
+- `used`: the best path to that network.
+- `accepted`: the gateway knows this path, but another path is better.
+- `received`: the gateway received the path but did not accept it, for example because the route map refused it.
+
+**Errors:** `Virtual Router VR-02 has no BGP`. `... is not a BGP neighbor of VR-01`.
 
 ### `vgw show ospf`
 
-Shows the OSPF neighbors, per interface.
+Shows the OSPF neighbors for each interface.
 
 ```
 vgw show ospf
@@ -1829,11 +1881,11 @@ VR-01      TUN-0001     IPv4  192.0.2.202      up          Full       2d03h10m
 VR-01      IN-0001      IPv4  -                down
 ```
 
-**NEIGHBOR** is the neighbor's router ID; `-` means that no neighbor was found on that interface. If a neighbor stays `connecting`, compare the area, the timers, the MTU and the authentication on both ends.
+**NEIGHBOR** is the router ID of the neighbor. `-` means that the gateway found no neighbor on that interface. If a neighbor stays `connecting`, compare the area, the timers, the MTU and the authentication on the two ends.
 
 ### `vgw show bfd`
 
-Shows the BFD sessions. BFD notices within a moment that a neighbor is gone.
+Shows the BFD sessions. If a neighbor is not available, BFD finds this in a very short time.
 
 ```
 vgw show bfd
@@ -1845,7 +1897,7 @@ ROUTER     PEER                         INTERFACE    STATE    FOR        SINCE
 VR-01      192.0.2.202                  TUN-0001     up       BGP,OSPF   2d03h10m
 ```
 
-**FOR** names the protocols that use the session. A session that is `down` while the neighbor is up mostly means that the neighbor has BFD switched off.
+**FOR** gives the protocols that use the session. If a session is `down` and the neighbor is up, usually BFD is disabled on the neighbor.
 
 ### `vgw show routes`
 
@@ -1855,7 +1907,7 @@ Shows the routing tables as they are now.
 vgw show routes [<VR-nn>|<OUT-nnnn>]
 ```
 
-Without an argument, it shows every Virtual Router and every Outside interface. The management network's routes are not shown.
+Without an argument, it shows all Virtual Routers and all Outside interfaces. It does not show the routes of the management network.
 
 ```
 # vgw show routes VR-01
@@ -1865,25 +1917,30 @@ VR-01      203.0.113.128/25             static             on TUN-0001          
 VR-01      203.0.113.128/25             bgp (unused)       192.0.2.202 TUN-0002                 20/0      04:12:40
 ```
 
-**FROM** says where the route comes from; `(unused)` means that a better route to the same network is used. **PREF** is the preference (lower wins) and the metric. `discard` as next hop means that the traffic is dropped.
+**FROM** shows the source of the route. `(unused)` means that the gateway uses a better route to the same network. **PREF** is the preference (the lower value wins) and the metric. `discard` as next hop means that the gateway discards the traffic.
 
-At most 2000 routes are shown per table; a last line tells how many are missing. `No route.` also appears when the name does not exist.
+The command shows a maximum of 2000 routes for each table. A last line tells how many routes are missing. `There is no route.` also shows if the name does not exist.
 
-**See also:** [`vgw route-lookup`](#vgw-route-lookup), which answers for one address.
+**See also:** [`vgw route-lookup`](#vgw-route-lookup). This command gives the answer for one address.
 
 ### `vgw show filter`
 
-Shows the packet filter that protects the gateway, with its counters, in the notation of `nft`.
+Shows the packet filter that protects the gateway, with its counters. The output uses the notation of `nft`.
 
 ```
 vgw show filter
 ```
 
-The gateway writes the filter itself from the configuration: management only from the admin networks (from anywhere, when none are set), and IKE and ESP only from the peers. You do not edit it. A growing counter on a `drop` rule shows that something is being refused. The web interface shows the same, rule by rule, under System, Packet filter.
+The gateway writes the filter itself from the configuration:
+
+- It accepts management traffic only from the admin networks. If there are no admin networks, it accepts management traffic from all addresses.
+- It accepts IKE and ESP only from the peers.
+
+Do not change the filter. If a counter on a `drop` rule increases, the filter refuses some traffic. The web interface shows the same data for each rule, on System, Packet filter.
 
 ### `vgw show watchdog`
 
-Shows what the watchdog did. `vgw show watch` is the same. It starts or restarts a service of the gateway that stopped or hangs, at most three times an hour each.
+Shows what the watchdog did. `vgw show watch` is the same command. The watchdog starts or restarts a service of the gateway that stopped or does not respond. It does this a maximum of three times in one hour for each service.
 
 ```
 vgw show watchdog
@@ -1891,19 +1948,19 @@ vgw show watchdog
 
 ```
 # vgw show watchdog
-Left to an admin:
-  2026-01-15 10:31  roswell-ike-VR-OUT-0001.service: restarted 3 times in the last hour; left to an admin (vgw restart ike OUT-0001). Last reason: it did not answer for 45 seconds (...)
-Done in the last day, the newest first:
+Tasks for an admin:
+  2026-01-15 10:31  roswell-ike-VR-OUT-0001.service: restarted 3 times in the last hour. An admin must do the next action (vgw restart ike OUT-0001). Last reason: it did not answer for 45 seconds (...)
+Actions of the watchdog in the last day, the newest first:
   2026-01-15 10:12  roswell-ike-VR-OUT-0001.service restarted: it did not answer for 45 seconds (...)
 ```
 
-Normally both parts say `nothing`. What is left to an admin needs you: the text in brackets is the command to try. At most the last 10 actions are shown.
+Usually, the two parts show `nothing`. If a service is left to an admin, you must do an action. The text in brackets is the command to try. The command shows a maximum of the last 10 actions.
 
-`The watchdog is not running` means that nothing restarts a failed service. Look at `journalctl -u roswell-watchdog.service`.
+`The watchdog does not run.` means that no program restarts a failed service. Look at `journalctl -u roswell-watchdog.service`.
 
 ### `vgw show updates`
 
-Shows which updates of the operating system wait.
+Shows the updates of the operating system that wait.
 
 ```
 vgw show updates
@@ -1912,22 +1969,22 @@ vgw show updates
 ```
 # vgw show updates
 Package lists refreshed: 2026-01-15 03:12
-Waiting:                 3 package(s), 2 of them security updates
+Not installed:           3 package(s), 2 of them security updates
                          libc6 libssl3t64 tzdata
-Install them with: apt upgrade
+To install them, use: apt upgrade
 ```
 
-The gateway looks once a day and installs nothing by itself. `An installed update needs a restart of the gateway.` appears when a restart is due. `Problem:` tells why the lists could not be refreshed.
+The gateway looks for updates one time each day. It does not install updates automatically. The count includes the new packages that an update needs, for example the package of a new kernel. `apt upgrade` installs these packages too. If a restart is necessary, the command shows `Restart the gateway. An installed update makes a restart necessary.` `Problem:` tells why the gateway could not refresh the lists.
 
-An upgrade of the IKE software or of OpenSSL restarts the IKE daemons that use it, so tunnels are negotiated again. Choose a quiet time, and upgrade the members of a cluster one after the other.
+An upgrade of the IKE software or of OpenSSL restarts the IKE daemons that use it. Thus the gateway negotiates the tunnels again. Do the upgrade at a time with little traffic. Upgrade the members of a cluster one after the other.
 
 ---
 
-## 11. Restarting the IKE daemons
+## 11. Restart the IKE daemons
 
 ### `vgw restart ike`
 
-Restarts the processes that negotiate the tunnels. Use it when the watchdog left one to you, or to end all tunnels of an Outside interface. It is not needed after a commit.
+Restarts the processes that negotiate the tunnels. Use it if the watchdog left a daemon to you, or to stop all tunnels of an Outside interface. It is not necessary after a commit.
 
 ```
 vgw restart ike [<OUT-nnnn> ...] [--replaced] [--yes]
@@ -1935,61 +1992,61 @@ vgw restart ike [<OUT-nnnn> ...] [--replaced] [--yes]
 
 | Argument | Meaning |
 |---|---|
-| `<OUT-nnnn> ...` | One or more Outside interfaces. Without one: **all** of them. |
+| `<OUT-nnnn> ...` | One or more Outside interfaces. If you do not give an interface, the command restarts the daemons of **all** Outside interfaces. |
 | `--replaced` | Only the daemons that still run a program or library that an upgrade changed on the disk. |
-| `--yes`, `-y` | Do not ask. |
+| `--yes`, `-y` | Do not ask a question. |
 
-**Changes:** at once. **Interrupts:** all tunnels of these Outside interfaces go down and are negotiated again. Traffic through them stops meanwhile, mostly for some seconds. The question names the VPN Connections:
+**Changes:** immediately. **Interrupts:** all tunnels of these Outside interfaces go down, and the gateway negotiates them again. During this time, the traffic through these tunnels stops, usually for some seconds. The question gives the VPN Connections:
 
 ```
 # vgw restart ike OUT-0001
-This restarts the IKE daemon of OUT-0001. Its VPN Connections (2: branch, partner) go down and are negotiated again; vgwd loads them into the new daemon. Restart now? [y/N] y
+This restarts the IKE daemon of OUT-0001. Its VPN Connections (2: branch, partner) go down and are negotiated again. vgwd loads them into the new daemon. Restart now? [y/N] y
   IKE daemon for OUT-0001 restarted on request
   OUT-0001: 2 VPN Connection(s) loaded: branch, partner
-Restarted. The tunnels are being negotiated again: see vgw show status.
+The IKE daemons are restarted. They negotiate the tunnels again now. To see the tunnels, use "vgw show status".
 ```
 
-Any answer but `y` or `yes` leaves everything as it is, with `Nothing restarted.` and exit status 1.
+If the answer is not `y` or `yes`, the command does not change anything. It shows `Nothing was restarted.` and the exit status is 1.
 
-With `--replaced` and nothing to do, it says `No IKE daemon runs a file an upgrade replaced: nothing to restart.` Upgrades run this command by themselves.
+If you give `--replaced` and no daemon must restart, the command shows `No IKE daemon runs a file that an upgrade replaced. There is nothing to restart.` Upgrades run this command automatically.
 
-**Errors:** `... is not an Outside interface (OUT-0001, ...) nor --replaced or --yes`; `OUT-0003 has no IKE daemon: no VPN Connection uses it`; `no IKE daemon runs: no Outside interface has a VPN Connection`.
+**Errors:** `... is not an Outside interface (for example, OUT-0001), --replaced or --yes`. `OUT-0003 has no IKE daemon, because no VPN Connection uses it`. `no IKE daemon runs, because no Outside interface has a VPN Connection`.
 
 ---
 
 ## 12. Troubleshooting
 
-These commands only look. Nothing in the configuration changes and no tunnel is interrupted. At most four of the tools run at the same time.
+These commands only look at data. They do not change the configuration, and they do not interrupt tunnels. A maximum of four of these tools can run at the same time.
 
-**On the other member.** Every command in this section takes `--other`, which runs it on the other member of the cluster:
+**On the other member.** All commands in this section accept `--other`. This option runs the command on the other member of the cluster:
 
 ```
 vgw ping --other --instance VR-01 203.0.113.130
 ```
 
-**Where it runs.** `vgw ping`, `vgw traceroute` and `vgw route-lookup` take `--instance`, because the gateway has several separate routing tables. The same address can be reachable in one and unknown in another.
+**Where it runs.** `vgw ping`, `vgw traceroute` and `vgw route-lookup` accept `--instance`, because the gateway has more than one separate routing table. The same address can be reachable in one table and unknown in another table.
 
 | `--instance` | Use it to reach |
 |---|---|
-| `Management` (the default) | Admins' computers, name servers, time servers |
-| an Outside interface, such as `OUT-0001` | A peer's outside address |
-| a Virtual Router, such as `VR-01` | Your own networks, and networks behind a tunnel |
+| `Management` (the default) | The computers of the admins, DNS servers, time servers |
+| an Outside interface, for example `OUT-0001` | The outside address of a peer |
+| a Virtual Router, for example `VR-01` | Your own networks, and networks behind a tunnel |
 
-Small letters will do as well.
+You can also use small letters.
 
-**Host names** are looked up with the gateway's own name servers; the answer is printed, for example `vpn.example.net is 203.0.113.7`.
+**Host names**: the gateway finds their addresses with its own DNS servers. It shows the answer, for example `vpn.example.net is 203.0.113.7`.
 
-Each command takes only its own options; another one's is refused (`ping has no option --filter`).
+Each command accepts only its own options. It refuses the options of other commands (`ping has no option --filter`).
 
-Common errors:
+Frequent errors:
 
 | Message | Meaning |
 |---|---|
-| `there is no Virtual Router or Outside interface "..."` | Wrong name, or not in the running configuration. |
-| `the name ... was not found by the gateway's name servers` | Use the address instead, or check the name servers. |
-| `the source address and the destination must both be IPv4 or both IPv6` | Choose a matching source address. |
-| `... needs a value` | The option's value is missing, or is not a number above zero. |
-| `too many troubleshooting tools are running` | Wait for one to end. |
+| `there is no Virtual Router or Outside interface "..."` | The name is wrong, or it is not in the running configuration. |
+| `the name servers of the gateway did not find the name ...` | Use the address, or examine the DNS servers. |
+| `the source address and the destination must both be IPv4 or both IPv6` | Select a source address of the same type. |
+| `... must have a value` | The value of the option is missing, or it is not a number more than zero. |
+| `too many troubleshooting tools are running` | Wait until one of them stops. |
 
 ### `vgw ping`
 
@@ -2001,13 +2058,13 @@ vgw ping [--instance <name>] [--source <address>] [--count <n>] [--size <n>] [--
 
 | Option | Default | Limits | Meaning |
 |---|---|---|---|
-| `--instance` | `Management` | | Where to send from, see above. |
-| `--source` | chosen by the system | an address of the gateway there | The sender's address. |
-| `--count` | 5 | 1 to 20 | How many pings. |
-| `--size` | 56 | 1 to 65507 | Bytes of data in each. |
-| `--df` | off | | Do not allow the packet to be split. Use it with `--size` to find the largest packet that fits. |
+| `--instance` | `Management` | | The location to send from. Refer to the table above. |
+| `--source` | selected by the system | an address of the gateway there | The address of the sender. |
+| `--count` | 5 | 1 to 20 | The number of pings. |
+| `--size` | 56 | 1 to 65507 | The bytes of data in each ping. |
+| `--df` | off | | Do not let the network divide the packet. Use it with `--size` to find the largest packet that can go through. |
 
-**To test a tunnel, always give `--source`.** Most tunnels carry only traffic from the networks agreed with the peer, so the ping must come from an address in one of them: usually the gateway's address on the Inside interface.
+**To test a tunnel, always give `--source`.** Most tunnels carry only traffic from the networks that the gateway agreed with the peer. Thus the ping must come from an address in one of these networks. Usually this is the address of the gateway on the Inside interface.
 
 ```
 # vgw ping --instance VR-01 --source 192.0.2.129 --count 3 203.0.113.130
@@ -2020,11 +2077,11 @@ PING 203.0.113.130 (203.0.113.130) from 192.0.2.129 : 56(84) bytes of data.
 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
 ```
 
-No answer does not always mean no connection: the other end may not answer pings. The exit status is 0 in both cases.
+If there is no answer, it is possible that the connection is good. It is possible that the other end does not answer pings. The exit status is 0 in the two cases.
 
 ### `vgw traceroute`
 
-Shows the routers on the way to an address.
+Shows the routers on the path to an address.
 
 ```
 vgw traceroute [--instance <name>] [--source <address>] [--icmp] <address or name>
@@ -2032,11 +2089,11 @@ vgw traceroute [--instance <name>] [--source <address>] [--icmp] <address or nam
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--instance` | `Management` | Where to send from, see above. |
-| `--source` | chosen by the system | The sender's address. |
-| `--icmp` | off (UDP) | Use ICMP packets. Try it when firewalls on the way stop UDP. |
+| `--instance` | `Management` | The location to send from. Refer to the table above. |
+| `--source` | selected by the system | The address of the sender. |
+| `--icmp` | off (UDP) | Use ICMP packets. Try this option if firewalls on the path stop UDP. |
 
-It asks each router once and waits 2 seconds, for at most 30 routers. `*` means no answer from that one. It can take about a minute.
+The command asks each router one time and waits 2 seconds, for a maximum of 30 routers. `*` means that there was no answer from that router. The command can take up to 1 minute.
 
 ```
 # vgw traceroute --instance OUT-0001 203.0.113.7
@@ -2048,7 +2105,7 @@ traceroute to 203.0.113.7 (203.0.113.7), 30 hops max, 60 byte packets
 
 ### `vgw route-lookup`
 
-Asks the gateway which way it would send a packet. It sends nothing.
+Asks the gateway the path that it will use for a packet. It does not send a packet.
 
 ```
 vgw route-lookup [--instance <name>] [--source <address>] <address or name>
@@ -2059,13 +2116,13 @@ vgw route-lookup [--instance <name>] [--source <address>] <address or name>
 203.0.113.130 in VR-01: next hop on the link, interface TUN-0001, source address 192.0.2.201
 ```
 
-A word in brackets at the end, such as `(local)`, marks a special route.
+A word in brackets at the end, for example `(local)`, shows a special route.
 
-Without a route, it says `No route to 203.0.113.130 in VR-01: ...` and ends with status 1. Add a route in that Virtual Router, or look at why BGP or OSPF does not bring one.
+If there is no route, the command shows `No route to 203.0.113.130 in VR-01: ...` and stops with status 1. Add a route in that Virtual Router, or find out why BGP or OSPF does not give a route.
 
 ### `vgw show arp`
 
-Shows the devices the gateway sees on its networks: the ARP table for IPv4 and the neighbor table for IPv6.
+Shows the devices that the gateway sees on its networks: the ARP table for IPv4 and the neighbor table for IPv6.
 
 ```
 vgw show arp
@@ -2078,11 +2135,11 @@ ADDRESS                                  MAC                INTERFACE    INSTANC
 198.51.100.254                           00:00:5e:00:53:fe  OUT-0001     OUT-0001       stale
 ```
 
-`reachable`, `stale` and `delay` are normal. `failed` or `incomplete` without a MAC address means that the device does not answer: check its address, the cable and the VLAN.
+`reachable`, `stale` and `delay` are usual. `failed` or `incomplete` without a MAC address means that the device does not answer. Examine its address, the cable and the VLAN.
 
 ### `vgw show counters`
 
-Shows every labelled interface with its packet, error and drop counters.
+Shows all interfaces that have a label, with their counters of packets, errors and dropped packets.
 
 ```
 vgw show counters
@@ -2095,11 +2152,11 @@ IN-0001    enp3s0     UP        1500        12166         997636        0       
 TUN-0001   TUN-0001   UNKNOWN   1400        38012        3192008        0        0        38011        3191924        0        0
 ```
 
-`RX` is received, `TX` is sent. `UNKNOWN` is the normal state of tunnel and loopback interfaces. Run it twice: growing errors point to a bad cable or a wrong setting on the switch. A growing `TX ERR` on a tunnel mostly means that traffic is sent into it while the tunnel is down.
+`RX` is received, `TX` is sent. `UNKNOWN` is the usual state of tunnel and loopback interfaces. Run the command two times. If the errors increase, a cable is bad or a setting on the switch is wrong. If `TX ERR` increases on a tunnel, usually traffic goes into the tunnel while the tunnel is down.
 
 ### `vgw show ike-log`
 
-Shows the log of the tunnel negotiation. This is the place to look when a tunnel does not come up.
+Shows the log of the tunnel negotiation. If a tunnel does not come up, look here.
 
 ```
 vgw show ike-log <vpn> [--all] [--lines <n>] [--contains <text>]
@@ -2108,13 +2165,13 @@ vgw show ike-log --interface <OUT-nnnn> [--lines <n>] [--contains <text>]
 
 | Argument | Default | Limits | Meaning |
 |---|---|---|---|
-| `<vpn>` | | | The name of a VPN Connection. Shows only its own lines. |
-| `--all` | off | | All lines of the Outside interface that VPN Connection uses. |
-| `--interface` | | | All lines of an Outside interface, without naming a VPN Connection. |
-| `--lines` | 200 | 1 to 2000 | How many lines, the newest at the end. |
-| `--contains` | | 100 characters | Only lines with this text. Capital and small letters are the same. |
+| `<vpn>` | | | The name of a VPN Connection. The command shows only the lines of this VPN Connection. |
+| `--all` | off | | All lines of the Outside interface that the VPN Connection uses. |
+| `--interface` | | | All lines of an Outside interface. You do not give a VPN Connection. |
+| `--lines` | 200 | 1 to 2000 | The number of lines. The newest line is at the end. |
+| `--contains` | | 100 characters | Only the lines with this text. Capital and small letters are the same. |
 
-When a peer calls and the gateway does not recognize it, the lines belong to no VPN Connection. Use `--interface` to see them.
+If a peer connects and the gateway does not know the peer, the lines are not for a VPN Connection. To see these lines, use `--interface`.
 
 ```
 # vgw show ike-log branch --lines 2
@@ -2122,9 +2179,9 @@ When a peer calls and the gateway does not recognize it, the lines belong to no 
 2026-01-15T10:20:31+00:00 gw1 charon-systemd[812]: 09[IKE] <branch|190> IKE_SA branch[190] state change: CONNECTING => DESTROYING
 ```
 
-What the messages mean is in [Why is a tunnel down?](#173-why-is-a-tunnel-down)
+For the meaning of the messages, refer to [Why is a tunnel down?](#173-why-is-a-tunnel-down)
 
-**Errors:** `there is no VPN Connection "..."`; `the IKE daemon of ... is not running`; `name one VPN Connection, or an Outside interface with --interface`.
+**Errors:** `there is no VPN Connection "..."`. `the IKE daemon of ... is not running`. `give one VPN Connection, or an Outside interface with --interface`.
 
 ### `vgw show audit-log`
 
@@ -2134,7 +2191,7 @@ Shows who logged in and what admins changed, on the command line and in the web 
 vgw show audit-log [--lines <n>] [--contains <text>]
 ```
 
-The options are those of [`vgw show ike-log`](#vgw-show-ike-log): 200 lines by default, at most 2000.
+The options are the same as for [`vgw show ike-log`](#vgw-show-ike-log): 200 lines by default, a maximum of 2000.
 
 ```
 # vgw show audit-log --lines 4
@@ -2144,17 +2201,17 @@ The options are those of [`vgw show ike-log`](#vgw-show-ike-log): 200 lines by d
 2026-01-15T10:25:44+00:00  root from the gateway: account carol: created, role operator
 ```
 
-Each member of a cluster has its own record; use `--other` for the other one. Edits of the candidate are not recorded, but each commit is.
+Each member of a cluster has its own record. For the record of the other member, use `--other`. The gateway does not record changes to the candidate, but it records each commit.
 
 ### `vgw show system-log`
 
-Shows the log of the gateway's own services, the routing daemon and the cluster address daemon.
+Shows the log of the services of the gateway, the routing daemon and the cluster address daemon.
 
 ```
 vgw show system-log [--lines <n>] [--contains <text>]
 ```
 
-The options are the same as above. The lines of the audit log and of the IKE daemons are left out; they have commands of their own. The passwords and keys of BGP and OSPF, which the routing daemon repeats in its messages, are shown as `********`.
+The options are the same as above. The command does not show the lines of the audit log and of the IKE daemons. They have their own commands. The routing daemon writes the passwords and keys of BGP and OSPF in its messages. The command shows them as `********`.
 
 ```
 vgw show system-log --contains cluster --lines 50
@@ -2170,13 +2227,13 @@ vgw capture --interface <label> [--filter <text>] [--packets <n>] [--seconds <n>
 
 | Option | Default | Limits | Meaning |
 |---|---|---|---|
-| `--interface` | required | | A label: `OUT-0001`, `IN-0001`, `TUN-0001`, a loopback such as `LO-0001`, or `Mgmt`. |
-| `--filter` | all packets | 200 characters | Which packets, in the notation of `tcpdump`. Put it in quotation marks. |
-| `--packets` | 100 | 1 to 1000 | Stop after so many packets. |
-| `--seconds` | 10 | 1 to 60 | Stop after so many seconds. |
-| `--write` | | | Also save the packets to a file, for example for Wireshark. An existing file is overwritten. |
+| `--interface` | necessary | | A label: `OUT-0001`, `IN-0001`, `TUN-0001`, a loopback (for example `LO-0001`) or `Mgmt`. |
+| `--filter` | all packets | 200 characters | The packets to capture, in the notation of `tcpdump`. Put the filter in quotation marks. |
+| `--packets` | 100 | 1 to 1000 | Stop after this number of packets. |
+| `--seconds` | 10 | 1 to 60 | Stop after this number of seconds. |
+| `--write` | | | Also save the packets to a file, for example for Wireshark. If the file exists, the command overwrites it. |
 
-It ends at whichever limit comes first. The screen shows at most the first 200 packets; the file has them all. Of each packet, at most 2048 bytes are kept.
+The command stops at the first limit that it reaches. The screen shows a maximum of the first 200 packets. The file has all the packets. The command keeps a maximum of 2048 bytes of each packet.
 
 ```
 # vgw capture --interface OUT-0001 --filter "host 203.0.113.7 and (udp port 500 or udp port 4500)" --seconds 30 --write /root/ike.pcap
@@ -2190,11 +2247,16 @@ This example shows a peer that does not answer.
 
 Useful filters: `host 203.0.113.7`, `icmp`, `tcp port 443`, `udp port 500 or udp port 4500`, `esp`.
 
-On `IN-...` and `TUN-...` interfaces you see traffic outside the encryption, in clear text. Treat the file accordingly, and delete it when you are done. With `--other`, the capture runs on the other member and the file is saved here.
+On `IN-...` and `TUN-...` interfaces, you see the traffic before encryption or after decryption, in clear text. Keep the file safe. When you complete the work, delete it. With `--other`, the capture runs on the other member, and the file is saved on this member.
 
-A management interface (`Mgmt`, `Mgmt-02` and up) carries the logins of the admins at RADIUS and TACACS+ servers. In the web interface only a superuser can capture there. Keep such a file to yourself.
+A management interface (`Mgmt`, `Mgmt-02` and higher) carries the logins of the admins at RADIUS and TACACS+ servers. In the web interface, only a superuser can capture there. Do not give such a file to other persons.
 
-**Errors:** `there is no interface "..." on this gateway`; `a packet capture is running; wait for it to end`; `the filter may hold letters, numbers, spaces and ... only`; other messages about the filter come from `tcpdump`.
+**Errors:**
+
+- `there is no interface "..." on this gateway`.
+- `a packet capture is running. Wait until it stops`.
+- `the filter can have only letters, numbers, spaces and ...`.
+- Other messages about the filter come from `tcpdump`.
 
 ---
 
@@ -2202,7 +2264,7 @@ A management interface (`Mgmt`, `Mgmt-02` and up) carries the logins of the admi
 
 ### `vgw version`
 
-Prints the installed release, for example `1.12.0`.
+Shows the installed release, for example `1.12.0`.
 
 ```
 vgw version
@@ -2210,7 +2272,7 @@ vgw version
 
 ### `vgw help`
 
-Prints all commands with a short explanation. `vgw -h` and `vgw --help` are the same.
+Shows all commands with a short description. `vgw -h` and `vgw --help` are the same.
 
 ```
 vgw help
@@ -2220,42 +2282,46 @@ vgw help
 
 ## 14. `vgw-init`: examine and convert a machine
 
-`vgw-init` turns a Debian 13 machine into a gateway. Most people use the wizard, [`vgw-setup`](#15-vgw-setup-the-setup-wizard), which does the same steps and also sets the name, the time and the administrator. It also asks for the password of the first account. From this program you mostly need `vgw-init confirm`.
+`vgw-init` converts a Debian 13 machine into a gateway. Most admins use the wizard, [`vgw-setup`](#15-vgw-setup-the-setup-wizard). The wizard does the same steps. It also sets the name, the time and the admin account, and it asks for the password of the first account. From this program, usually only `vgw-init confirm` is necessary for you.
 
-Run it as root. Without a command, or with one it does not know, it prints its help and ends with status 2.
+Run it as root. If you do not give a command, or if you give a command that it does not know, it shows its help and stops with status 2.
 
 ### `vgw-init check`
 
-Examines the machine and says whether it can become a gateway.
+Examines the machine and tells you if it can become a gateway.
 
 ```
 vgw-init check
 ```
 
-**Changes:** nothing. The exit status is 1 when a check failed.
+**Changes:** nothing. If an examination failed, the exit status is 1.
 
 ```
 # vgw-init check
-[ok  ] Run as root            needed to change the system's settings
-[ok  ] Operating system       found debian 13, required Debian 13
+[ok  ] Run as root            necessary to change the settings of the system
+[ok  ] Operating system       found debian 13. Debian 13 is necessary
 [ok  ] Architecture           found amd64, supported: amd64
-[ok  ] Memory                 found 1.9 GB usable; required 2 GB installed, which shows as 1.8 GB usable or more
-[ok  ] Disk space             found 7.2 GB free, required 2 GB
-[ok  ] SSH server             its settings are in order; the setup makes it take keys alone
-[ok  ] Ethernet interfaces    found 3, required at least 3: enp1s0 (UP), enp2s0 (DOWN), enp3s0 (DOWN)
+[ok  ] Memory                 found 1.9 GB usable. 2 GB of installed memory is necessary, which shows as 1.8 GB usable or more
+[ok  ] Disk space             found 7.2 GB free. 2 GB is necessary
+[ok  ] SSH server             its settings are correct. The setup configures it to accept only keys
+[ok  ] Ethernet interfaces    found 3 (at least 3 are necessary): enp1s0 (UP), enp2s0 (DOWN), enp3s0 (DOWN)
 [ok  ] Management interface   enp1s0, the one interface with link up
 [ok  ] Default route          through enp1s0: IPv4 gateway 192.0.2.1
 ```
 
-`[FAIL]` must be fixed. `[warn]` is only for you to know.
+You must correct each `[FAIL]`. `[warn]` is only information for you.
 
-The most common failure is `A maximum of one interface with link up is allowed`. The one interface that is up becomes the management interface, so there must be no doubt which one it is. Take the others down or remove their configuration, and check again.
+The most frequent failure is `A maximum of one interface with link up is allowed`. The one interface that is up becomes the management interface. Thus there must be no doubt which interface it is. Set the other interfaces down or remove their configuration. Then do the examination again.
 
-If `SSH server` fails, the setup could not make SSH take keys alone. Either `/etc/pam.d/sshd` was changed and lacks one of the lines `@include common-account` and `@include common-session`: put them back. Or `sshd` refuses its own settings: run `sshd -t`, which names the file and the line. Or `/`, `/etc` or `/etc/ssh` does not belong to root, or others may write to it: `sshd` then takes no keys that are kept there. The message names the command that puts it right, for example `chmod go-w /`.
+If `SSH server` fails, the setup could not make SSH accept only keys. There are three possible causes:
+
+- Somebody changed `/etc/pam.d/sshd`, and it does not have one of the lines `@include common-account` and `@include common-session`. Put the lines back.
+- `sshd` refuses its own settings. Run `sshd -t`. It gives the file and the line.
+- `/`, `/etc` or `/etc/ssh` does not belong to root, or other users can write to it. Then `sshd` does not accept keys that are kept there. The message gives the command that corrects this, for example `chmod go-w /`.
 
 ### `vgw-init apply`
 
-Converts the machine: examines it, shows the plan, asks, and carries it out.
+Converts the machine. It examines the machine, shows the plan, asks you, and then does the plan.
 
 ```
 vgw-init apply [--yes] [--confirm-timeout <duration>]
@@ -2263,25 +2329,25 @@ vgw-init apply [--yes] [--confirm-timeout <duration>]
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--yes` | off | Do not ask anything, and make no account. Needed when there is no terminal. |
-| `--confirm-timeout` | `10m` | The time you have to confirm. At least 30 seconds. Write `90s`, `15m` or `1h`. |
+| `--yes` | off | Do not ask anything, and do not make an account. This option is necessary when there is no terminal. |
+| `--confirm-timeout` | `10m` | The time that you have to confirm. The minimum is 30 seconds. Write `90s`, `15m` or `1h`. |
 
-**Changes:** at once, after you typed `yes` and chose the password of the first account:
+**Changes:** immediately, after you type `yes` and select the password of the first account:
 
-- The management interface stays exactly as it is, so your session continues.
-- **All other Ethernet interfaces lose their addresses** and are put aside, unused.
+- The management interface does not change. Thus your session continues.
+- **All other Ethernet interfaces lose their addresses.** The gateway puts them aside, unused.
 - The gateway gets its identity and its certificates.
-- Swap space is encrypted. Hibernation no longer works.
-- **SSH takes a public key and no password any more**, for every user of the machine. The console stays as it is.
-- The gateway's services start, now and at every boot.
+- The gateway encrypts the swap space. Hibernation does not work after this.
+- **SSH accepts only a public key and no password**, for all users of the machine. The console does not change.
+- The services of the gateway start now and at each boot.
 
-Then you must **confirm within the time shown** that the gateway can still be reached: log in to the web interface, or run `vgw-init confirm` in a new session (over SSH with a key). If you do not, everything is undone and the machine restarts; SSH then takes passwords again as before.
+Then you must **confirm in the time shown** that you can still reach the gateway. Log in to the web interface, or run `vgw-init confirm` in a new session (with SSH and a key). If you do not, the gateway undoes all changes and the machine restarts. Then SSH accepts passwords again, as before.
 
 ```
 # vgw-init apply
 [ok  ] ...
 
-Management interface: enp1s0 (00:00:5e:00:53:01), kept exactly as it is
+Management interface: enp1s0 (00:00:5e:00:53:01), kept with no change
   addresses: 192.0.2.11/24
 
 Plan:
@@ -2293,48 +2359,54 @@ Plan:
 
 Proceed? Type yes: yes
 
-The gateway's first account is admin, a superuser. Choose its password: you
-log in with it in the web browser. At least 12 characters; a few words with
-spaces between them are easy to remember and hard to guess.
+The first account of the gateway is admin, a superuser. Select its password.
+You use it to log in with the web browser. Use at least 12 characters. Some
+words with spaces between them are easy to remember and hard to guess.
 Password of admin:
-The same again:
+Type it again:
 ...
-Web UI certificate, SHA-256 fingerprint (check it at first login):
+Web interface certificate, SHA-256 fingerprint (compare it at the first login):
   ...
 
 The web interface: https://192.0.2.11/
-  Log in as admin with the password you chose.
+  Log in as admin with the password that you selected.
 
 IMPORTANT: confirm within 10 minutes (before 10:35:12).
 ...
-Done.
+The conversion is complete.
 ```
 
-Note the fingerprint and compare it with the one the browser shows at the first login.
+Write down the fingerprint. At the first login, compare it with the fingerprint that the browser shows.
 
-**The first account** is `admin`, a superuser, with the password you typed. With `--yes`, or where there is no terminal, no account is made, and nobody can log in to the web interface yet. Make the first one yourself, as root, within the time you have to confirm:
+**The first account** is `admin`, a superuser, with the password that you typed. With `--yes`, or if there is no terminal, the command does not make an account. Then nobody can log in to the web interface yet. Make the first account yourself, as root, in the time that you have to confirm:
 
 ```
 vgw admin create admin
 ```
 
-Unlike the wizard, `vgw-init apply` does not make an operating system account and does not lock root. If the machine has a Linux user named `admin`, the keys in its `~/.ssh/authorized_keys` become SSH keys of the gateway's account.
+Different from the wizard, `vgw-init apply` does not make an operating system account and does not lock root. If the machine has a Linux user with the name `admin`, the keys in its `~/.ssh/authorized_keys` become SSH keys of the gateway account.
 
-**On a gateway it changes nothing** and says `this machine is a Roswell VPN Gateway already; nothing was changed`.
+**On a gateway, the command does not change anything.** It shows `this machine is a Roswell VPN Gateway already. Nothing was changed`.
 
-**Errors:** `the checks above failed; nothing was changed`; `no password was chosen; nothing was changed`: three tries were not enough; `not confirmed; nothing was changed`: you did not type the whole word `yes`; `No terminal to ask on; run again with --yes to proceed.`; `the confirm timeout cannot be under 30 seconds`.
+**Errors:**
+
+- `the checks above failed. Nothing was changed`.
+- `no password was selected. Nothing was changed`: three tries were not sufficient.
+- `not confirmed. Nothing was changed`: you did not type the full word `yes`.
+- `There is no terminal for the question. To continue, run the command again with --yes.`
+- `the confirm timeout must be 30 seconds or more`.
 
 ### `vgw-init confirm`
 
-Keeps a new setup, made by `vgw-init apply` or by the wizard.
+Keeps a new setup that `vgw-init apply` or the wizard made.
 
 ```
 vgw-init confirm
 ```
 
-Run it in a **new** session through the management interface: that proves that the gateway can be reached. A login to the web interface confirms the setup as well.
+Run it in a **new** session through the management interface. This proves that the gateway is reachable. A login to the web interface also confirms the setup.
 
-**Changes:** ends the waiting time. Nothing else.
+**Changes:** stops the wait time. The command does not change other things.
 
 ```
 # vgw-init confirm
@@ -2343,25 +2415,27 @@ Confirmed. The setup stays.
 
 | Message | Meaning |
 |---|---|
-| `no setup is waiting for confirmation` | It is confirmed already. |
-| `Too late: the time ran out and the setup is being undone.` | The machine restarts as it was before. Find out why the gateway could not be reached, and start again. |
-| `this needs root: sudo vgw-init confirm` | You forgot `sudo`. |
+| `no setup is waiting for confirmation` | The setup is already confirmed. |
+| `Too late: the time limit is past, and the gateway now undoes the setup.` | The machine restarts with its earlier configuration. Find out why the gateway was not reachable, and start again. |
+| `you must be root: sudo vgw-init confirm` | You did not type `sudo`. |
 
 To confirm a commit, use [`vgw confirm`](#vgw-confirm).
 
 ### `vgw-init unit`
 
-Writes the service files of `vgwd` and of the watchdog again, the settings of SSH, and the entries for encrypted swap. The package runs it at each upgrade; you do not need it.
+Writes again the service files of `vgwd` and of the watchdog, the settings of SSH and the entries for encrypted swap. The package runs this command at each upgrade. You do not have to run it.
 
 ```
 vgw-init unit
 ```
 
-**Changes:** only files that differ from what this release writes. It restarts nothing; SSH reads its settings again. If a part fails, the others are still done, and the exit status is 1. If the settings of SSH cannot be changed (`sshd` does not accept a file of yours in `/etc/ssh/sshd_config.d`, or others than root may write to `/`, for example), SSH stays as it was, as a whole: after an upgrade from a release before 1.12, superusers then still log in with password and code. Put right what it names, and run the command again. On a machine that is not a gateway, it does nothing.
+**Changes:** only the files that are different from the files that this release writes. The command does not restart a service. SSH reads its settings again. If one part fails, the command still does the other parts, and the exit status is 1.
+
+Sometimes the command cannot change the settings of SSH. For example, `sshd` does not accept one of your files in `/etc/ssh/sshd_config.d`, or users other than root can write to `/`. Then all the SSH settings stay as they were. After an upgrade from a release before 1.12, superusers then still log in with a password and a code. Correct the problem that the command gives, and run the command again. On a machine that is not a gateway, the command does nothing.
 
 ### `vgw-init version`
 
-Prints the release.
+Shows the release.
 
 ```
 vgw-init version
@@ -2371,7 +2445,7 @@ vgw-init version
 
 ## 15. `vgw-setup`: the setup wizard
 
-Sets up a new gateway with a series of screens.
+Sets up a new gateway with a sequence of screens.
 
 ```
 vgw-setup [--console] [--version]
@@ -2379,52 +2453,52 @@ vgw-setup [--console] [--version]
 
 | Option | Meaning |
 |---|---|
-| `--console` | For the first start from the install disc: the wizard also asks for the management port and its address. The system adds this option by itself at boot. Do not use it over SSH: it can change the address you are connected to. |
-| `--version` | Print the release. |
+| `--console` | For the first start from the install disc. The wizard also asks for the management port and its address. The system adds this option automatically at boot. Do not use it with SSH. It can change the address that you are connected to. |
+| `--version` | Show the release. |
 
 **When it runs**
 
-- After an install from the disc, it starts by itself on the screen and on a serial console, at every boot, until the gateway is set up.
-- The install script for an existing Debian starts it in your terminal.
-- You can start it yourself with `sudo vgw-setup` if you left it earlier.
+- After an install from the disc, it starts automatically on the screen and on a serial console, at each boot, until the gateway is set up.
+- On an installed Debian, the install script starts it in your terminal.
+- If you stopped it before, you can start it yourself with `sudo vgw-setup`.
 
-It needs root and a terminal. Only one person can run it at a time; a second one waits.
+It must run as root and in a terminal. Only one person can run it at a time. A second person must wait.
 
 **The screens**
 
 | Step | Screen | What you enter |
 |---|---|---|
-| 1 | Checking this machine | Nothing. The checks of [`vgw-init check`](#vgw-init-check). |
-| 2 | Management port | The port you manage the gateway through. "Blink" makes its light flash. Over SSH, the port you came in through is kept. |
-| 3 | Management address | A fixed address or DHCP, gateway, up to three DNS servers, IPv6. Over SSH, the present settings are kept. |
-| 4 | Gateway name | Host name and, optionally, the domain. |
-| 5 | Date and time | Time zone and up to two time servers. The clock must be right, because certificates are dated from it. |
-| 6 | Administrator | The password of `admin`, at least 12 characters, and, if you use SSH, your public key. It may stay empty: the web interface and the console work without it, and a key can be added later. |
-| 7 | Summary | Nothing. Read it, then choose Apply. |
+| 1 | Checking this machine | Nothing. The examinations of [`vgw-init check`](#vgw-init-check). |
+| 2 | Management port | The port through which you control the gateway. "Blink" makes its light flash. With SSH, the wizard keeps the port that you came in through. |
+| 3 | Management address | A fixed address or DHCP, gateway, up to three DNS servers, IPv6. With SSH, the wizard keeps the current settings. |
+| 4 | Gateway name | The host name and, if you want, the domain. |
+| 5 | Date and time | The time zone and up to two time servers. The clock must be correct, because certificates get their dates from it. |
+| 6 | Administrator | The password of `admin` (at least 12 characters) and, if you use SSH, your public key. The key can stay empty. The web interface and the console work without it, and you can add a key later. |
+| 7 | Summary | Nothing. Read it, then select Apply. |
 | 8 | Applying | Nothing. |
-| 9 | Ready | Nothing. It shows the web address and the certificate's fingerprint, and waits for your confirmation. |
+| 9 | Ready | Nothing. It shows the web address and the fingerprint of the certificate, and waits for your confirmation. |
 
-Use Tab and the arrow keys to move, Enter to choose, Esc to go back.
+Use Tab and the arrow keys to move, Enter to select and Esc to go back.
 
-**Changes:** nothing until you choose **Apply**. Then it does what [`vgw-init apply`](#vgw-init-apply) does, and also
+**Changes:** nothing until you select **Apply**. Then the wizard does the same as [`vgw-init apply`](#vgw-init-apply). It also does these steps:
 
-- sets the name, the time zone and the time servers,
-- makes `admin`, both as the first account of the web interface and as an account of the operating system that may use `sudo`, with the password you chose, and
-- locks root: root can log in neither on a console nor over SSH.
+- It sets the name, the time zone and the time servers.
+- It makes `admin` as the first account of the web interface and as an account of the operating system that can use `sudo`. It uses the password that you selected.
+- It locks root. Root cannot log in on a console or with SSH.
 
-`admin` logs in over SSH with the key you gave, never with the password.
+`admin` logs in with SSH with the key that you gave, never with the password.
 
-**Confirm within 10 minutes:** log in once in the web interface at the address shown, or, if you gave a key, connect over SSH and run `sudo vgw-init confirm`. Otherwise the setup is undone and the machine restarts; after an install from the disc, the wizard then comes back with your answers filled in, except the password.
+**Confirm in 10 minutes:** log in one time to the web interface at the address shown. Or, if you gave a key, connect with SSH and run `sudo vgw-init confirm`. If you do not, the gateway undoes the setup and the machine restarts. After an install from the disc, the wizard then comes back with your answers in it, except the password.
 
-**On a gateway that is set up already** it changes nothing and says so: `This gateway is set up already. Its settings are changed in the web interface.` While a setup waits for its confirmation, it says that instead.
+**On a gateway that is already set up**, the wizard does not change anything, and it tells you this: `This gateway is set up already. Use the web interface to change its settings.` While a setup waits for its confirmation, the wizard tells you that.
 
-**Errors:** `vgw-setup must run as root.`; `vgw-setup needs a terminal`. If a step of Apply fails, the screen names it and lets you go back to the summary.
+**Errors:** `vgw-setup must run as root.` `vgw-setup must run in a terminal: ...`. If a step of Apply fails, the screen shows the step and lets you go back to the summary.
 
 ---
 
 ## 16. Service programs
 
-These run by themselves. You do not start them by hand; most refuse it. To see whether the gateway's two services run:
+These programs run automatically. Do not start them manually. Most of them refuse this. To see if the two services of the gateway run, use this command:
 
 ```
 systemctl status roswell-vgwd.service roswell-watchdog.service
@@ -2432,40 +2506,43 @@ systemctl status roswell-vgwd.service roswell-watchdog.service
 
 | Program | What it does | Options for you |
 |---|---|---|
-| `vgwd` | The main service, as root. Applies the configuration and starts the programs below. Service: `roswell-vgwd.service`. | `--version` |
-| `vgw-watchdog` | Restarts services that stopped or hang. Service: `roswell-watchdog.service`. See [`vgw show watchdog`](#vgw-show-watchdog). | none |
-| `vgw-api` | Accounts, logins and sessions. Started by `vgwd`. | `--version` |
-| `vgw-web` | The web interface. Started by `vgwd`. | `--version` |
-| `vgw-cluster` | Talks to the other member. Runs only on a gateway that is in a cluster or forming one. Started by `vgwd`. | `--version` |
-| `vgw-auth` | Asks the gateway about logins over SSH (the account's role and the key) and about passwords for `sudo`. Called by the operating system each time. | none |
+| `vgwd` | The main service. It runs as root. It puts the configuration into effect and starts the programs below. Service: `roswell-vgwd.service`. | `--version` |
+| `vgw-watchdog` | Restarts services that stopped or do not respond. Service: `roswell-watchdog.service`. Refer to [`vgw show watchdog`](#vgw-show-watchdog). | none |
+| `vgw-api` | Accounts, logins and sessions. `vgwd` starts it. | `--version` |
+| `vgw-web` | The web interface. `vgwd` starts it. | `--version` |
+| `vgw-cluster` | Communicates with the other member. It runs only on a gateway that is in a cluster or that forms a cluster. `vgwd` starts it. | `--version` |
+| `vgw-auth` | Asks the gateway about logins with SSH (the role of the account and the key) and about passwords for `sudo`. The operating system calls it each time. | none |
 
-The programs that have `--version` also have `--help`. Their other options are used by `vgwd` when it starts them. `vgwd` itself has two more, for support cases: `--once` (apply the running configuration and end) and `--resolve-interval` (how often peers' host names are looked up again). Do not use them while the service runs.
+The programs that have `--version` also have `--help`. `vgwd` uses their other options when it starts them. `vgwd` itself has two more options for support cases: `--once` (put the running configuration into effect and stop) and `--resolve-interval` (how frequently the gateway finds the addresses of the host names of peers again). Do not use them while the service runs.
 
-Restarting `roswell-vgwd.service` interrupts the web interface for a moment. The IKE daemons and the routing daemon are separate services and keep running.
+When you restart `roswell-vgwd.service`, the web interface stops for a short time. The IKE daemons and the routing daemon are separate services and continue to run.
 
 ---
 
 ## 17. Common tasks
 
-### 17.1 First set-up
+### 17.1 First setup
 
-1. Install from the disc, or run the install script on a minimal Debian 13 with at least three Ethernet interfaces, of which only the management interface is configured.
-2. Follow the wizard ([section 15](#15-vgw-setup-the-setup-wizard)). Write down the web address and the fingerprint from the last screen.
-3. Within 10 minutes, open the web address, compare the fingerprint, and log in as `admin`. This confirms the setup. Set up the second factor.
-4. Find out which interface is which. Plug in one cable at a time and watch the `LINK` column:
+1. Install from the disc. Or run the install script on a minimal Debian 13 with at least three Ethernet interfaces. On that machine, only the management interface must have a configuration.
+2. Do the steps of the wizard ([section 15](#15-vgw-setup-the-setup-wizard)). Write down the web address and the fingerprint from the last screen.
+3. In 10 minutes, open the web address.
+4. Compare the fingerprint.
+5. Log in as `admin`. This login confirms the setup.
+6. Set up the second factor.
+7. Find which interface is which. Connect one cable at a time and look at the `LINK` column:
 
    ```
    vgw show ports
    ```
 
-5. Give the labels:
+8. Give the labels:
 
    ```
    vgw label set OUT-0001 enp2s0
    vgw label set IN-0001 enp3s0
    ```
 
-6. Describe the interfaces, the Virtual Router and the first VPN Connection, in the web interface or in a file. For a new gateway by itself, a file may be written in a short form without sections per gateway. It must then begin with `schema_version: 1`:
+9. Describe the interfaces, the Virtual Router and the first VPN Connection, in the web interface or in a file. For a new gateway that is not in a cluster, you can write a file in a short form, without a section for each gateway. The file must then start with `schema_version: 1`:
 
    ```yaml
    schema_version: 1
@@ -2493,38 +2570,85 @@ Restarting `roswell-vgwd.service` interrupts the web interface for a moment. The
        tunnel_interface: TUN-0001
    ```
 
-   The file replaces the whole candidate, so use this form only on a gateway that has no configuration yet. Afterwards `vgw show` prints the configuration with its section per gateway; make later changes in that form.
-7. Load it, commit, and look at the result:
+   The file replaces the full candidate. Thus use this form only on a gateway that has no configuration yet. After this, `vgw show` shows the configuration with a section for each gateway. Make all later changes in that form.
+10. Load the file:
 
-   ```
-   vgw load first.yaml
-   vgw commit
-   vgw show status
-   ```
+    ```
+    vgw load first.yaml
+    ```
 
-8. Limit who may reach the web interface and SSH. Add this with `vgw edit`, at the left margin, and confirm the commit as described in the next section:
+11. Commit:
 
-   ```yaml
-   management:
-     admin_networks: [192.0.2.0/25]
-   ```
+    ```
+    vgw commit
+    ```
 
-9. If you use SSH and gave no key in the wizard, add one: `vgw admin key add admin`.
-10. Make a first backup ([17.6](#176-back-up-and-restore)).
+12. Look at the result:
+
+    ```
+    vgw show status
+    ```
+
+13. Limit who can reach the web interface and SSH. Add these lines with `vgw edit`, at the left margin:
+
+    ```yaml
+    management:
+      admin_networks: [192.0.2.0/25]
+    ```
+
+14. Commit, and confirm the commit as the next section shows.
+15. If you use SSH and did not give a key in the wizard, add a key: `vgw admin key add admin`.
+16. Make a first backup ([17.6](#176-back-up-and-restore)).
 
 ### 17.2 Commit a configuration safely
 
-1. Keep a copy of what runs now, if you like: the gateway keeps it as a revision anyway.
+1. If you want, keep a copy of the running configuration. The gateway also keeps it as a revision.
 
    ```
    vgw show running > before.yaml
    ```
 
-2. Change the candidate and check it:
+2. Change the candidate:
 
    ```
    vgw edit
+   ```
+
+3. Examine the candidate:
+
+   ```
    vgw validate
+   ```
+
+4. Commit:
+
+   ```
+   vgw commit
+   ```
+
+5. If the report shows `CONFIRM before ...`, **keep this session open**. Log in again from a second window.
+6. In the second window, run this command:
+
+   ```
+   vgw confirm
+   ```
+
+   If you cannot log in, do nothing. The gateway undoes the change after 5 minutes. Correct the candidate and try again.
+
+7. Examine the tunnels and routes: `vgw show status`, `vgw show routes`.
+
+To go back to an earlier configuration, do these steps:
+
+1. Find the ID of the revision:
+
+   ```
+   vgw show revisions
+   ```
+
+2. Load the revision:
+
+   ```
+   vgw load revision 20260115T102031.420466514Z
    ```
 
 3. Commit:
@@ -2533,79 +2657,74 @@ Restarting `roswell-vgwd.service` interrupts the web interface for a moment. The
    vgw commit
    ```
 
-4. If the report says `CONFIRM before ...`: **leave this session open**, log in again from a second window, and run there:
-
-   ```
-   vgw confirm
-   ```
-
-   If you cannot log in, do nothing: the change is undone after 5 minutes. Correct the candidate and try again.
-
-5. Check the tunnels and routes: `vgw show status`, `vgw show routes`.
-
-6. To go back to an earlier configuration:
-
-   ```
-   vgw show revisions
-   vgw load revision 20260115T102031.420466514Z
-   vgw commit
-   ```
-
 ### 17.3 Why is a tunnel down?
 
-Go from the outside to the inside. The example is the VPN Connection `branch` on `OUT-0001`, from 198.51.100.1 to the peer 203.0.113.7.
+Start at the outside and go to the inside. The example is the VPN Connection `branch` on `OUT-0001`, from 198.51.100.1 to the peer 203.0.113.7.
 
-1. **What does the gateway say?**
+1. **Look at the status on the gateway:**
 
    ```
    vgw show status
    ```
 
-   [How to read it](#vgw-show-status-vgw-show-status-other).
+   Refer to [How to read the output](#vgw-show-status-vgw-show-status-other).
 
-2. **What does the log say?**
+2. **Look at the log:**
 
    ```
    vgw show ike-log branch --lines 100
    ```
 
-   | In the log | Mostly means |
+   | In the log | Usual meaning |
    |---|---|
-   | `retransmit ... of request`, `giving up` | The peer does not answer. Go on with step 3. |
-   | `NO_PROPOSAL_CHOSEN` | The two ends have no common encryption settings. Compare the IKE and IPSec Crypto Profiles with the peer's. |
-   | `AUTHENTICATION_FAILED` | The pre-shared key, the certificate or the ID (Local ID, Peer ID) does not match. |
-   | `TS_UNACCEPTABLE` | The networks (Proxy IDs) differ between the two ends. |
-   | `certificate invalid`, `certificate was revoked`, `no trusted ... public key found` | Expired or not valid yet, revoked, or from a CA that is not trusted. Compare with `vgw pki list`, and check the clock. |
+   | `retransmit ... of request`, `giving up` | The peer does not answer. Continue with step 3. |
+   | `NO_PROPOSAL_CHOSEN` | The two ends have no common encryption settings. Compare the IKE and IPSec Crypto Profiles with the profiles of the peer. |
+   | `AUTHENTICATION_FAILED` | The pre-shared key, the certificate or the ID (Local ID, Peer ID) is not the same on the two ends. |
+   | `TS_UNACCEPTABLE` | The networks (Proxy IDs) are different on the two ends. |
+   | `certificate invalid`, `certificate was revoked`, `no trusted ... public key found` | The certificate is expired, not valid yet or revoked, or it is from a CA that is not trusted. Compare with `vgw pki list`, and examine the clock. |
 
-   If the peer starts the tunnel and nothing shows up, look at the whole interface: `vgw show ike-log --interface OUT-0001`.
+   If the peer starts the tunnel and the log shows nothing, look at the log of the full interface: `vgw show ike-log --interface OUT-0001`.
 
-3. **Can the peer be reached?**
+3. **Find the route to the peer:**
 
    ```
    vgw route-lookup --instance OUT-0001 203.0.113.7
+   ```
+
+4. **Send a ping to the peer:**
+
+   ```
    vgw ping --instance OUT-0001 --source 198.51.100.1 203.0.113.7
    ```
 
-   Many firewalls do not answer pings, so a missing answer proves little.
+   Many firewalls do not answer pings. Thus, if there is no answer, this does not prove much.
 
-4. **Do the packets go out, and does anything come back?**
+5. **Find out if the packets go out and if packets come back:**
 
    ```
    vgw capture --interface OUT-0001 --filter "host 203.0.113.7" --seconds 30
    ```
 
-   Only outgoing packets: the peer or something on the way blocks UDP ports 500 and 4500. No packets at all: the gateway does not try; check that the VPN Connection is enabled and committed.
+   - If packets go out but no packets come back, the peer or a device on the path blocks UDP ports 500 and 4500.
+   - If there are no packets, the gateway does not try. Make sure that the VPN Connection is enabled and committed.
 
-5. **The tunnel is up, but no traffic passes.** Ping from an Inside address to a host behind the peer, and look at the route:
+6. **If the tunnel is up but no traffic goes through it**, look at the route to a host behind the peer:
 
    ```
    vgw route-lookup --instance VR-01 203.0.113.130
+   ```
+
+   The route must go to the Tunnel Interface of the VPN Connection.
+
+7. Send a ping from an Inside address to that host:
+
+   ```
    vgw ping --instance VR-01 --source 192.0.2.129 203.0.113.130
    ```
 
-   The route must lead to the VPN Connection's Tunnel Interface. If it does, and the counter `out` in `vgw show status` grows but `in` does not, the peer lacks the route back, or a firewall there refuses the traffic.
+   If the route is correct and the counter `out` in `vgw show status` increases but `in` does not, the peer does not have the route back. Or a firewall at the peer refuses the traffic.
 
-6. **As a last resort**, restart the negotiation. This takes down all tunnels of that interface:
+8. **If all other steps did not help**, restart the negotiation. This stops all tunnels of that interface:
 
    ```
    vgw restart ike OUT-0001
@@ -2613,24 +2732,36 @@ Go from the outside to the inside. The example is the VPN Connection `branch` on
 
 ### 17.4 Certificates from request to use
 
-**With a CA on this gateway** (the simplest way when you run both ends):
+**With a CA on this gateway** (the easiest procedure if you operate the two ends):
 
-1. Make the CA and a certificate for this gateway. Put the Local Address, or the Local ID if you use another, into `--san`:
+1. Make the CA:
 
    ```
    vgw pki ca create site-ca
+   ```
+
+2. Make a certificate for this gateway. Put the Local Address into `--san`. If you use another Local ID, put the Local ID into `--san`.
+
+   ```
    vgw pki cert issue gw1 --ca site-ca --san 198.51.100.1,gw1.example.net
    ```
 
-2. On the peer, make a key and a certificate request. Copy the request to the gateway, and sign it:
+3. On the peer, make a key and a certificate request.
+4. Copy the request to the gateway.
+5. Sign the request:
 
    ```
    vgw pki sign branch-fw branch.csr --ca site-ca --san 203.0.113.7 > branch.pem
+   ```
+
+6. Write the certificate of the CA to a file:
+
+   ```
    vgw pki cert show site-ca > site-ca.pem
    ```
 
-3. Import `branch.pem` and `site-ca.pem` on the peer.
-4. Change the VPN Connection's authentication: in the web interface on the tab Authentication, or with `vgw edit` in two places. In the common part:
+7. Import `branch.pem` and `site-ca.pem` on the peer.
+8. Change the authentication of the VPN Connection. In the web interface, use the tab Authentication. With `vgw edit`, change two places. In the common part:
 
    ```yaml
    vpn_connections:
@@ -2638,7 +2769,7 @@ Go from the outside to the inside. The example is the VPN Connection `branch` on
        auth: {local: {method: certificate}, peer: {method: certificate, ca: site-ca}}
    ```
 
-   and in this gateway's section, where the certificate is named:
+   And in the section of this gateway, where the certificate name is:
 
    ```yaml
    gateways:
@@ -2648,13 +2779,13 @@ Go from the outside to the inside. The example is the VPN Connection `branch` on
            local_cert: gw1
    ```
 
-   Leave the other lines of the VPN Connection as they are.
+   Do not change the other lines of the VPN Connection.
 
-5. Check and commit: `vgw validate`, `vgw commit`, `vgw show status`.
+9. Examine and commit: `vgw validate`, `vgw commit`, `vgw show status`.
 
 **With a certificate from another CA:**
 
-`vgw` has no command that makes a request for the gateway itself. Make the key and the request with OpenSSL, on any computer you trust:
+`vgw` has no command that makes a request for the gateway itself. Make the key and the request with OpenSSL, on a computer that you trust:
 
 ```
 openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -noenc \
@@ -2662,153 +2793,206 @@ openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -noenc \
   -addext "subjectAltName=DNS:gw1.example.net,IP:198.51.100.1"
 ```
 
-Send `gw1.csr` to the CA. When the certificate comes back:
+Send `gw1.csr` to the CA. When you get the certificate, do these steps:
 
-```
-vgw pki cert import gw1 gw1.pem gw1-key.pem
-vgw pki trust import peer-ca ca.pem
-shred -u gw1-key.pem
-```
+1. Import the certificate and its key:
 
-`peer-ca` is the CA that issued the **peer's** certificate. Give the gateway's CA certificate to the peer in the same way. Then go on with step 4 above, with `ca: peer-ca`. If that CA publishes a revocation list, import it too: `vgw pki crl import peer-ca ca.crl`.
+   ```
+   vgw pki cert import gw1 gw1.pem gw1-key.pem
+   ```
+
+2. Import the CA of the peer:
+
+   ```
+   vgw pki trust import peer-ca ca.pem
+   ```
+
+3. Delete the key file:
+
+   ```
+   shred -u gw1-key.pem
+   ```
+
+`peer-ca` is the CA that issued the certificate of the **peer**. Give the CA certificate of the gateway to the peer in the same way. Then continue with step 8 above, with `ca: peer-ca`. If that CA publishes a revocation list, also import it: `vgw pki crl import peer-ca ca.crl`.
 
 ### 17.5 Revoke a certificate
 
-1. Find the CA and the serial, the number after `issued`:
+1. Find the CA and the serial (the number after `issued`):
 
    ```
    vgw pki list
    ```
 
-2. Revoke it:
+2. Revoke the certificate:
 
    ```
    vgw pki revoke site-ca 3
    ```
 
-3. End the tunnel that is up with it. Disable or remove the VPN Connection and commit, or:
+3. Stop the tunnel that is up with the certificate. Disable or remove the VPN Connection and commit. Or use this command:
 
    ```
    vgw restart ike OUT-0001
    ```
 
-4. If the device is to come back, let it make a **new** key and request, and sign that under a new name.
+4. If the device will come back, tell its admin to make a **new** key and request. Sign the new request with a new name.
 
 If the certificate is from a CA that is not on this gateway, that CA must revoke it. Then import its new list with `vgw pki crl import`.
 
 ### 17.6 Back up and restore
 
-**By hand**
+**Manually**
 
-```
-vgw bundle export /root/gw1-2026-01-15.bundle
-vgw bundle show /root/gw1-2026-01-15.bundle
-```
+1. Make the bundle:
 
-Copy the file to another machine. Keep the passphrase in a different place.
+   ```
+   vgw bundle export /root/gw1-2026-01-15.bundle
+   ```
+
+2. Examine the bundle:
+
+   ```
+   vgw bundle show /root/gw1-2026-01-15.bundle
+   ```
+
+3. Copy the file to another machine. Keep the passphrase at a different location.
 
 **On a schedule**
 
-1. `vgw backup status` shows the gateway's key. Add it to `authorized_keys` of a user on your SFTP server.
-2. Enter the server, its host key, the schedule and a passphrase in the web interface under System, Backups.
-3. `vgw backup test`, then `vgw commit`, then `vgw backup run`.
-4. Download one of the files now and then and open it with `vgw bundle show`. A backup that was never opened is only a hope.
+1. Run `vgw backup status`. It shows the key of the gateway.
+2. Add the key to `authorized_keys` of a user on your SFTP server.
+3. In the web interface, on System, Backups, type the server, its host key, the schedule and a passphrase.
+4. Run `vgw backup test`.
+5. Run `vgw commit`.
+6. Run `vgw backup run`.
+7. From time to time, download one of the files and open it with `vgw bundle show`. If you never opened a backup, you do not know that it works.
 
 **Restore, on the same or on new hardware**
 
-1. Install a gateway of the same release or a newer one, and set it up with the wizard. Any password will do; it is replaced.
-2. Switch off the old gateway. The two must never run at the same time.
-3. Copy the bundle to `/root`, then, best on the console:
+1. Install a gateway of the same release or a newer release. Set it up with the wizard. You can use any password, because the bundle replaces it.
+2. Switch off the old gateway. The two gateways must never run at the same time.
+3. Copy the bundle to `/root`.
+4. Import the bundle. It is best to do this on the console:
 
    ```
    vgw bundle import /root/gw1-2026-01-15.bundle
    ```
 
-4. On new hardware, give the labels to the interfaces and commit:
+5. If the hardware is new, find the interfaces:
 
    ```
    vgw show ports
+   ```
+
+6. On new hardware, give the labels to the interfaces:
+
+   ```
    vgw label set OUT-0001 enp2s0
    vgw label set IN-0001 enp3s0
+   ```
+
+7. On new hardware, commit:
+
+   ```
    vgw commit
    ```
 
-5. Log in with an account from the bundle.
+8. Log in with an account from the bundle.
 
-To go back only to an earlier configuration, you need no bundle: use a revision ([17.2](#172-commit-a-configuration-safely)).
+To go back only to an earlier configuration, a bundle is not necessary. Use a revision ([17.2](#172-commit-a-configuration-safely)).
 
 ### 17.7 Add an admin, and reset a second factor
 
-Add alice, who may configure the gateway but not manage accounts:
+To add alice, who can configure the gateway but cannot control accounts, do these steps:
 
-```
-vgw admin create alice --role admin
-```
+1. Make the account:
 
-Give her the password in a safe way. At her first login in the web interface she connects her authenticator app.
+   ```
+   vgw admin create alice --role admin
+   ```
 
-When she has lost her phone, make sure that it is really her who asks, then:
+2. Give her the password in a safe way. At her first login in the web interface, she connects her authenticator app.
 
-```
-vgw admin reset-mfa alice
-```
+If she lost her phone, do these steps:
 
-At her next login she sets up a new one. If the password may be known to somebody else too, set a new one first: `vgw admin password alice`. The same command lets her in again when logins to her account are refused after too many failed ones.
+1. Make sure that it is really alice who asks.
+2. If it is possible that another person knows the password, first set a new password: `vgw admin password alice`.
+3. Reset the second factor:
 
-**Nobody can log in any more?** Log in at the gateway's console with the operating system's account, and use the same commands for `admin`, with `sudo`.
+   ```
+   vgw admin reset-mfa alice
+   ```
 
-**A superuser's computer is lost, or the superuser leaves.** Take the key away, or the whole account. Both end the open SSH sessions at once, and in a cluster on the other member too:
+At her next login, she sets up a new second factor. If the gateway refuses logins to her account after too many failed logins, `vgw admin password alice` also lets her log in again.
 
-```
-vgw admin key list alice
-vgw admin key delete alice 1
-vgw admin delete alice
-```
+**Nobody can log in?** Log in at the console of the gateway with the account of the operating system. Use the same commands for `admin`, with `sudo`.
+
+**The computer of a superuser is lost, or the superuser leaves.** Remove the key, or the full account. The two commands stop the open SSH sessions immediately, in a cluster also on the other member.
+
+1. Find the number of the key:
+
+   ```
+   vgw admin key list alice
+   ```
+
+2. Remove the key:
+
+   ```
+   vgw admin key delete alice 1
+   ```
+
+3. To remove the full account, use this command:
+
+   ```
+   vgw admin delete alice
+   ```
 
 ### 17.8 Form a cluster
 
-1. Set up both gateways with the same release and their management interfaces in the same subnet. The **first** one keeps its configuration, certificates and accounts; the **second** one loses its own. If in doubt, run `vgw bundle export` on the second.
-2. On the first gateway:
+1. Set up the two gateways with the same release. Their management interfaces must be in the same subnet. The **first** gateway keeps its configuration, certificates and accounts. The **second** gateway loses its own. If you are not sure, run `vgw bundle export` on the second gateway.
+2. On the first gateway, run this command:
 
    ```
    vgw cluster establish
    ```
 
-   Make up a one-time password. Copy the line that begins with `vgw cluster join`.
-3. On the second gateway, within 15 minutes, run that line and type the same password:
+3. Make a one-time password.
+4. Copy the line that starts with `vgw cluster join`.
+5. On the second gateway, in 15 minutes, run that line and type the same password:
 
    ```
    vgw cluster join 192.0.2.11 1A2B-3C4D-5E6F-7081-92A3
    ```
 
-4. On either one, check that everything is `the same on both`:
+6. On one of the gateways, make sure that all items show `the same on both`:
 
    ```
    vgw cluster
    ```
 
-5. If it says `NOT TAKEN`, a label is mostly missing on the second gateway. There, run `vgw show ports` and `vgw label set`. The configuration is then offered again by itself.
-6. From now on, log in to the second gateway with an account of the first. Enter the second gateway's own addresses: in the web interface, choose it in the Gateway bar.
+7. If the output shows `NOT TAKEN`, usually a label is missing on the second gateway. On that gateway, run `vgw show ports` and `vgw label set`. Then the gateway automatically sends the configuration again.
+8. From now on, log in to the second gateway with an account of the first gateway. To enter the addresses of the second gateway, select it in the Gateway bar of the web interface.
 
-### 17.9 Settle a conflict between the members
+### 17.9 Solve a conflict between the members
 
-`vgw cluster` says `BOTH MEMBERS WERE CHANGED`: both were changed while they could not reach each other.
+`vgw cluster` shows `BOTH MEMBERS WERE CHANGED`. Admins changed the two members while the members could not reach each other.
 
-1. Compare. Run this on both and look at the differences:
+1. On the two members, run these commands and compare the output:
 
    ```
    vgw show revisions
    vgw show running
    ```
 
-2. Decide whose changes are more important. The other ones must be made again by hand, so save them: `vgw show running > mine.yaml`.
-3. On the gateway whose data is to stay:
+2. Decide which changes are more important. You must make the other changes again manually. Thus save them: `vgw show running > mine.yaml`.
+3. On the gateway whose data must stay, run this command:
 
    ```
    vgw cluster resolve mine
    ```
 
-   or, on the other one, `vgw cluster resolve theirs`. Do only one of the two.
-4. Check with `vgw cluster`, and make the lost changes again.
+   Or, on the other gateway, run `vgw cluster resolve theirs`. Do only one of the two.
+4. Examine the result with `vgw cluster`.
+5. Make the lost changes again.
 
-**A configuration mismatch is something else.** It means that the configuration holds values for another machine and none for this one, for example after a card or a whole machine was replaced. `vgw show status` then begins with `CONFIGURATION MISMATCH`. It can only be resolved in the web interface, under System, Configuration Mismatch, where you say which gateway of the configuration this machine is.
+**A configuration mismatch is a different problem.** It means that the configuration has values for another machine and no values for this machine. For example, this occurs after an admin replaced a network card or a full machine. Then `vgw show status` starts with `CONFIGURATION MISMATCH`. You can correct this only in the web interface, on System, Configuration Mismatch. There, you tell which gateway of the configuration this machine is.

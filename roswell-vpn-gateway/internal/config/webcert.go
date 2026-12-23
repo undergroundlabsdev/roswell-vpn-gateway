@@ -54,7 +54,7 @@ func (c *Config) validateWeb(ps *problems) {
 		}
 	}
 	if c.Web.Classical != "" && c.Web.Classical == c.Web.MLDSA {
-		ps.add(where, "%q is chosen twice: the classical certificate has an ECDSA or RSA key, the ML-DSA one an ML-DSA key", c.Web.Classical)
+		ps.add(where, "%q is selected two times. The classical certificate has an ECDSA or RSA key. The ML-DSA certificate has an ML-DSA key", c.Web.Classical)
 	}
 }
 

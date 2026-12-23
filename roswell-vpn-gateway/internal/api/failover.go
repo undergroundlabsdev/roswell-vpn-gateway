@@ -128,7 +128,7 @@ func (s *Server) clusterAddrRelease(w http.ResponseWriter, _ *http.Request, sess
 	resp, err := s.Backend(control.Request{By: sess.name, Op: control.OpFailoverRelease})
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusConflict, "refused", resp.Error)
 	default:

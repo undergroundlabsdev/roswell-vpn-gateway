@@ -126,7 +126,7 @@ func (s *Server) objectsPage(w http.ResponseWriter, r *http.Request) {
 	d := s.loadObjects(tok, &p)
 	d.open(kind, r.URL.Query().Get("edit"))
 	d.Only = r.URL.Query().Get("tag")
-	if n := map[string]string{"saved": "Saved to the candidate.", "deleted": "Removed from the candidate."}[r.URL.Query().Get("done")]; n != "" {
+	if n := map[string]string{"saved": "The change is saved to the candidate configuration.", "deleted": "The object is removed from the candidate configuration."}[r.URL.Query().Get("done")]; n != "" {
 		p.Notice = n
 	}
 	p.Obj = d
@@ -164,13 +164,13 @@ func (s *Server) objectsPost(w http.ResponseWriter, r *http.Request) {
 		if len(ans.Problems) > 0 {
 			// It is gone, and the answer says what went with it, such as a
 			// pre-shared key (D365): the list, with an empty form.
-			p.Notice = "Removed from the candidate."
+			p.Notice = "The object is removed from the candidate configuration."
 			isNew, addr, tag = true, objAddr{}, objTag{}
 		}
 		again()
 	case "save":
 		if name == "" {
-			p.Error = "Give it a name."
+			p.Error = "Type a name."
 			again()
 			return
 		}
@@ -184,7 +184,7 @@ func (s *Server) objectsPost(w http.ResponseWriter, r *http.Request) {
 				taken = taken || (kind == "tag" && t.Name == name)
 			}
 			if taken {
-				p.Error = "The name " + name + " is taken already. Change that one, or give this one another name."
+				p.Error = "The name " + name + " is in use already. Give this object a different name, or change the name of the other object."
 				again()
 				return
 			}
@@ -201,6 +201,6 @@ func (s *Server) objectsPost(w http.ResponseWriter, r *http.Request) {
 		isNew = isNew && !ans.Saved
 		again()
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 	}
 }

@@ -60,11 +60,11 @@ func (s *Server) mismatchPost(w http.ResponseWriter, r *http.Request) {
 	uuid := r.PostFormValue("uuid")
 	switch {
 	case p.Role != "superuser":
-		p.Error = "Only a superuser may say which gateway this one is."
+		p.Error = "Only a superuser can select which gateway this machine is."
 	case uuid == "":
-		p.Error = "Choose the gateway of the configuration that this machine is."
+		p.Error = "Select the gateway of the configuration that this machine is."
 	case r.PostFormValue("sure") == "":
-		p.Error = "To go on, say Yes to taking over that gateway's configuration."
+		p.Error = "To continue, set Take Over the Chosen Gateway's Configuration to Yes."
 	}
 	var report []string
 	if p.Error == "" {
@@ -78,7 +78,7 @@ func (s *Server) mismatchPost(w http.ResponseWriter, r *http.Request) {
 		case err != nil:
 			p.Error = "The gateway did not answer."
 		case status != http.StatusOK:
-			p.Error, p.Problems = "Not done: "+ans.Message+".", ans.Problems
+			p.Error, p.Problems = "The action was not done: "+ans.Message+".", ans.Problems
 		default:
 			p.Notice, report = "This gateway took over that configuration.", ans.Report
 			// The banner goes with the mismatch.

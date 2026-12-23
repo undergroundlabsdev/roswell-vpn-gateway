@@ -342,7 +342,7 @@ func (l *Linux) EnsureInstance(_ context.Context, in Instance) error {
 			return fmt.Errorf("%s exists and is not a VRF", name)
 		}
 		if v.Table != table {
-			return fmt.Errorf("%s exists with table %d, expected %d", name, v.Table, table)
+			return fmt.Errorf("%s exists with table %d, but table %d was expected", name, v.Table, table)
 		}
 		// A device that an earlier release kept after its instance left the
 		// configuration (D343) is the instance's again: its table is the
@@ -394,7 +394,7 @@ func (l *Linux) RemoveInstance(_ context.Context, in Instance) error {
 	}
 	v, ok := lk.(*netlink.Vrf)
 	if !ok || v.Table != table {
-		return fmt.Errorf("%s is not one of the product's routing instances", name)
+		return fmt.Errorf("%s is not a routing instance of the gateway", name)
 	}
 	links, err := netlink.LinkList()
 	if err != nil {

@@ -92,7 +92,7 @@ func (s *Server) snmpUserPut(w http.ResponseWriter, r *http.Request, sess *sessi
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -132,7 +132,7 @@ func (s *Server) snmpUserPut(w http.ResponseWriter, r *http.Request, sess *sessi
 	}
 	if !found {
 		if n.AuthPassword == config.Redacted || n.PrivacyPassword == config.Redacted {
-			fail(w, http.StatusBadRequest, "bad_request", "a new user needs both passphrases")
+			fail(w, http.StatusBadRequest, "bad_request", "a new user must have the two passphrases")
 			return
 		}
 		c.SNMP.Users = append(c.SNMP.Users, n)
@@ -150,7 +150,7 @@ func (s *Server) snmpUserDelete(w http.ResponseWriter, r *http.Request, sess *se
 	}
 	name := r.PathValue("name")
 	if c.SNMP == nil {
-		fail(w, http.StatusNotFound, "not_found", "no SNMP user of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no SNMP user with that name")
 		return
 	}
 	kept := c.SNMP.Users[:0]
@@ -160,7 +160,7 @@ func (s *Server) snmpUserDelete(w http.ResponseWriter, r *http.Request, sess *se
 		}
 	}
 	if len(kept) == len(c.SNMP.Users) {
-		fail(w, http.StatusNotFound, "not_found", "no SNMP user of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no SNMP user with that name")
 		return
 	}
 	c.SNMP.Users = kept

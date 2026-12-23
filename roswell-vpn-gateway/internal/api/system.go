@@ -127,7 +127,7 @@ func (s *Server) systemPorts(w http.ResponseWriter, r *http.Request, sess *sessi
 		return
 	}
 	if ov, err := s.Backend(control.Request{Op: control.OpOverview}); err == nil && ov.Overview != nil && s.editing(sess, ov.Overview.Members) != nil {
-		fail(w, http.StatusConflict, "refused", "the interfaces of the other member are chosen on that member itself")
+		fail(w, http.StatusConflict, "refused", "select the interfaces of the other member on that member")
 		return
 	}
 	ports := s.ask(w, control.Request{Op: control.OpPorts})
@@ -200,7 +200,7 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 		// answer on it (D178).
 		label := strings.TrimSpace(in.Label)
 		if label != localstate.MgmtLabel && !localstate.IsMgmtMore(label) {
-			fail(w, http.StatusBadRequest, "bad_request", "say which management interface: Mgmt, Mgmt-02, ...")
+			fail(w, http.StatusBadRequest, "bad_request", "give the management interface: Mgmt, Mgmt-02, ...")
 			return
 		}
 		addrs := trimAll(in.Addresses)
@@ -263,13 +263,13 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 			sys.DNSSearch[i] = strings.ToLower(sys.DNSSearch[i])
 		}
 	default:
-		fail(w, http.StatusBadRequest, "bad_request", "say which part is set: interface, routes or names")
+		fail(w, http.StatusBadRequest, "bad_request", "give the part to set: interface, routes or names")
 		return
 	}
 	// Where the gateway's requests go is a superuser's to change while
 	// logins are asked of RADIUS or TACACS+ (D361).
 	if c.AsksByMD5() && !isSuper(sess.role) && sys.Steering() != c.System.Steering() {
-		fail(w, http.StatusForbidden, "forbidden", "only a superuser can change "+config.SteeringPart+": they decide which host the logins are sent to")
+		fail(w, http.StatusForbidden, "forbidden", "only a superuser can change "+config.SteeringPart+", because these settings decide to which host the gateway sends the logins")
 		return
 	}
 	if sys.Empty() {

@@ -112,20 +112,20 @@ func keyReport(list []sshAccount) string {
 		}
 	}
 	if len(without) > 0 {
-		fmt.Fprintf(&b, "SSH takes a public key and no password. Without a key, so without SSH: %s.\n", strings.Join(without, ", "))
-		fmt.Fprintf(&b, "  Add one in the web interface (your own name at the foot of the menu, then SSH keys), or here on the gateway:\n    vgw admin key add %s\n", without[0])
-		fmt.Fprintf(&b, "  The web interface, the console and sudo take the same password as before.\n")
+		fmt.Fprintf(&b, "SSH accepts a public key and no password. These superusers have no key, so they cannot use SSH: %s.\n", strings.Join(without, ", "))
+		fmt.Fprintf(&b, "  Add a key in the web interface (click your name at the bottom of the menu, then SSH keys), or here on the gateway:\n    vgw admin key add %s\n", without[0])
+		fmt.Fprintf(&b, "  The web interface, the console and sudo accept the same password as before.\n")
 	} else if supers > len(never) {
-		fmt.Fprintln(&b, "SSH takes a public key and no password; every superuser who can log in over SSH has one.")
+		fmt.Fprintln(&b, "SSH accepts a public key and no password. Each superuser who can log in over SSH has a key.")
 	}
 	if len(never) > 0 {
-		fmt.Fprintf(&b, "Never over SSH, as no Linux account can have the name: %s.\n", strings.Join(never, ", "))
+		fmt.Fprintf(&b, "These accounts can never log in over SSH, because no Linux account can have their name: %s.\n", strings.Join(never, ", "))
 	}
 	for _, n := range noPassword {
-		fmt.Fprintf(&b, "The account %s has no password: the one given out with the product was never changed, and no longer\n  works. Set one here on the gateway:\n    vgw admin password %s\n", n, n)
+		fmt.Fprintf(&b, "The account %s has no password. Nobody changed the password that came with the product, and\n  that password does not work now. Set a password here on the gateway:\n    vgw admin password %s\n", n, n)
 	}
 	if len(list) == 0 {
-		fmt.Fprintln(&b, "There is no account yet. Make the first one here on the gateway:\n    vgw admin create admin")
+		fmt.Fprintln(&b, "There is no account yet. Make the first account here on the gateway:\n    vgw admin create admin")
 	}
 	return b.String()
 }
@@ -141,7 +141,7 @@ func keyCheck(wait time.Duration, out io.Writer) int {
 				problem := sshProblem(m)
 				fmt.Fprint(out, problem, keyReport(list))
 				if !ready {
-					fmt.Fprintln(os.Stderr, "vgw: the keys are not in force for SSH yet; look at: journalctl -u roswell-vgwd.service")
+					fmt.Fprintln(os.Stderr, "vgw: SSH does not use the keys yet. Examine: journalctl -u roswell-vgwd.service")
 					return 1
 				}
 				if problem != "" {
@@ -151,7 +151,7 @@ func keyCheck(wait time.Duration, out io.Writer) int {
 			}
 		}
 		if time.Now().After(end) {
-			fmt.Fprintln(os.Stderr, "vgw: cannot reach the API server (is vgwd running, and are you root?)")
+			fmt.Fprintln(os.Stderr, "vgw: cannot connect to the API server. Make sure that vgwd runs and that you are root")
 			return 1
 		}
 	}
@@ -185,7 +185,7 @@ func adminKey(a []string) int {
 			shown = true
 			switch {
 			case x.Role != "superuser":
-				fmt.Printf("%s: no SSH: only a superuser logs in over SSH\n", x.Name)
+				fmt.Printf("%s: no SSH. Only a superuser can log in over SSH\n", x.Name)
 			case len(x.Keys) == 0:
 				fmt.Printf("%s: no key, so no SSH\n", x.Name)
 			default:
@@ -204,13 +204,13 @@ func adminKey(a []string) int {
 				fmt.Fprintf(os.Stderr, "vgw: there is no account %s\n", a[1])
 				return 1
 			}
-			fmt.Println("(no superuser)")
+			fmt.Println("(there is no superuser)")
 		}
 		return 0
 	case len(a) >= 2 && a[0] == "add":
 		text, err := keyText(a[2:], os.Stdin, func() {
 			if term.IsTerminal(int(os.Stdin.Fd())) {
-				fmt.Printf("The public key for %s, one line that begins with its type, such as ssh-ed25519:\n", a[1])
+				fmt.Printf("Type or paste the public key for %s. It is one line that starts with its type, for example ssh-ed25519:\n", a[1])
 			}
 		})
 		if err != nil {
@@ -227,11 +227,11 @@ func adminKey(a []string) int {
 			return rc
 		}
 		if problem := sshProblem(out); problem != "" {
-			fmt.Printf("Key added to the account %s (%s, %s).\n", a[1], k.What, k.Fingerprint())
+			fmt.Printf("The key is added to the account %s (%s, %s).\n", a[1], k.What, k.Fingerprint())
 			fmt.Fprint(os.Stderr, problem)
 			return 0
 		}
-		fmt.Printf("Key added: %s logs in over SSH with it (%s, %s).\n", a[1], k.What, k.Fingerprint())
+		fmt.Printf("The key is added. %s can log in over SSH with it (%s, %s).\n", a[1], k.What, k.Fingerprint())
 		return 0
 	case len(a) == 3 && a[0] == "delete":
 		fingerprint := a[2]
@@ -247,14 +247,14 @@ func adminKey(a []string) int {
 				}
 			}
 			if fingerprint == "" {
-				fmt.Fprintf(os.Stderr, "vgw: %s has no key %d; see: vgw admin key list %s\n", a[1], n, a[1])
+				fmt.Fprintf(os.Stderr, "vgw: %s has no key %d. To see the keys, use: vgw admin key list %s\n", a[1], n, a[1])
 				return 1
 			}
 		}
 		if out, rc := local(map[string]string{"op": "key-delete", "name": a[1], "fingerprint": fingerprint}); out == nil {
 			return rc
 		}
-		fmt.Printf("Key removed. The open SSH sessions of %s are ended now.\n", a[1])
+		fmt.Printf("The key is deleted. The open SSH sessions of %s are stopped now.\n", a[1])
 		return 0
 	case len(a) == 1 && a[0] == "check":
 		return keyCheck(keyCheckWait, os.Stdout)

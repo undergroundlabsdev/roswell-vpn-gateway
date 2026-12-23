@@ -88,7 +88,7 @@ func (s *Server) loadRoutes(tok string, p *page, lookup string, keep func(instan
 			}
 		}
 		if perr != nil {
-			p.Error = "That is not an address, such as 10.203.10.7 or 2001:db8::7."
+			p.Error = "That is not an address. Type an address, for example 10.203.10.7 or 2001:db8::7."
 			p.Lookup = ""
 		} else {
 			want = a
@@ -167,7 +167,7 @@ func (s *Server) loadBGPRoutes(tok string, p *page, vr, neighbor string) {
 	case err != nil:
 		p.Error = "The routes of the neighbor could not be read."
 	case status != http.StatusOK:
-		p.Error = "The routes of " + neighbor + " cannot be shown: it is not an active neighbor yet. Commit first."
+		p.Error = "The routes of " + neighbor + " cannot be shown because it is not an active neighbor yet. Commit first."
 	default:
 		p.BGPRoutes = b
 	}

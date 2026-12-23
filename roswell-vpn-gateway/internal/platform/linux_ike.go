@@ -59,7 +59,7 @@ func writeIfChanged(path string, data []byte, mode os.FileMode) error {
 // WriteIKE implements IKE.
 func (l *Linux) WriteIKE(ctx context.Context, out Instance, ports []string, swanctl string, creds map[string][]byte) (bool, error) {
 	if out.Kind != Outside {
-		return false, fmt.Errorf("an IKE daemon runs in an outside instance only")
+		return false, fmt.Errorf("an IKE daemon runs only in an outside instance")
 	}
 	user := ikeUser(out)
 	if _, err := l.run(ctx, "id", "-u", user); err != nil {

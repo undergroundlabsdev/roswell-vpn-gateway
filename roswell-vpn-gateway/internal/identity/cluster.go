@@ -66,7 +66,7 @@ func readCert(dir, name string) (*x509.Certificate, error) {
 func parseCert(pemText []byte, what string) (*x509.Certificate, error) {
 	blk, _ := pem.Decode(pemText)
 	if blk == nil || blk.Type != "CERTIFICATE" {
-		return nil, fmt.Errorf("%s is not a certificate in PEM form", what)
+		return nil, fmt.Errorf("%s is not a certificate in PEM format", what)
 	}
 	return x509.ParseCertificate(blk.Bytes)
 }
@@ -120,7 +120,7 @@ func IssueFor(stateDir string, csrPEM []byte, now time.Time) (certPEM, caPEM []b
 	dir := filepath.Join(stateDir, Dir)
 	blk, _ := pem.Decode(csrPEM)
 	if blk == nil || blk.Type != "CERTIFICATE REQUEST" {
-		return nil, nil, "", errors.New("that is not a certificate request")
+		return nil, nil, "", errors.New("the data is not a certificate request")
 	}
 	csr, err := x509.ParseCertificateRequest(blk.Bytes)
 	if err != nil {
@@ -131,7 +131,7 @@ func IssueFor(stateDir string, csrPEM []byte, now time.Time) (certPEM, caPEM []b
 	}
 	pub, ok := csr.PublicKey.(*ecdsa.PublicKey)
 	if !ok || pub.Curve != elliptic.P256() {
-		return nil, nil, "", errors.New("the certificate request must hold an ECDSA P-256 key")
+		return nil, nil, "", errors.New("the certificate request must contain an ECDSA P-256 key")
 	}
 	if len(csr.URIs) != 1 || len(csr.DNSNames)+len(csr.IPAddresses)+len(csr.EmailAddresses) != 0 {
 		return nil, nil, "", errors.New("the certificate request must name one gateway UUID and nothing else")
@@ -142,11 +142,11 @@ func IssueFor(stateDir string, csrPEM []byte, now time.Time) (certPEM, caPEM []b
 		return nil, nil, "", err
 	}
 	if !validUUID(uuid) || uuid == own {
-		return nil, nil, "", errors.New("the certificate request does not carry another gateway's UUID")
+		return nil, nil, "", errors.New("the certificate request does not contain the UUID of a different gateway")
 	}
 	ca, caKey, err := load(dir, fileCACert, fileCAKey)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("this gateway cannot issue: %w", err)
+		return nil, nil, "", fmt.Errorf("this gateway cannot issue a certificate: %w", err)
 	}
 	var serial *big.Int
 	for i := 0; i < serialAttempts; i++ {
@@ -201,7 +201,7 @@ func Install(stateDir string, certPEM, caPEM []byte, now time.Time) error {
 		return fmt.Errorf("the certificate was not issued by that CA: %w", err)
 	}
 	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-		return errors.New("the certificate is not valid now; check the clocks of both gateways")
+		return errors.New("the certificate is not valid now. Make sure that the clocks of the two gateways are correct")
 	}
 	uuid, err := readUUID(dir)
 	if err != nil {
@@ -212,11 +212,11 @@ func Install(stateDir string, certPEM, caPEM []byte, now time.Time) error {
 	}
 	kb, err := os.ReadFile(filepath.Join(dir, fileNewKey))
 	if err != nil {
-		return fmt.Errorf("no certificate request is out: %w", err)
+		return fmt.Errorf("there is no open certificate request: %w", err)
 	}
 	kblk, _ := pem.Decode(kb)
 	if kblk == nil {
-		return errors.New("the kept key is not PEM")
+		return errors.New("the stored key is not PEM")
 	}
 	k, err := x509.ParsePKCS8PrivateKey(kblk.Bytes)
 	if err != nil {
@@ -225,7 +225,7 @@ func Install(stateDir string, certPEM, caPEM []byte, now time.Time) error {
 	key, ok := k.(*ecdsa.PrivateKey)
 	pub, ok2 := cert.PublicKey.(*ecdsa.PublicKey)
 	if !ok || !ok2 || !pub.Equal(&key.PublicKey) {
-		return errors.New("the certificate is not for the key of this gateway's request")
+		return errors.New("the certificate is not for the key of the request of this gateway")
 	}
 	// A CA made here that was not put in place yet is none of this cluster's:
 	// the next start would put it over what follows (D365).
@@ -272,7 +272,7 @@ func InstallCAKey(stateDir string, keyPEM []byte) error {
 	key, ok := k.(*ecdsa.PrivateKey)
 	pub, ok2 := ca.PublicKey.(*ecdsa.PublicKey)
 	if !ok || !ok2 || !pub.Equal(&key.PublicKey) {
-		return fmt.Errorf("that is not the key of this gateway's %s", CAName)
+		return fmt.Errorf("the key is not the key of the %s of this gateway", CAName)
 	}
 	return writeFile(dir, fileCAKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: blk.Bytes}))
 }
@@ -369,7 +369,7 @@ func ExportCA(stateDir string) (cert, key []byte, err error) {
 // not belong together.
 func TakeOver(stateDir, uuid string, caCert, caKey []byte, now time.Time) error {
 	if !validUUID(uuid) {
-		return errors.New("the bundle holds no gateway UUID")
+		return errors.New("the bundle does not contain a gateway UUID")
 	}
 	cb, _ := pem.Decode(caCert)
 	kb, _ := pem.Decode(caKey)

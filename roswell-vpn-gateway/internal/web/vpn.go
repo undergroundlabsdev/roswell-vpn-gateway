@@ -284,8 +284,8 @@ func (s *Server) vpnList(w http.ResponseWriter, r *http.Request) {
 		}
 		p.VPN.Connections = kept
 	}
-	p.Notice = map[string]string{"saved": "Saved to the candidate.", "deleted": "Deleted from the candidate.",
-		"tunnel": "Tunnel Interface saved to the candidate."}[r.URL.Query().Get("done")]
+	p.Notice = map[string]string{"saved": "The change is saved to the candidate configuration.", "deleted": "The VPN Connection is deleted from the candidate configuration.",
+		"tunnel": "The Tunnel Interface is saved to the candidate configuration."}[r.URL.Query().Get("done")]
 	s.render(w, http.StatusOK, "vpn.html", p)
 }
 
@@ -492,7 +492,7 @@ func (s *Server) vpnSave(w http.ResponseWriter, r *http.Request) {
 		var ans configResult
 		status, err := s.API.Do("DELETE", path, tok, nil, &ans)
 		if err != nil || status != http.StatusOK {
-			p.Error = "It could not be deleted. " + ans.Message
+			p.Error = "The VPN Connection could not be deleted. " + ans.Message
 			again(http.StatusOK)
 			return
 		}
@@ -500,7 +500,7 @@ func (s *Server) vpnSave(w http.ResponseWriter, r *http.Request) {
 		return
 	case "save":
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if d.Form.Name == "" {
@@ -685,7 +685,7 @@ func (s *Server) tunnelsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.VPN = s.loadVPN(tok, &p)
 	// Narrowed to a tag (D203).
@@ -723,7 +723,7 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request) {
 	case c.OK:
 		p.Report = c.Report
 		if p.Report == nil {
-			p.Report = []string{"Nothing needed to change."}
+			p.Report = []string{"No change was necessary."}
 		}
 		if c.ConfirmSeconds > 0 {
 			// The filter lets a connection that is already open continue,

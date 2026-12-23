@@ -33,7 +33,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, title, section s
 		return "", p, false
 	}
 	if !s.csrfOK(r, tok) {
-		http.Error(w, "This form has expired. Go back, reload the page and try again.", http.StatusForbidden)
+		http.Error(w, "This form is expired. Go back and reload the page. Then try again.", http.StatusForbidden)
 		return "", p, false
 	}
 	// The page that is shown next was made from the same candidate, as far
@@ -94,12 +94,12 @@ func (s *Server) interfaces(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.Notice = map[string]string{"saved": "Saved to the candidate.", "deleted": "Removed from the candidate.",
+	p.Notice = map[string]string{"saved": "The change is saved to the candidate configuration.", "deleted": "The interface is removed from the candidate configuration.",
 		"label":   "The label is set. It takes effect at the next commit.",
-		"unused":  "The interface is unused now. It takes effect at the next commit.",
+		"unused":  "The interface is now unused. This change takes effect at the next commit.",
 		"vlan":    "The VLAN is removed.",
-		"freed":   "Removed from the candidate. The interface is unused, and its label free, after the commit.",
-		"labeled": "The label is set and the rest is saved to the candidate. Both take effect at the next commit."}[r.URL.Query().Get("done")]
+		"freed":   "The interface is removed from the candidate configuration. After the commit, the interface is unused and its label is free.",
+		"labeled": "The label is set. The other changes are saved to the candidate configuration. The label and the other changes take effect at the next commit."}[r.URL.Query().Get("done")]
 	s.fillPorts(tok, &p)
 	p.Net = s.loadNet(tok, &p)
 	joinPorts(&p)
@@ -231,7 +231,7 @@ func (s *Server) configPost(w http.ResponseWriter, r *http.Request) {
 		var ans configResult
 		status, err := s.API.Do("POST", "/api/v1/config/discard", tok, map[string]string{}, &ans)
 		if !failed(status, err, ans) {
-			p.Notice = "The candidate was discarded."
+			p.Notice = "The candidate configuration was discarded."
 		}
 		s.fillConfig(tok, &p)
 	case "save", "commit":
@@ -243,7 +243,7 @@ func (s *Server) configPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if failed(status, err, ans) {
 			if ans.Error == "changed" {
-				p.Error += ". What you typed is still below; saving it again replaces what was changed"
+				p.Error += ". The text that you typed is still below. If you save it again, it replaces the other change"
 			}
 			break
 		}
@@ -255,7 +255,7 @@ func (s *Server) configPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if act == "save" || len(ans.Problems) > 0 {
 			if len(ans.Problems) == 0 {
-				p.Notice = "Saved as the candidate. It is valid; it takes effect when committed."
+				p.Notice = "The text is saved as the candidate configuration. It is valid. It takes effect when you commit."
 			}
 			s.fillConfig(tok, &p)
 			break
@@ -266,7 +266,7 @@ func (s *Server) configPost(w http.ResponseWriter, r *http.Request) {
 			if c.OK {
 				p.Report = c.Report
 				if p.Report == nil {
-					p.Report = []string{"Nothing needed to change."}
+					p.Report = []string{"No change was necessary."}
 				}
 			} else {
 				p.Error, p.Problems = c.Message, c.Problems
@@ -274,7 +274,7 @@ func (s *Server) configPost(w http.ResponseWriter, r *http.Request) {
 		}
 		s.fillConfig(tok, &p)
 	default:
-		p.Error = "Unknown action."
+		p.Error = "The action is not known."
 		s.fillConfig(tok, &p)
 	}
 	s.render(w, http.StatusOK, "config.html", p)

@@ -386,11 +386,11 @@ func (s *Store) History() []Revision {
 // RevisionText is a kept revision's file as it is, with its keys.
 func (s *Store) RevisionText(id string) ([]byte, error) {
 	if _, err := time.Parse(stampLayout, id); err != nil || strings.ContainsAny(id, "/\\") {
-		return nil, fmt.Errorf("no revision %q", id)
+		return nil, fmt.Errorf("revision %q does not exist", id)
 	}
 	b, err := os.ReadFile(filepath.Join(s.dir, revisions, id+".yaml"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("no revision %q", id)
+		return nil, fmt.Errorf("revision %q does not exist", id)
 	}
 	return b, err
 }

@@ -2,11 +2,11 @@
 {{with .Prof}}
 <div class="pagehead"><div class="titles">
   <h1>{{if .New}}New {{else}}{{end}}{{if eq .Kind "ike"}}IKE{{else}}IPSec{{end}} Crypto Profile{{if not .New}} {{if eq .Kind "ike"}}{{.FormIKE.Name}}{{else}}{{.FormIPsec.Name}}{{end}}{{end}}</h1>
-  <p class="lead">{{if .CloneOf}}A copy of {{.CloneOf}}. Give it a name and change what the peer needs.
-    {{else}}Tick every choice this gateway may use. The first ticked one that the peer also offers is used, so the order is the order of preference.{{end}}</p></div></div>
+  <p class="lead">{{if .CloneOf}}This is a copy of {{.CloneOf}}. Give it a name. Then change the settings that the peer must have.
+    {{else}}Select each choice that this gateway can use. The gateway uses the first selected choice that the peer also offers. Thus the order is the order of preference.{{end}}</p></div></div>
 {{end}}
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
-{{if .Problems}}<div class="note bad" role="alert"><strong>Saved to the candidate, but it has problems and cannot be committed yet:</strong>
+{{if .Problems}}<div class="note bad" role="alert"><strong>The change is saved to the candidate configuration. It has these problems, and you cannot commit it yet:</strong>
   <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{with .Prof}}
 <form method="post" action="/objects/{{.Kind}}-crypto/edit" autocomplete="off">
@@ -20,26 +20,26 @@
         <option value="2"{{if eq $f.Version 2}} selected{{end}}>IKEv2</option>{{/* IKEv1 is refused (D328); a profile of an earlier release is shown as it is, to be changed */}}{{if eq $f.Version 0}}
         <option value="0" selected>IKEv2 preferred, IKEv1 if the peer asks (no longer supported)</option>{{end}}{{if eq $f.Version 1}}
         <option value="1" selected>IKEv1 (no longer supported)</option>{{end}}</select>{{if ne $f.Version 2}}
-        <p class="hint">IKEv1 is no longer supported: strongSwan has none from 6.1.0 on. Choose IKEv2; the peer must speak IKEv2 too.</p>{{end}}</div>
+        <p class="hint">The gateway does not support IKEv1 now. strongSwan 6.1.0 and later do not have IKEv1. Select IKEv2. The peer must also use IKEv2.</p>{{end}}</div>
       <div><label for="plife">Lifetime</label><input id="plife" name="lifetime" type="text" value="{{$f.Lifetime}}" spellcheck="false">
-        <p class="hint">After this time the two gateways negotiate anew. Written like 8h, 30m or 1d.</p></div>
+        <p class="hint">After this time, the two gateways negotiate again. Type the time in this format: 8h, 30m or 1d.</p></div>
     </div>
   </fieldset>
   <fieldset><legend>Encryption</legend>
-    <div class="checks">{{range .Encryptions}}<label class="check"><input type="checkbox" name="encryption" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <div class="checks">{{range .Encryptions}}<label class="check"><input type="checkbox" name="encryption" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
   </fieldset>
   <fieldset><legend>Authentication</legend>
-    <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
-    <p class="hint">Needed with the CBC ciphers. With a GCM cipher, which authenticates by itself, the hash is used to derive keys.</p>
+    <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
+    <p class="hint">Authentication is necessary with the CBC ciphers. A GCM cipher authenticates by itself. With a GCM cipher, the gateway uses the hash to derive keys.</p>
   </fieldset>
   <fieldset><legend>DH group</legend>
-    <div class="checks">{{range .DHGroups}}<label class="check"><input type="checkbox" name="dh" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <div class="checks">{{range .DHGroups}}<label class="check"><input type="checkbox" name="dh" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
   </fieldset>
   <details{{if or $f.AdditionalKE $f.Aggressive $f.ForceEncap}} open{{end}}><summary>Advanced</summary>
   <fieldset><legend>Post-quantum key exchange</legend>
-    <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
     <label class="check"><input type="checkbox" name="pq_required" value="1"{{if $f.PQRequired}} checked{{end}}> Refuse a peer that does not offer it</label>
-    <p class="hint">Used in addition to the DH group, with IKEv2. Left optional, a peer without it still connects.</p>
+    <p class="hint">The gateway uses this key exchange in addition to the DH group, with IKEv2. If it is optional, a peer without it can still connect.</p>
   </fieldset>
   <fieldset><legend>Dead peer detection</legend>
     <label class="check"><input type="checkbox" name="dpd" value="1"{{if $f.DPD}} checked{{end}}> Check that the peer still answers</label>
@@ -65,7 +65,7 @@
       <div><label for="ppfs">Group for new keys (PFS)</label><select id="ppfs" name="pfs_dh"><option value="">none: new keys come from the first key exchange</option>
         {{range .Algorithms.DH}}<option value="{{.Name}}"{{if eq .Name $f.PFSDH}} selected{{end}}>{{.Label}}: {{.Note}}{{if .Unsupported}} (not supported by the installed strongSwan){{end}}</option>{{end}}</select></div>
       <div><label for="plife">Lifetime</label><input id="plife" name="lifetime" type="text" value="{{$f.Lifetime}}" spellcheck="false">
-        <p class="hint">After this time the tunnel gets new keys. Written like 1h or 30m.</p></div>
+        <p class="hint">After this time, the tunnel gets new keys. Type the time in this format: 1h or 30m.</p></div>
     </div>
   </fieldset>
   <fieldset><legend>Encryption</legend>
@@ -73,18 +73,18 @@
   </fieldset>
   <fieldset><legend>Authentication</legend>
     <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}</span></span></label>{{end}}</div>
-    <p class="hint">Needed with the CBC ciphers; a GCM cipher authenticates by itself.</p>
+    <p class="hint">Authentication is necessary with the CBC ciphers. A GCM cipher authenticates by itself.</p>
   </fieldset>
   <details{{if or (not $f.AntiReplay) $f.AdditionalKE}} open{{end}}><summary>Advanced</summary>
   <fieldset><legend>Post-quantum key exchange</legend>
-    <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">Not supported by the installed strongSwan.</span>{{end}}</span></span></label>{{end}}</div>
+    <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
     <label class="check"><input type="checkbox" name="pq_required" value="1"{{if $f.PQRequired}} checked{{end}}> Refuse a peer that does not offer it</label>
-    <p class="hint">Used in addition to the group for new keys (PFS), which it needs, each time the tunnel gets new keys. Left optional, a peer without it still connects.</p>
+    <p class="hint">Each time the tunnel gets new keys, the gateway uses this key exchange in addition to the group for new keys (PFS). This key exchange cannot operate without the group for new keys. If it is optional, a peer without it can still connect.</p>
   </fieldset>
   <fieldset><legend>Options</legend>
     <label class="check"><input type="checkbox" name="anti_replay" value="1"{{if $f.AntiReplay}} checked{{end}}> Refuse packets that arrive twice (anti-replay)</label>
     <div class="grid"><div><label>Anti-replay window, in packets<input name="replay_window" type="text" inputmode="numeric" value="{{if $f.ReplayWindow}}{{$f.ReplayWindow}}{{end}}"></label>
-      <p class="hint">32 to 4096. Larger where packets arrive much out of order; the built-in profiles use 4096.</p></div></div>
+      <p class="hint">Type a value from 32 to 4096. If packets arrive far out of order, use a larger value. The built-in profiles use 4096.</p></div></div>
     <label class="check"><input type="checkbox" name="copy_df" value="1"{{if $f.CopyDF}} checked{{end}}> Copy "do not fragment" from the packet to the tunnel</label>
     <label class="check"><input type="checkbox" name="copy_tos" value="1"{{if $f.CopyTOS}} checked{{end}}> Copy the service class (DSCP, ECN) from the packet to the tunnel</label>
     <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">

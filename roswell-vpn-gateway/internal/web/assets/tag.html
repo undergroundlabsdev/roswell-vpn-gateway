@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Tags</h1>
-  <p class="lead">Labels for grouping and finding addresses and VPN Connections. A tag changes nothing the gateway does.</p></div></div>
+  <p class="lead">Tags are labels that help you put addresses and VPN Connections into groups and find them. A tag does not change the operation of the gateway.</p></div></div>
 {{template "notes" .}}
 {{with .Obj}}{{$d := .}}
 <div class="card flush">
@@ -19,15 +19,15 @@
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="new" value="{{if .New}}1{{end}}">
     <div class="grid">
       <div><label for="tname">Name</label><input id="tname" name="name" type="text" value="{{.FormTag.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}>
-        <p class="hint">Begins with a letter. It cannot be changed later.</p></div>
+        <p class="hint">The name must start with a letter. You cannot change the name later.</p></div>
       <div><label for="tcomment">Comment</label><input id="tcomment" name="comment" type="text" value="{{.FormTag.Comment}}"></div>
     </div>
-    <span class="label">Colour</span>
+    <span class="label">Color</span>
     <div class="radios">{{range $i, $c := .Colors}}<label class="pick"><input type="radio" name="color" value="{{$c}}"{{if or (eq $c $d.FormTag.Color) (and (not $d.FormTag.Color) (eq $i 5))}} checked{{end}}><span class="tag tag-{{$c}}">{{$c}}</span></label>{{end}}</div>
     <div class="actions"><button type="submit" name="action" value="save">Save</button>
       {{if not .New}}<a class="button quiet" href="/objects/tags">Cancel</a>
       <button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
-    {{if not .New}}<p class="hint">Deleting a tag takes it off everything that carries it and changes nothing else.</p>{{end}}
+    {{if not .New}}<p class="hint">When you delete a tag, the gateway removes it from all items that have it. Nothing else changes.</p>{{end}}
   </form></details>
 {{end}}
 {{end}}

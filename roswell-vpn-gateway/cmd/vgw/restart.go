@@ -46,7 +46,7 @@ func parseRestart(args []string) (restartArgs, error) {
 				r.outsides = append(r.outsides, out)
 			}
 		default:
-			return r, fmt.Errorf("%q is not an Outside interface (OUT-0001, ...) nor --replaced or --yes", a)
+			return r, fmt.Errorf("%q is not an Outside interface (for example, OUT-0001), --replaced or --yes", a)
 		}
 	}
 	return r, nil
@@ -102,7 +102,7 @@ func restartQuestion(outsides []string, tunnels []control.Tunnel) string {
 		what = fmt.Sprintf("%s VPN Connections (%d: %s) go down", their, len(names), strings.Join(names, ", "))
 	}
 	return "This restarts " + which + ". " + what +
-		" and are negotiated again; vgwd loads them into " + daemons + ". Restart now? [y/N] "
+		" and are negotiated again. vgwd loads them into " + daemons + ". Restart now? [y/N] "
 }
 
 // confirmed reads the answer to the question: y or yes.
@@ -137,7 +137,7 @@ func restartCmd(args []string) int {
 		}
 		sort.Strings(keep)
 		if len(keep) == 0 {
-			fmt.Println("No IKE daemon runs a file an upgrade replaced: nothing to restart.")
+			fmt.Println("No IKE daemon runs a file that an upgrade replaced. There is nothing to restart.")
 			return 0
 		}
 		for _, o := range keep {
@@ -152,7 +152,7 @@ func restartCmd(args []string) int {
 		}
 		fmt.Print(restartQuestion(outsides, tunnels))
 		if !confirmed(os.Stdin) {
-			fmt.Println("Nothing restarted.")
+			fmt.Println("Nothing was restarted.")
 			return 1
 		}
 	}
@@ -160,7 +160,7 @@ func restartCmd(args []string) int {
 	if resp == nil {
 		return rc
 	}
-	return finish(resp, "Restarted. The tunnels are being negotiated again: see vgw show status.")
+	return finish(resp, "The IKE daemons are restarted. They negotiate the tunnels again now. To see the tunnels, use \"vgw show status\".")
 }
 
 // restartRequest is what vgwd is asked: OpRestart of the IKE daemons of

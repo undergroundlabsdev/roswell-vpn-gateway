@@ -71,7 +71,7 @@ func (e *Engine) diagNames(c *config.Config, st *localstate.State) *diagNames {
 
 // errManagement: what a management interface carries is the admins' logins at
 // RADIUS and TACACS+ servers, which a shared secret alone hides (D363).
-var errManagement = fmt.Errorf("a packet capture on a management interface is for superusers: it holds the logins of other admins")
+var errManagement = fmt.Errorf("only a superuser can do a packet capture on a management interface, because it contains the logins of other admins")
 
 // management reports whether a device is a management interface, or the port
 // one is a VLAN of, which carries what it carries.
@@ -114,7 +114,7 @@ func (n *diagNames) vrf(name string) (string, error) {
 		return n.e.P.InstanceName(platform.Instance{Kind: platform.Outside, Number: num}), nil
 	}
 	if name == "" {
-		return "", fmt.Errorf("choose a Virtual Router, an Outside interface or %s", control.DiagManagement)
+		return "", fmt.Errorf("select a Virtual Router, an Outside interface or %s", control.DiagManagement)
 	}
 	return "", fmt.Errorf("there is no Virtual Router or Outside interface %q", name)
 }
@@ -173,7 +173,7 @@ func (e *Engine) diagTarget(ctx context.Context, s string, source netip.Addr) (a
 	defer cancel()
 	found, err := lookup(ctx, s)
 	if err != nil || len(found) == 0 {
-		return netip.Addr{}, "", fmt.Errorf("the name %s was not found by the gateway's name servers", s)
+		return netip.Addr{}, "", fmt.Errorf("the name servers of the gateway did not find the name %s", s)
 	}
 	// With a source address, an address of its family; otherwise IPv4 first.
 	want4 := !source.IsValid() || source.Is4()
@@ -183,7 +183,7 @@ func (e *Engine) diagTarget(ctx context.Context, s string, source netip.Addr) (a
 		}
 	}
 	if source.IsValid() {
-		return netip.Addr{}, "", fmt.Errorf("the name %s has no address of the source address's kind", s)
+		return netip.Addr{}, "", fmt.Errorf("the name %s has no address of the same family as the source address", s)
 	}
 	return found[0].Unmap().WithZone(""), s, nil
 }
@@ -393,7 +393,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 			return nil, nil, err
 		}
 		if len(q.Contains) > 100 {
-			return nil, nil, fmt.Errorf("the text to look for is too long")
+			return nil, nil, fmt.Errorf("the search text is too long")
 		}
 		units := []string{"roswell-vgwd.service"}
 		if q.Tool == control.DiagSystemLog {
@@ -469,7 +469,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 		}
 		filter := strings.TrimSpace(q.Filter)
 		if !captureFilter.MatchString(filter) {
-			return nil, nil, fmt.Errorf("the filter may hold letters, numbers, spaces and . : / ( ) [ ] ! = < > & | * + - only, 200 at most")
+			return nil, nil, fmt.Errorf("the filter can have only letters, numbers, spaces and . : / ( ) [ ] ! = < > & | * + - (up to 200 characters)")
 		}
 		packets, err := between(q.Packets, 100, 1, control.DiagMaxPackets, "The number of packets")
 		if err != nil {
@@ -480,7 +480,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 			return nil, nil, err
 		}
 		if !diag.capturing.TryLock() {
-			return nil, nil, fmt.Errorf("a packet capture is running; wait for it to end")
+			return nil, nil, fmt.Errorf("a packet capture is running. Wait until it stops")
 		}
 		defer diag.capturing.Unlock()
 		ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds+20)*time.Second)
@@ -513,7 +513,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 		}
 		data, err := e.P.CaptureData()
 		if err != nil {
-			return nil, nil, fmt.Errorf("the packet capture is gone")
+			return nil, nil, fmt.Errorf("the packet capture does not exist now")
 		}
 		got := *note
 		got.Bytes = len(data)
@@ -538,7 +538,7 @@ func (e *Engine) Diag(ctx context.Context, c *config.Config, st *localstate.Stat
 
 	case control.DiagCaptureDelete:
 		if !diag.capturing.TryLock() {
-			return nil, nil, fmt.Errorf("a packet capture is running; wait for it to end")
+			return nil, nil, fmt.Errorf("a packet capture is running. Wait until it stops")
 		}
 		defer diag.capturing.Unlock()
 		diag.mu.Lock()
@@ -589,7 +589,7 @@ func (d *diagState) enter() (func(), error) {
 	case d.running <- struct{}{}:
 		return func() { <-d.running }, nil
 	default:
-		return nil, fmt.Errorf("too many troubleshooting tools are running; wait for one to end")
+		return nil, fmt.Errorf("too many troubleshooting tools are running. Wait until one stops")
 	}
 }
 
@@ -613,7 +613,7 @@ func (e *Engine) ikeLog(ctx context.Context, out *control.Diag, q *control.DiagR
 		return nil, nil, err
 	}
 	if len(q.Contains) > 100 {
-		return nil, nil, fmt.Errorf("the text to look for is too long")
+		return nil, nil, fmt.Errorf("the search text is too long")
 	}
 	// With a text to look for, more of the log is read, so that the
 	// lines asked for are lines that have it.

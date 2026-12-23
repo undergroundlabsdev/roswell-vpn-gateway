@@ -32,15 +32,15 @@ KEY
 }
 
 main() {
-	[ "$(id -u)" = 0 ] || die "run this as root"
-	[ -r /etc/os-release ] || die "cannot tell which operating system this is"
+	[ "$(id -u)" = 0 ] || die "run this script as root"
+	[ -r /etc/os-release ] || die "cannot identify the operating system"
 	. /etc/os-release
 	[ "${ID:-}" = debian ] && [ "${VERSION_ID:-}" = 13 ] ||
-		die "found ${PRETTY_NAME:-an unknown system}; Debian 13 is required"
+		die "found ${PRETTY_NAME:-an unknown system}, but Debian 13 is necessary"
 	arch=$(dpkg --print-architecture)
 	case "$arch" in
 	amd64) ;;
-	*) die "found architecture $arch; amd64 is required (ARM is not supported)" ;;
+	*) die "found architecture $arch, but amd64 is necessary (ARM is not supported)" ;;
 	esac
 	case "$REPO_URL" in
 	https://*) ;;

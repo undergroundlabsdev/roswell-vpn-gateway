@@ -642,7 +642,7 @@ func (s *Server) ldapPut(w http.ResponseWriter, r *http.Request, sess *session) 
 		if c.AdminAuth != nil && c.AdminAuth.LDAP != nil && c.AdminAuth.LDAP.SameDestination(&n) {
 			n.BindPassword = c.AdminAuth.LDAP.BindPassword
 		} else if n.BindDN != "" {
-			fail(w, http.StatusUnprocessableEntity, "password_needed", "enter the password of the account to search with again: the servers, the account or the way they are met changed")
+			fail(w, http.StatusUnprocessableEntity, "password_needed", "type the password of the search account again, because the servers, the account or the connection method changed")
 			return
 		}
 	}
@@ -681,12 +681,12 @@ func (s *Server) ldapTest(w http.ResponseWriter, r *http.Request, sess *session)
 		fail(w, http.StatusBadGateway, "backend", err.Error())
 		return
 	case l == nil || len(l.Servers) == 0 || l.BaseDN == "":
-		reply(w, http.StatusOK, map[string]any{"ok": false, "message": "Save a server and a base first."})
+		reply(w, http.StatusOK, map[string]any{"ok": false, "message": "First, save a server and a base."})
 		return
 	}
 	name := strings.ToLower(strings.TrimSpace(req.Name))
 	if name == "" {
-		reply(w, http.StatusOK, map[string]any{"ok": false, "message": "Give a name to look up."})
+		reply(w, http.StatusOK, map[string]any{"ok": false, "message": "Give a name for the search."})
 		return
 	}
 	res, why, err := s.askDirectory(l, name, req.Password, req.Password != "")
@@ -694,17 +694,17 @@ func (s *Server) ldapTest(w http.ResponseWriter, r *http.Request, sess *session)
 	var un *ldapauth.Unreachable
 	switch {
 	case errors.As(err, &un):
-		out["message"] = "The directory could not be asked: " + un.Detail
+		out["message"] = "The gateway could not ask the directory: " + un.Detail
 	case err != nil:
-		out["message"] = "Not accepted: " + why
+		out["message"] = "The directory did not accept the login: " + why
 	default:
 		role := roleOf(l, res.Groups)
 		out["role"] = role
 		if role == "" {
-			out["message"] = "Found, but in no group that gives a role: this admin could not log in."
+			out["message"] = "The directory found the admin, but in no group that gives a role. This admin cannot log in."
 		}
 		if a, gerr := s.Accounts.Get(name); gerr == nil && a.Source == "" {
-			out["message"] = "The gateway has an account of its own named " + name + ": that one is used at login, and the directory is not asked."
+			out["message"] = "The gateway has its own account with the name " + name + ". The gateway uses that account at login and does not ask the directory."
 		}
 	}
 	reply(w, http.StatusOK, out)

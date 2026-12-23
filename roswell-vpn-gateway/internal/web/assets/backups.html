@@ -1,7 +1,7 @@
 {{template "top" .}}
 {{with .Backups}}
 <div class="pagehead"><div class="titles"><h1>Backups</h1>
-  <p class="lead">Each gateway uploads an encrypted gateway bundle of itself to an SFTP server, daily or weekly. A bundle holds the gateway's identity, configuration, admin accounts, certificates and keys; it is imported with its passphrase.</p></div></div>
+  <p class="lead">Each gateway uploads an encrypted gateway bundle of itself to an SFTP server each day or each week. A bundle contains the identity, configuration, admin accounts, certificates and keys of the gateway. To import a bundle, you must have its passphrase.</p></div></div>
 {{template "notes" $}}
 <div class="card flush">
   <h2>Last backup</h2>
@@ -14,9 +14,9 @@
     <tr><th>This gateway's key</th><td><code class="wrap">{{.PublicKey}}</code></td></tr>
     {{if .OtherKey}}<tr><th>{{.Other}}'s key</th><td><code class="wrap">{{.OtherKey}}</code></td></tr>{{end}}
   </tbody></table>
-  <p class="muted small pad">Put the key{{if .OtherKey}}s{{end}} above into the account's <code>~/.ssh/authorized_keys</code> on the server. The gateway logs in with {{if .OtherKey}}these{{else}}this{{end}} and nothing else.</p>
+  <p class="muted small pad">Put the key{{if .OtherKey}}s{{end}} above into the file <code>~/.ssh/authorized_keys</code> of the account on the server. The gateway logs in only with {{if .OtherKey}}these keys{{else}}this key{{end}}.</p>
 </div>
-{{if ne $.Role "superuser"}}<p class="note">Only a superuser may change the backups, test them or make one now: a backup holds the gateway's keys, as a gateway bundle does.</p>
+{{if ne $.Role "superuser"}}<p class="note">Only a superuser can change the backups, test them or start a backup now. A backup contains the keys of the gateway, as a gateway bundle does.</p>
 <div class="card"><table class="facts"><tbody>
   <tr><th>Server</th><td>{{.Backups.Server}}</td></tr><tr><th>Directory</th><td>{{.Backups.Directory}}</td></tr>
   <tr><th>Schedule</th><td>{{.Backups.Schedule}} {{.Backups.Weekday}} {{.Backups.Time}}</td></tr></tbody></table></div>
@@ -38,7 +38,7 @@
     <label for="directory">Directory</label>
     <input class="narrow" id="directory" name="directory" type="text" spellcheck="false" autocapitalize="none" value="{{.Backups.Directory}}">
     <label>Server's Key</label>
-    {{if .Backups.HostKey}}<p><code class="wrap">{{.Backups.HostKey}}</code></p>{{else}}<p class="muted">Not pinned yet: read it from the server and check its fingerprint.</p>{{end}}
+    {{if .Backups.HostKey}}<p><code class="wrap">{{.Backups.HostKey}}</code></p>{{else}}<p class="muted">The key is not pinned yet. Read the key from the server and examine its fingerprint.</p>{{end}}
     <div class="actions"><button class="quiet small" type="submit" name="do" value="scan">Read the server's key</button></div>
     {{if .HostKeys}}<div class="scroll"><table>
       <thead><tr><th>Key</th><th>Fingerprint</th><th></th></tr></thead>
@@ -53,24 +53,24 @@
     <div class="row narrow"><select id="weekday" name="weekday" data-noseg>{{$d := .Backups.Weekday}}{{range .Weekdays}}<option{{if eq . $d}} selected{{end}}>{{.}}</option>{{end}}</select></div>
     <label for="time">At</label>
     <input class="narrow" id="time" name="time" type="text" placeholder="02:00" value="{{.Backups.Time}}">
-    <p class="hint">HH:MM, the gateway's time. A gateway that is off then makes it when it is back; a failed one is tried again every 30 minutes.</p>
+    <p class="hint">Use HH:MM in the time of the gateway. If the gateway is off at that time, it makes the backup when it is on again. If a backup fails, the gateway tries again every 30 minutes.</p>
   </div>
   <div class="card">
     <h2>Encryption</h2>
     <label for="passphrase">Passphrase</label>
     <input class="narrow" id="passphrase" name="passphrase" type="password" value="{{.Backups.Passphrase}}">
-    <p class="hint">At least 12 characters. Keep it apart from the gateway: a bundle cannot be imported without it. It is kept on the gateway, so a backup is only as safe as the gateway.</p>
+    <p class="hint">The passphrase must have at least 12 characters. Keep a copy of it away from the gateway. You cannot import a bundle without it. The gateway also keeps the passphrase. Thus a backup is only as safe as the gateway.</p>
   </div>
   <div class="card">
     <h2>Confirm</h2>
     <label for="password">Password of your account</label>
     <input class="narrow" id="password" name="password" type="password" autocomplete="current-password">
-    <p class="hint">Asked when the server, its key, the user, the directory or the passphrase changes, and for a backup now: a backup holds every key of the gateway.</p>
+    <p class="hint">The gateway asks for your password when you change the server, its key, the user, the directory or the passphrase. It also asks for it when you click Back up now. A backup contains all keys of the gateway.</p>
   </div>
   <div class="actions"><button type="submit" name="do" value="save">Save</button>
     <button class="quiet" type="submit" name="do" value="test">Test</button>
     <button class="quiet" type="submit" name="do" value="run">Back up now</button></div>
-  <p class="muted small">Test uses the settings saved to the candidate; Back up now those that run.</p>
+  <p class="muted small">Test uses the settings in the candidate configuration. Back up now uses the settings in the running configuration.</p>
 </form>
 {{end}}{{end}}
 {{template "bottom" .}}

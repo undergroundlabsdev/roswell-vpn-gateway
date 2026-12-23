@@ -1,105 +1,151 @@
 # Roswell VPN Gateway — code
 
-The Go code of the Roswell VPN Gateway. The design is in [`../design/`](../design/), the command line reference in [`docs/CLI.md`](docs/CLI.md).
+This directory contains the Go code of the Roswell VPN Gateway. The design is in [`../design/`](../design/). The command-line reference is in [`docs/CLI.md`](docs/CLI.md).
 
-## State (2026-12-20): version 1.12.0
+## State (2026-12-23): version 1.12.1
 
-A minimal Debian 13 machine can be converted into a gateway, and a
-site-to-site VPN can be configured, committed and seen working from the
-command line or in the web interface, which has a login with a second
-factor, a status page, and forms for interface labels, interfaces, Virtual
-Routers with static routes and loopbacks, Tunnel Interfaces, VPN
-Connections, crypto profiles, certificates and admin accounts, with a Commit
-button. An Objects tree in the menu holds addresses (named hosts, networks
-and host names for VPN Connections), tags, the crypto profiles (IKE Crypto,
-IPSec Crypto) and the certificates (Certificates, Certificate Authorities,
-Trusted CAs). A Configuration page also shows and
-edits the whole configuration as text.
+You can convert a minimal Debian 13 machine into a gateway. You can
+configure a site-to-site VPN, commit it and see it operate. You can do this
+from the command line or in the web interface. The web interface has these
+items:
 
-**Works:** conversion with a confirm timer and undo; interface labels;
-Outside and Inside interfaces with several addresses; Virtual Routers with
-static routes; VLAN interfaces (`IN-01.2011`) and loopbacks; Tunnel Interfaces; VPN Connections with a pre-shared key or
-certificates (ECDSA, or ML-DSA-65 or -87 for post-quantum authentication, D345, D346), IKEv2 only (IKEv1 is refused at a commit, D328), post-quantum key
-exchange (ML-KEM-512, 768 or 1024, optional or required) in the IKE profile
-and at every rekey in the IPSec profile (D333), IPv4 and IPv6 inside the tunnel; one charon per Outside
-interface, running without root, on the project's own strongSwan 6.2.0
-(D329, D330); candidate and running configuration with
-revisions; a packet filter protecting the gateway itself (IKE and ESP
-only from configured peers, web and SSH on management only, from the admin
-networks), shown rule by rule with counters; a commit that changes the admin
-networks is undone after 5 minutes unless confirmed over a new connection;
-NAT on a VPN Connection's Tunnel Interface (a network seen as another of the
-same size, without state, or hidden behind one address, with state); BGP with BFD per Virtual
-Router, and OSPF (OSPFv2 and OSPFv3) per interface, with stub and NSSA areas and area ranges, with neighbor state on
-the Overview and in `vgw show bgp` and `vgw show ospf`; prefix lists and
-route maps (under Routing Profiles in the menu; rules by prefix list, community or AS
-path) for what BGP accepts and sends and for
-what BGP and OSPF announce; the VPN Connection as one form with tabs (General,
-Authentication, Crypto, Proxy IDs, NAT); each Virtual Router as a page with tabs (General,
-Static Routes, BGP, OSPF, NAT, Routing Table), the routing table with a lookup by address
-(`vgw show routes`), the routes exchanged with each BGP neighbor and what the
-route map did with them (`vgw show bgp VR-01 <neighbor>`), and BFD session state (`vgw show bfd`), on the
-project's own FRR 10.7.1 (D347); encrypted
-swap, opened by systemd from `/etc/crypttab` at each boot (D327); the
-gateway's own CAs' revocation lists signed again before they expire
-(D342); everything restored at boot.
+- A login with a second factor.
+- A status page.
+- Forms for interface labels, interfaces, Virtual Routers with static routes
+  and loopbacks, Tunnel Interfaces, VPN Connections, crypto profiles,
+  certificates and admin accounts.
+- A Commit button.
+- An Objects tree in the menu. It holds addresses (named hosts, networks and
+  host names for VPN Connections), tags, the crypto profiles (IKE Crypto,
+  IPSec Crypto) and the certificates (Certificates, Certificate Authorities,
+  Trusted CAs).
+- A Configuration page. It shows the full configuration as text, and you can
+  change the configuration there.
 
-**Upgrades (D340, D350):** an upgrade of the product restarts its own
-programs and leaves the IKE daemons and FRR running. An upgrade of
-strongSwan or OpenSSL fires the package's dpkg trigger, which restarts
-the IKE daemons that run a replaced file (`vgw restart ike --replaced`)
-at the end of the same dpkg run; the watchdog restarts FRR, and anything
-the trigger missed, 15 to 25 seconds after dpkg ends, deciding by the
-inode and SHA-256 of what each process runs, once. `vgw restart ike`
-restarts the IKE daemons by hand.
+**Functions that operate:**
 
-**Cluster:** two gateways can be joined into a cluster from the Cluster
-page or the command line (`vgw cluster establish`,
-`vgw cluster join <address> <fingerprint>`) and then talk
-over their own channel with mutual TLS. The two hold one configuration, with a
-section per gateway for what only that gateway has (addresses, routes, the
-local end of each VPN), one PKI and one set of admin accounts; a commit, a
-certificate change or an account change on either is sent to the other, and either
-member's own values and status can be seen and edited from one web session.
-Cluster addresses (VRRP with keepalived, D248) move to the other member
-when one fails, and a VPN Connection on one fails over with it. The
-gateway's own management settings (addresses, routes, host name, name servers) are
-set under System, Management. VLAN interfaces are built but not yet tested
-with real tagged traffic. The web interface was reworked in 0.14.0 (left
-menu, a commit bar on every page while changes wait, an Overview with a
-first-steps list, a Changes page that shows what a commit would change);
-it has not been tried on a phone or with a screen reader.
+- The conversion of the machine, with a confirmation timer and an undo function.
+- Interface labels.
+- Outside and Inside interfaces with more than one address.
+- Virtual Routers with static routes.
+- VLAN interfaces (`IN-01.2011`) and loopbacks.
+- Tunnel Interfaces.
+- VPN Connections:
+  - The authentication uses a pre-shared key or certificates. A certificate
+    can use ECDSA, or ML-DSA-65 or -87 for post-quantum authentication (D345,
+    D346).
+  - Only IKEv2 is available. A commit refuses IKEv1 (D328).
+  - Post-quantum key exchange (ML-KEM-512, 768 or 1024, optional or required)
+    is available in the IKE profile. In the IPSec profile, it is available at
+    each rekey (D333).
+  - IPv4 and IPv6 can go through the tunnel.
+- One charon for each Outside interface. Each charon runs without root, on
+  the project's own strongSwan 6.2.0 (D329, D330).
+- A candidate configuration and a running configuration, with revisions.
+- A packet filter that protects the gateway itself. It accepts IKE and ESP
+  only from configured peers. It accepts web and SSH only on management, from
+  the admin networks. The gateway shows each rule of the filter with its
+  counters.
+- If a commit changes the admin networks, you must confirm the commit over a
+  new connection. If you do not confirm it in 5 minutes, the gateway undoes
+  the commit.
+- NAT on the Tunnel Interface of a VPN Connection. NAT can show a network as
+  another network of the same size, without state. NAT can also hide a
+  network behind one address, with state.
+- BGP with BFD for each Virtual Router.
+- OSPF (OSPFv2 and OSPFv3) for each interface, with stub and NSSA areas and
+  area ranges.
+- The Overview, `vgw show bgp` and `vgw show ospf` show the state of each
+  neighbor.
+- Prefix lists and route maps, under Routing Profiles in the menu. Their
+  rules can use a prefix list, a community or an AS path. They control which
+  routes BGP accepts and sends, and which routes BGP and OSPF announce.
+- The VPN Connection is one form with tabs (General, Authentication, Crypto,
+  Proxy IDs, NAT).
+- Each Virtual Router is a page with tabs (General, Static Routes, BGP, OSPF,
+  NAT, Routing Table).
+- The routing table, with a lookup by address (`vgw show routes`).
+- The routes that the gateway exchanges with each BGP neighbor, and what the
+  route map did with them (`vgw show bgp VR-01 <neighbor>`).
+- The state of each BFD session (`vgw show bfd`).
+- The routing functions use the project's own FRR 10.7.1 (D347).
+- Encrypted swap. systemd opens it from `/etc/crypttab` at each boot (D327).
+- The gateway signs the revocation lists of its own CAs again before they
+  expire (D342).
+- The gateway restores all of this at boot.
 
-Admins can also be known to an LDAP directory or Active Directory, to a RADIUS
-server, or to a TACACS+ server, which can also be told of every login, logout
-and commit (D279 to D281, D299): System, Authentication in the web interface.
-An account of the gateway's own always comes first.
+**Upgrades (D340, D350):** When you upgrade the product, it restarts its own
+programs. The IKE daemons and FRR continue to run.
+
+When you upgrade strongSwan or OpenSSL, the package starts its dpkg trigger.
+At the end of the same dpkg run, the trigger restarts each IKE daemon that
+runs a replaced file (`vgw restart ike --replaced`). Then, 15 to 25 seconds
+after dpkg stops, the watchdog restarts FRR and all programs that the trigger
+did not restart. The watchdog does this one time. It uses the inode and the
+SHA-256 of the file that each process runs to find what to restart. To
+restart the IKE daemons manually, use `vgw restart ike`.
+
+**Cluster:** You can join two gateways into a cluster on the Cluster page or
+from the command line (`vgw cluster establish`,
+`vgw cluster join <address> <fingerprint>`). Then the two members
+communicate over their own channel with mutual TLS. The two members hold one
+configuration. This configuration has a section for each gateway, for the
+items that only that gateway has (addresses, routes, the local end of each
+VPN). The members also share one PKI and one set of admin accounts. When you
+commit, or change a certificate or an account on one member, that member
+sends the change to the other member. In one web session, you can see and
+change the values and the status of each member.
+
+If one member fails, the cluster addresses (VRRP with keepalived, D248) move
+to the other member. A VPN Connection on a cluster address fails over with
+that address.
+
+You set the management settings of the gateway (addresses, routes, host
+name, name servers) under System, Management. The gateway can make VLAN
+interfaces, but they are not tested with real tagged traffic yet.
+
+Version 0.14.0 changed the web interface. It added these items:
+
+- A menu on the left.
+- A commit bar on each page when there are changes that are not committed.
+- An Overview with a list of first steps.
+- A Changes page that shows what a commit will change.
+
+The web interface is not tested on a phone or with a screen reader.
+
+The gateway can also identify admins through an LDAP directory or Active
+Directory, a RADIUS server, or a TACACS+ server (D279 to D281, D299). The
+gateway can also tell the TACACS+ server about each login, logout and commit.
+Configure this in the web interface, under System, Authentication. An account
+of the gateway itself always has priority.
 
 ## Programs
 
 | Program | What it does |
 |---|---|
-| `vgw-setup` | The setup wizard (D305, D306): on the first console at boot until the machine is converted, or in the install script's terminal; asks for the initial settings and converts the machine through `vgw-init`'s steps |
-| `vgw-init` | Examines the machine and converts it (`check`, `apply`, `confirm`); asks for a yes and the password of the first account (D362) |
-| `vgwd` | Runs as root at boot: places the interfaces, applies the running configuration, supervises the IKE daemons |
-| `vgw-watchdog` | The watchdog (D315, D341), its own service: runs the SNMP, LLDP and syslog daemons when configured; starts or restarts vgwd, the IKE daemons, the routing daemon and the cluster address daemon when they stop, hang (45 seconds without an answer, D335) or run files an upgrade replaced (D340), at most three times an hour each (`vgw show watchdog`) |
-| `vgw-auth` | The helper of the PAM module `pam_roswell.so` (D321): sudo asks the gateway, through it, whether a superuser's password is right, and sshd, which takes public keys alone, whether the account and the key may log in (D322: superusers only; D362) |
-| `vgw` | The command-line tool; asks `vgwd` to do everything |
-| `vgw-api` | The API server, as its own user: accounts, logins, sessions |
-| `vgw-web` | The web server, as its own user: `https://<management address>/` |
-| `vgw-cluster` | The cluster channel, as its own unprivileged user; runs only on a gateway that is forming or is in a cluster |
+| `vgw-setup` | The setup wizard (D305, D306). It runs on the first console at boot until the machine is converted, or in the terminal of the install script. It asks for the initial settings and converts the machine with the steps of `vgw-init`. |
+| `vgw-init` | Examines the machine and converts it (`check`, `apply`, `confirm`). It asks for a yes and for the password of the first account (D362). |
+| `vgwd` | Runs as root at boot. It puts the interfaces in their places, applies the running configuration and supervises the IKE daemons. |
+| `vgw-watchdog` | The watchdog (D315, D341), a service of its own. It runs the SNMP, LLDP and syslog daemons when they are configured. It supervises vgwd, the IKE daemons, the routing daemon and the cluster address daemon. It starts or restarts them if they stop, if they hang (45 seconds without an answer, D335), or if they run files that an upgrade replaced (D340). It does this a maximum of three times in one hour for each program (`vgw show watchdog`). |
+| `vgw-auth` | The helper of the PAM module `pam_roswell.so` (D321). Through it, sudo asks the gateway if the password of a superuser is correct. sshd accepts only public keys. Through the helper, sshd asks if the account and the key can log in (D322: superusers only, D362). |
+| `vgw` | The command-line tool. It asks `vgwd` to do all operations. |
+| `vgw-api` | The API server. It runs as its own user and manages accounts, logins and sessions. |
+| `vgw-web` | The web server. It runs as its own user, at `https://<management address>/`. |
+| `vgw-cluster` | The cluster channel. It runs as its own unprivileged user, only on a gateway that is in a cluster or that forms a cluster. |
 
-Tab completes every one of them in bash, also after `sudo` (D337; the
-package recommends `bash-completion`, which the ISO installs). Each program
-says what may come next itself, with the hidden argument `__complete`: `vgw`
-and `vgw-init` from their usage text (`vgw --help`), the services from their
-options. For root (`sudo -i`, the console), `vgw` also completes the names
-the gateway has: VPN Connections, Virtual Routers, interface labels and
-devices, BGP neighbors, revisions, certificates and CAs, admin accounts. It
-asks `vgwd` for them and gives up after a second; for any other user it
-offers the commands and options only.
+In bash, the Tab key completes all of these programs, also after `sudo`
+(D337). The package recommends `bash-completion`, and the ISO installs it.
+Each program itself tells what can come next, with the hidden argument
+`__complete`. `vgw` and `vgw-init` get this from their usage text
+(`vgw --help`). The services get it from their options.
 
-## Trying it on a converted gateway (as root)
+For root (`sudo -i`, the console), `vgw` also completes the names that the
+gateway has: VPN Connections, Virtual Routers, interface labels and devices,
+BGP neighbors, revisions, certificates and CAs, admin accounts. `vgw` asks
+`vgwd` for these names. If `vgwd` does not answer in one second, `vgw` stops
+the request. For other users, `vgw` completes only the commands and options.
+
+## Try it on a converted gateway (as root)
 
 ```
 vgw show ports                    # interfaces, labels, where they are
@@ -131,14 +177,16 @@ vgw web certificate set --mldsa web-pq          # the web interface: an ML-DSA c
 vgw web certificate                            # what it shows browsers, and any warning
 ```
 
-With certificates, a VPN Connection has
-`auth: {local: {method: certificate, cert: gw1}, peer: {method: certificate, ca: peer-ca}}`
-and the local ID must be a name that is in the certificate. With an ML-DSA
-certificate of its own, a VPN Connection accepts only a peer that signs with
-ML-DSA too, and only ML-DSA-87 under a CNSA 2.0 profile (D346). The gateway
-makes no ML-DSA-44 key, but accepts a peer's.
+If a VPN Connection uses certificates, it has this setting:
+`auth: {local: {method: certificate, cert: gw1}, peer: {method: certificate, ca: peer-ca}}`.
+The local ID must be a name that is in the certificate.
 
-A configuration file:
+If a VPN Connection has its own ML-DSA certificate, it accepts only a peer
+that also signs with ML-DSA. Under a CNSA 2.0 profile, it accepts only
+ML-DSA-87 (D346). The gateway does not make ML-DSA-44 keys, but it accepts an
+ML-DSA-44 key from a peer.
+
+This is an example of a configuration file:
 
 ```yaml
 schema_version: 1
@@ -180,26 +228,33 @@ vgw admin key add <name> id_ed25519.pub   # let a superuser log in over SSH: a p
 vgw admin key list                        # the superusers' keys; "vgw admin key check": who has none
 ```
 
-Then open `https://<management address>/`. The certificate is the gateway's
-own, made at install; compare its SHA-256 fingerprint with the one the
-install printed. Management, Web Certificate (or `vgw web certificate set`)
-replaces it with a certificate of the PKI, and can add an ML-DSA one for
-browsers and programs that offer ML-DSA (D346); they get it whether or
-not they trust its CA, so that CA goes on the admins' machines first.
+Then open `https://<management address>/`. The gateway made its own
+certificate when you installed it. Compare its SHA-256 fingerprint with the
+fingerprint that the installation printed.
 
-## Building
+To replace this certificate with a certificate of the PKI, use Management,
+Web Certificate (or `vgw web certificate set`). There, you can also add an
+ML-DSA certificate for browsers and programs that offer ML-DSA (D346). These
+browsers and programs get the ML-DSA certificate if they trust its CA or not.
+Thus, install that CA on the computers of the admins first.
 
-The product is built with Go 1.27 from Debian's backports, and `make package`
-first checks the Go standard library and every module of `go.mod` for known
-vulnerabilities (D284): `make vulncheck`.
+## Build
 
-A new version number needs a directory in `internal/engine/testdata/releases/`
-before it can be packaged: the upgrade safety check (D273). The README there
-says how.
+The product is built with Go 1.27 from the Debian backports. Before
+`make package` makes the package, it examines the Go standard library and
+each module of `go.mod` for known vulnerabilities (D284): `make vulncheck`.
 
-Build on Debian 13 with `golang-1.27` from `trixie-backports`, `gcc`,
-`libsqlite3-dev`, `golang-github-mattn-go-sqlite3-dev` and `libpam0g-dev`
-(D284, D290):
+Before you can package a new version number, you must add a directory for it
+in `internal/engine/testdata/releases/`. The upgrade safety check (D273) uses
+this directory. The README in that directory tells you how to add it.
+
+To build, use Debian 13 with these packages (D284, D290):
+
+- `golang-1.27` from `trixie-backports`
+- `gcc`
+- `libsqlite3-dev`
+- `golang-github-mattn-go-sqlite3-dev`
+- `libpam0g-dev`
 
 ```
 make vet test build    # vet, tests, binaries in bin/
@@ -210,8 +265,9 @@ make iso               # the install ISO (simple-cdd; needs the signing key)
 packaging/publish.sh   # repository and ISO to the download host (D324)
 ```
 
-The product requires the project's own strongSwan 6.2.0 packages (D329,
-D330) and FRR 10.7.1 packages (D347), which `make repo` and `make iso` take
+The product must have the project's own strongSwan 6.2.0 packages (D329,
+D330) and FRR 10.7.1 packages (D347). `make repo` and `make iso` get them
 from `STRONGSWAN_DEBS` (`/build/strongswan/6.2.0-0~~roswell13+1` on the
-build VM) and `FRR_DEBS` (`/build/frr/10.7.1-0~~roswell13+3`); how they are
-built is in `packaging/strongswan/README.md` and `packaging/frr/README.md`.
+build VM) and `FRR_DEBS` (`/build/frr/10.7.1-0~~roswell13+3`). To build these
+packages, refer to `packaging/strongswan/README.md` and
+`packaging/frr/README.md`.

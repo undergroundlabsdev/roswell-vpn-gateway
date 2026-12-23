@@ -48,7 +48,7 @@ func TestShowWatchdogAndItsOldName(t *testing.T) {
 		return string(b)
 	}
 	got, old := show("watchdog"), show("watch")
-	if !strings.Contains(got, "Left to an admin: nothing.") || got != old {
+	if !strings.Contains(got, "Tasks for an admin: none.") || got != old {
 		t.Errorf("watchdog %q, watch %q", got, old)
 	}
 	if !strings.Contains(usage, "vgw show watchdog ") || strings.Contains(usage, "vgw show watch ") {

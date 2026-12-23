@@ -110,7 +110,7 @@ func (d *daemon) apply(c *config.Config, st *localstate.State) ([]string, error)
 	d.noteIKE()
 	d.refreshWeb(c)
 	for _, h := range failed {
-		report = append(report, fmt.Sprintf("peer host name %s did not resolve; its last known address is used if there is one", h))
+		report = append(report, fmt.Sprintf("peer host name %s did not resolve. If the gateway has a last known address for it, the gateway uses that address", h))
 	}
 	if len(failed) > 0 && d.keeper != nil {
 		d.keeper.Soon()
@@ -130,7 +130,7 @@ func (d *daemon) applyAtStart(c *config.Config, st *localstate.State) ([]string,
 	d.noteIKE()
 	d.refreshWeb(c)
 	for _, h := range d.names.Unknown(wants(c)) {
-		report = append(report, fmt.Sprintf("peer host name %s has no known address yet; its VPN Connection waits until the name resolves (looked up in the background)", h))
+		report = append(report, fmt.Sprintf("peer host name %s has no known address yet. Its VPN Connection waits until the name resolves. The gateway looks up the name in the background", h))
 	}
 	return report, err
 }
@@ -537,18 +537,18 @@ func (d *daemon) check(c *config.Config, st *localstate.State) []string {
 		for _, g := range c.OtherGateways() {
 			names = append(names, g.Name+" ("+g.UUID+")")
 		}
-		out = append(out, "this configuration holds values for "+strings.Join(names, " and ")+
-			" and none for this gateway: nothing of theirs is applied here. If this machine is one of them, say so on the web interface under System, Configuration Mismatch; a change saved here makes a section for this gateway instead")
+		out = append(out, "this configuration has values for "+strings.Join(names, " and ")+
+			" and no values for this gateway. The gateway does not apply their values here. If this machine is one of them, say so in the web interface under System, Configuration Mismatch. If you save a change here, the gateway makes a section for this gateway instead")
 	}
 	out = append(out, d.checkManagement(c, st)...)
 	out = append(out, d.checkPKI(c)...)
 	// Classic RADIUS depends on MD5 (SPEC §10.1, D281).
 	if c.RADIUSOn() != nil && d.lx.FIPS() {
-		out = append(out, "RADIUS authentication: not available in FIPS mode; disable it")
+		out = append(out, "RADIUS authentication: it is not available in FIPS mode. Disable it")
 	}
 	// So does TACACS+: its body is hidden with MD5 (RFC 8907 §4.5, D299).
 	if c.TACACSOn() != nil && d.lx.FIPS() {
-		out = append(out, "TACACS+ authentication: not available in FIPS mode; disable it")
+		out = append(out, "TACACS+ authentication: it is not available in FIPS mode. Disable it")
 	}
 	algs, _ := d.checkAlgorithms(c)
 	out = append(out, algs...)
@@ -736,14 +736,14 @@ func (d *daemon) outdated(req control.Request) (control.Response, bool) {
 	case changed:
 	case req.Base != 0 && req.Base != now:
 		if who, other := d.store.ChangedSince(req.Base, committer(req)); !other {
-			msg = "the configuration was changed meanwhile, in another window or at the same moment"
+			msg = "the configuration changed meanwhile, in a different window or at the same time"
 		} else if who != "" {
 			msg += " (" + who + ")"
 		}
 	default:
 		return control.Response{}, false
 	}
-	resp := fail("%s, so nothing was saved: look at the configuration as it is now, and then save again", msg)
+	resp := fail("%s. Thus nothing was saved. Look at the configuration as it is now, and then save again", msg)
 	resp.Changed, resp.CandidateRevision = true, now
 	return resp, true
 }
@@ -762,7 +762,7 @@ func (d *daemon) opLoad(req control.Request, st *localstate.State) control.Respo
 	// A file in the format of before has no place for another
 	// gateway's values: loading it here would drop them.
 	if others := cur.OtherGateways(); len(others) > 0 && !config.IsShared([]byte(req.Text)) {
-		return fail("this file is in the format of before, with no sections per gateway, and the configuration holds %d other gateway(s); loading it would drop what they own. Start from \"vgw show candidate\"", len(others))
+		return fail("this file is in the old format, with no sections for each gateway, and the configuration has %d other gateway(s). If the gateway loads this file, the values of these gateways will be lost. Start from \"vgw show candidate\"", len(others))
 	}
 	c, err := config.ParseFor([]byte(req.Text), cur.Gateway(), cur.GatewayName())
 	if err != nil {
@@ -772,7 +772,7 @@ func (d *daemon) opLoad(req control.Request, st *localstate.State) control.Respo
 	// it (D355), keeps the value the object of that name has.
 	run, _ := d.store.Running()
 	if missing := c.RestoreSecrets(cur, run); len(missing) > 0 {
-		return fail("%s stands for a value kept on the gateway, and none is kept for: %s; give the value itself", config.Redacted, strings.Join(missing, "; "))
+		return fail("%s is a placeholder for a value that the gateway keeps, but the gateway keeps no value for: %s. Give the value itself", config.Redacted, strings.Join(missing, "; "))
 	}
 	// The API server has looked at this already, for a better answer; here
 	// nothing can come between (D363).
@@ -877,7 +877,7 @@ func (d *daemon) opStatus(req control.Request, st *localstate.State) control.Res
 	}
 	text := d.eng.Status(d.ctx, c)
 	if d.mismatchOf(c).Mismatch {
-		text = "CONFIGURATION MISMATCH: the configuration belongs to another gateway, so nothing of it is applied on this one. Resolve it on the web interface under System, Configuration Mismatch.\n\n" + text
+		text = "CONFIGURATION MISMATCH: the configuration is for a different gateway. Thus this gateway applies no part of it. Correct this in the web interface under System, Configuration Mismatch.\n\n" + text
 	}
 	now := time.Now()
 	exp := d.expiries(now)
@@ -1173,7 +1173,7 @@ const pingWait = 10 * time.Second
 // ping answers the watchdog: only root asks it.
 func (d *daemon) ping(req control.Request) control.Response {
 	if !req.Root {
-		return fail("only root may ask that")
+		return fail("only root can ask for that")
 	}
 	deadline := time.Now().Add(pingWait)
 	for !d.mu.TryLock() {
@@ -1232,7 +1232,7 @@ func (d *daemon) opOverview(req control.Request, st *localstate.State) control.R
 		}
 		if missing, peer := d.cluster.lacking(used); len(missing) > 0 {
 			sort.Strings(missing)
-			o.Warnings = append(o.Warnings, fmt.Sprintf("%s has no interface for %s. It will not take this commit until each of these labels is given to an interface there (Network, Interfaces, Ethernet on %s).",
+			o.Warnings = append(o.Warnings, fmt.Sprintf("%s has no interface for %s. It will not accept this commit until each of these labels has an interface there (Network, Interfaces, Ethernet on %s).",
 				peer, strings.Join(missing, ", "), peer))
 		}
 	}
@@ -1266,7 +1266,7 @@ func (d *daemon) opOverview(req control.Request, st *localstate.State) control.R
 func (d *daemon) opSystem(req control.Request, st *localstate.State) control.Response {
 	mgmt, ok := st.Management()
 	if !ok {
-		return fail("this gateway has no management interface recorded")
+		return fail("this gateway has no recorded management interface")
 	}
 	now, err := d.lx.ManagementNow(d.ctx, mgmt.Device)
 	if err != nil {
@@ -1395,7 +1395,7 @@ func (d *daemon) opBundle(req control.Request, st *localstate.State) control.Res
 	// password. vgw-api cannot name a file for root to write or read
 	// (D293).
 	if (req.Sub == "export" || req.Sub == "import" || req.Sub == "show") && !req.Root {
-		return fail("a bundle by its file on the gateway is for root on the console only")
+		return fail("only root on the console can use a bundle from its file on the gateway")
 	}
 	switch req.Sub {
 	case "export":
@@ -1456,7 +1456,7 @@ func (d *daemon) opLabel(req control.Request, st *localstate.State) control.Resp
 	// now are (the packet filter names the management interfaces).
 	if localstate.IsMgmtMore(req.Label) {
 		if m, _ := trial.Pending(d.lx.StateDir); m != nil {
-			return control.Response{OK: true, Report: []string{"A commit waits to be confirmed: the interface changes its place with the next commit after that."}}
+			return control.Response{OK: true, Report: []string{"A commit is not confirmed yet. The interface moves at the next commit after that commit."}}
 		}
 		if now, err := localstate.Load(d.lx.StateDir); err == nil {
 			if running, err := d.store.Running(); err == nil {
@@ -1554,7 +1554,7 @@ func (d *daemon) label(st *localstate.State, label, device string) error {
 	_, isIn := config.InsideNumber(label)
 	isMgmt := localstate.IsMgmtMore(label)
 	if !isOut && !isIn && !isMgmt {
-		return fmt.Errorf("%q is not a label that can be assigned; use OUT-0001 to OUT-0998 or IN-0001 to IN-9999", label)
+		return fmt.Errorf("%q is not a label that can be assigned. Use OUT-0001 to OUT-0998 or IN-0001 to IN-9999", label)
 	}
 	if device == "" {
 		running, err := d.store.Running()
@@ -1567,7 +1567,7 @@ func (d *daemon) label(st *localstate.State, label, device string) error {
 			if running.System != nil {
 				for _, p := range running.System.Ports {
 					if p.Label == label && len(p.Addresses) > 0 {
-						return fmt.Errorf("the running configuration has addresses for %s; remove them on the IP Address tab and commit first", label)
+						return fmt.Errorf("the running configuration has addresses for %s. Remove them on the IP Address tab and commit first", label)
 					}
 				}
 			}
@@ -1580,7 +1580,7 @@ func (d *daemon) label(st *localstate.State, label, device string) error {
 			return localstate.Save(d.lx.StateDir, st)
 		}
 		if running.Interface(label) != nil {
-			return fmt.Errorf("the running configuration uses %s; remove it there and commit first", label)
+			return fmt.Errorf("the running configuration uses %s. Remove it there and commit first", label)
 		}
 		delete(st.Labels, label)
 		st.NoteLabel(label, "", time.Now().UnixNano())
@@ -1597,17 +1597,17 @@ func (d *daemon) label(st *localstate.State, label, device string) error {
 		}
 	}
 	if port == nil {
-		return fmt.Errorf("no Ethernet interface named %s", device)
+		return fmt.Errorf("there is no Ethernet interface with the name %s", device)
 	}
 	if isMgmt && port.Parent != "" {
-		return fmt.Errorf("%s is a VLAN; a management interface is an Ethernet interface itself", device)
+		return fmt.Errorf("%s is a VLAN. A management interface must be an Ethernet interface", device)
 	}
 	for l, a := range st.Labels {
 		if a.Device == device && l != label {
 			if l == localstate.MgmtLabel {
-				return errors.New("that is the management interface; it cannot carry another label")
+				return errors.New("that is the management interface. It cannot have a different label")
 			}
-			return fmt.Errorf("%s already carries the label %s", device, l)
+			return fmt.Errorf("%s already has the label %s", device, l)
 		}
 	}
 	// A label is one interface. It moves to another only when the one that
@@ -1615,7 +1615,7 @@ func (d *daemon) label(st *localstate.State, label, device string) error {
 	if was, ok := st.Labels[label]; ok && was.Device != "" && was.Device != device {
 		for i := range ports {
 			if ports[i].Name == was.Device {
-				return fmt.Errorf("%s is the label of %s; clear it there first", label, was.Device)
+				return fmt.Errorf("%s is the label of %s. Clear it there first", label, was.Device)
 			}
 		}
 	}
@@ -1678,16 +1678,16 @@ func (d *daemon) vlanAdd(st *localstate.State, parent string, id int) (string, e
 		found = found || (p.Name == parent && p.Parent == "")
 	}
 	if !found {
-		return "", fmt.Errorf("no Ethernet interface named %s", parent)
+		return "", fmt.Errorf("there is no Ethernet interface with the name %s", parent)
 	}
 	for l, a := range st.Labels {
 		if a.Device == parent && (l == localstate.MgmtLabel || localstate.IsMgmtMore(l)) {
-			return "", fmt.Errorf("%s is a management interface; a VLAN is made on a data interface", parent)
+			return "", fmt.Errorf("%s is a management interface. Make a VLAN on a data interface", parent)
 		}
 	}
 	for _, v := range st.VLANs {
 		if v.Parent == parent && v.ID == id {
-			return "", fmt.Errorf("VLAN %d on %s is there already, as %s", id, parent, v.Device)
+			return "", fmt.Errorf("VLAN %d on %s already exists, as %s", id, parent, v.Device)
 		}
 	}
 	name, err := d.lx.MakeVLAN(d.ctx, parent, id)
@@ -1718,7 +1718,7 @@ func (d *daemon) vlanDelete(st *localstate.State, device string) error {
 	}
 	for l, a := range st.Labels {
 		if a.Device == device {
-			return fmt.Errorf("%s carries the label %s; remove the label first", device, l)
+			return fmt.Errorf("%s has the label %s. Remove the label first", device, l)
 		}
 	}
 	if err := d.lx.RemoveMadeDevice(d.ctx, device); err != nil {
@@ -1883,7 +1883,7 @@ func (d *daemon) checkManagement(c *config.Config, st *localstate.State) []strin
 	}
 	now, err := d.lx.ManagementNow(d.ctx, mgmt.Device)
 	if err != nil {
-		return []string{"Management: the present addresses cannot be read: " + err.Error()}
+		return []string{"Management: the gateway cannot read the current addresses: " + err.Error()}
 	}
 	want := map[string]bool{}
 	for _, a := range c.System.Addresses {
@@ -1910,8 +1910,8 @@ func (d *daemon) checkManagement(c *config.Config, st *localstate.State) []strin
 	if same {
 		return nil
 	}
-	return []string{"Management: this gateway is a member of a cluster, and a member's management addresses cannot be changed while it is one. " +
-		"Leave the cluster on both gateways, change the addresses, and form the cluster again"}
+	return []string{"Management: this gateway is a member of a cluster. You cannot change the management addresses of a member. " +
+		"Leave the cluster on the two gateways, change the addresses, and make the cluster again"}
 }
 
 // bgpCounts carries the routing daemon's prefix counts to the answer.

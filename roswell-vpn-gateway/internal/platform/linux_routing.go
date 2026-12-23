@@ -76,7 +76,7 @@ func (l *Linux) readFRR(name string) ([]byte, error) {
 	b, err := safefile.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, lerr := os.Lstat(path); lerr == nil {
-			return nil, fmt.Errorf("/%s is not a regular file of its own (a link?): it is not read; remove it and look into who put it there", name)
+			return nil, fmt.Errorf("/%s is not a regular file (it is possibly a link). The gateway does not read it. Remove it, and find out who put it there", name)
 		}
 	}
 	return b, err
@@ -389,7 +389,7 @@ func (l *Linux) ApplyRouting(ctx context.Context, conf string, use Protocols) (b
 	case confChanged:
 		out, err := l.run(ctx, frrReload, "--reload", path)
 		if err == nil && refused(string(out)) {
-			err = errors.New("vtysh turned the commands away")
+			err = errors.New("vtysh refused the commands")
 		}
 		if err != nil {
 			// It prints the lines that were refused, and those of before that

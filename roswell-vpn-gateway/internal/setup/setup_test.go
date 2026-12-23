@@ -28,12 +28,12 @@ func TestAddressAndGateway(t *testing.T) {
 		bits int
 		want string
 	}{
-		"empty":     {"", 24, "give the address"},
+		"empty":     {"", 24, "type the address"},
 		"v6":        {"2001:db8::1", 24, "not an IPv4"},
 		"words":     {"gateway", 24, "not an IPv4"},
-		"network":   {"192.168.1.0", 24, "subnet itself"},
+		"network":   {"192.168.1.0", 24, "this is the address of the subnet"},
 		"broadcast": {"192.168.1.255", 24, "broadcast"},
-		"loopback":  {"127.0.0.1", 8, "cannot be given"},
+		"loopback":  {"127.0.0.1", 8, "cannot give this address to a port"},
 		"apipa":     {"169.254.3.4", 16, "169.254"},
 	}
 	for name, c := range bad {
@@ -48,7 +48,7 @@ func TestAddressAndGateway(t *testing.T) {
 	if _, err := Gateway("192.168.1.1", port); err != nil {
 		t.Error(err)
 	}
-	for in, want := range map[string]string{"192.168.2.1": "in this port's subnet", "192.168.1.10": "own address", "192.168.1.255": "broadcast", "x": "not an IPv4"} {
+	for in, want := range map[string]string{"192.168.2.1": "in the subnet of this port", "192.168.1.10": "the address of this gateway", "192.168.1.255": "broadcast", "x": "not an IPv4"} {
 		if _, err := Gateway(in, port); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("gateway %s: %v, want %q", in, err, want)
 		}

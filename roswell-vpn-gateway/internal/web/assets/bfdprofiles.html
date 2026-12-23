@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>BFD Profiles</h1>
-  <p class="lead">Timers for BFD sessions. A BGP neighbor or peer profile with BFD names one; without a profile, BFD uses its default timers. The built-in profiles carry the default timers of other vendors, to match a peer of that make.</p></div></div>
+  <p class="lead">Timers for BFD sessions. A BGP neighbor or a peer profile with BFD can name a BFD profile. If it names no profile, BFD uses its default timers. The built-in profiles have the default timers of other vendors. Use one of them to match a peer from that vendor.</p></div></div>
 {{template "notes" .}}
 <div class="card flush">
   {{if .Net.BFDProfiles}}<div class="scroll"><table>

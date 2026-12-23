@@ -303,7 +303,7 @@ func (s *Server) vpnPut(w http.ResponseWriter, r *http.Request, sess *session) {
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -377,7 +377,7 @@ func (s *Server) vpnDelete(w http.ResponseWriter, r *http.Request, sess *session
 		}
 	}
 	if len(kept) == len(c.VPNConnections) {
-		fail(w, http.StatusNotFound, "not_found", "no VPN Connection of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no VPN Connection with that name")
 		return
 	}
 	c.VPNConnections = kept
@@ -391,7 +391,7 @@ func (s *Server) tunnelPut(w http.ResponseWriter, r *http.Request, sess *session
 	}
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	if err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the tunnel ID is a number")
+		fail(w, http.StatusBadRequest, "bad_request", "the tunnel ID must be a number")
 		return
 	}
 	var in struct {
@@ -431,7 +431,7 @@ func (s *Server) tunnelDelete(w http.ResponseWriter, r *http.Request, sess *sess
 	}
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	if err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the tunnel ID is a number")
+		fail(w, http.StatusBadRequest, "bad_request", "the tunnel ID must be a number")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -445,7 +445,7 @@ func (s *Server) tunnelDelete(w http.ResponseWriter, r *http.Request, sess *sess
 		}
 	}
 	if len(kept) == len(c.TunnelInterfaces) {
-		fail(w, http.StatusNotFound, "not_found", "no Tunnel Interface with that ID")
+		fail(w, http.StatusNotFound, "not_found", "there is no Tunnel Interface with that ID")
 		return
 	}
 	c.TunnelInterfaces = kept

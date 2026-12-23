@@ -244,7 +244,7 @@ func TestUnansweredPeerDoesNotHoldTheCommit(t *testing.T) {
 		t.Fatalf("SAs left: %v", f.SAs)
 	}
 	text := strings.Join(report, "\n")
-	if !strings.Contains(text, "the peer did not answer the delete within 200ms") || !strings.Contains(text, "without waiting for the peer") {
+	if !strings.Contains(text, "The peer did not answer the delete in 200ms") || !strings.Contains(text, "The gateway did not wait for the peer") {
 		t.Fatalf("report: %v", report)
 	}
 }
@@ -269,8 +269,8 @@ func TestPeerThatStartsAgainIsClosedAfterTheLoad(t *testing.T) {
 	}
 	// The report names both closes (D339).
 	said := strings.Join(report, "\n")
-	if !strings.Contains(said, "VPN Connection site-b: IKE SA #1 with 192.0.2.3 closed (removed or disabled); the peer confirmed the delete") ||
-		!strings.Contains(said, "VPN Connection site-b: IKE SA #1001 with 192.0.2.3 closed (removed or disabled), without waiting for the peer") {
+	if !strings.Contains(said, "VPN Connection site-b: IKE SA #1 with 192.0.2.3 closed (removed or disabled). The peer confirmed the delete") ||
+		!strings.Contains(said, "VPN Connection site-b: IKE SA #1001 with 192.0.2.3 closed (removed or disabled). The gateway did not wait for the peer") {
 		t.Errorf("report:\n%s", said)
 	}
 }
@@ -295,7 +295,7 @@ func TestPeerThatStartsAgainIsClosedByTheDaemonAtTheLoad(t *testing.T) {
 		t.Fatalf("SAs left: %v", ids)
 	}
 	said := strings.Join(report, "\n")
-	if !strings.Contains(said, "VPN Connection site-b: IKE SA #1 with 192.0.2.3 closed (removed or disabled); the peer confirmed the delete") ||
+	if !strings.Contains(said, "VPN Connection site-b: IKE SA #1 with 192.0.2.3 closed (removed or disabled). The peer confirmed the delete") ||
 		!strings.Contains(said, "VPN Connection site-b: IKE SA #1001 with 192.0.2.3 closed by the IKE daemon when its new configuration was loaded (removed or disabled)") {
 		t.Errorf("report:\n%s", said)
 	}

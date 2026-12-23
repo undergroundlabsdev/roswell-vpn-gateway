@@ -1,7 +1,7 @@
 {{template "top" .}}
 {{with .BGPList}}{{$f := .}}
 <div class="pagehead"><div class="titles"><h1>{{.Title}}</h1>
-  <p class="lead">{{if .AS}}An AS path list matches BGP routes by the AS numbers of their path, with regular expressions. A route map rule names it.{{else}}A community list matches BGP routes by the communities they carry. A route map rule names it, to match routes or to remove those communities.{{end}}</p></div></div>
+  <p class="lead">{{if .AS}}An AS path list matches BGP routes by the AS numbers of their path, with regular expressions. A route map rule names it.{{else}}A community list matches BGP routes by the communities that they have. A route map rule names it to match routes or to remove those communities.{{end}}</p></div></div>
 {{template "notes" $}}
 <div class="card flush">
   {{$lists := $.Net.CommunityLists}}{{if .AS}}{{$lists = $.Net.ASPathLists}}{{end}}

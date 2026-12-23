@@ -65,14 +65,14 @@ func TestClosing(t *testing.T) {
 		Management: platform.Port{Name: "enX0", Addrs: []netip.Prefix{netip.MustParsePrefix("192.0.2.10/24")}}}
 	with, without := closing(c, true), closing(c, false)
 	const command = "vgw admin create admin"
-	if strings.Contains(with, command) || !strings.Contains(with, "https://192.0.2.10/") || !strings.Contains(with, "as admin with the password you chose") {
+	if strings.Contains(with, command) || !strings.Contains(with, "https://192.0.2.10/") || !strings.Contains(with, "as admin with the password that you selected") {
 		t.Errorf("with an account:\n%s", with)
 	}
-	if strings.Count(without, command) != 1 || strings.Contains(without, "you chose") {
+	if strings.Count(without, command) != 1 || strings.Contains(without, "you selected") {
 		t.Errorf("without one:\n%s", without)
 	}
 	for _, s := range []string{with, without} {
-		if !strings.Contains(s, "vgw-init confirm") || !strings.Contains(s, "within 10 minutes") {
+		if !strings.Contains(s, "vgw-init confirm") || !strings.Contains(s, "in 10 minutes or less") {
 			t.Errorf("the confirmation:\n%s", s)
 		}
 	}
@@ -106,9 +106,9 @@ func TestUnit(t *testing.T) {
 		not  string
 	}{
 		{machine{}, 0, []string{"SSH: a note"}, "error"},
-		{machine{boot: errors.New("no room")}, 1, []string{"no room", "SSH: a note"}, "as it was"},
-		{machine{ssh: errors.New("sshd says no")}, 1, []string{"SSH is as it was", "sshd says no", "password and the code", "vgw-init unit"}, "half"},
-		{machine{ssh: fmt.Errorf("%w: disk full", platform.ErrSSHHalf)}, 1, []string{"disk full", "console"}, "as it was"},
+		{machine{boot: errors.New("no room")}, 1, []string{"no room", "SSH: a note"}, "did not change"},
+		{machine{ssh: errors.New("sshd says no")}, 1, []string{"SSH did not change", "sshd says no", "password and the code", "vgw-init unit"}, "half"},
+		{machine{ssh: fmt.Errorf("%w: disk full", platform.ErrSSHHalf)}, 1, []string{"disk full", "console"}, "did not change"},
 	} {
 		var out, errw bytes.Buffer
 		if rc := unit(context.Background(), c.m, dir, "/usr/sbin/vgwd", &out, &errw); rc != c.rc {

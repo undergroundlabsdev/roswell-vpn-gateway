@@ -95,7 +95,7 @@ func (s *Server) bgpListsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	p.BGPList = &bgpListForm{AS: as}
@@ -193,7 +193,7 @@ func (s *Server) bgpListPost(w http.ResponseWriter, r *http.Request) {
 		}
 		status, err = s.API.Do("PUT", api, tok, form.netBGPList, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {
@@ -339,7 +339,7 @@ func (s *Server) routeMapsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	s.render(w, http.StatusOK, "routemaps.html", p)
@@ -379,7 +379,7 @@ func (s *Server) routeMapPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.MapForm = form
 	s.render(w, http.StatusOK, "routemap.html", p)
@@ -430,7 +430,7 @@ func (s *Server) routeMapPost(w http.ResponseWriter, r *http.Request) {
 		form.Rules, form.UsedBy = old.Rules, old.UsedBy
 		status, err = s.API.Do("PUT", api, tok, form.netRouteMap, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {
@@ -542,7 +542,7 @@ func (s *Server) routeRulePost(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.ParseUint(v, 10, 32)
 		if err != nil || n < min {
 			if p.Error == "" {
-				p.Error = fmt.Sprintf("%s is a number from %d to 4294967295.", what, min)
+				p.Error = fmt.Sprintf("%s must be a number from %d to 4294967295.", what, min)
 			}
 			return 0, false
 		}
@@ -558,7 +558,7 @@ func (s *Server) routeRulePost(w http.ResponseWriter, r *http.Request) {
 		n, err := strconv.ParseUint(v, 10, 32)
 		if err != nil {
 			if p.Error == "" {
-				p.Error = "The AS numbers to prepend are numbers, one on a line."
+				p.Error = "Type the AS numbers to prepend as numbers, one on each line."
 			}
 			break
 		}
@@ -577,7 +577,7 @@ func (s *Server) routeRulePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil || n < 1 || n > max {
 			if p.Error == "" {
-				p.Error = fmt.Sprintf("The position is a number from 1 to %d.", max)
+				p.Error = fmt.Sprintf("The position must be a number from 1 to %d.", max)
 			}
 		} else {
 			form.Place = n
@@ -596,7 +596,7 @@ func (s *Server) routeRulePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(rules) == 1 {
-			p.Error = "A route map needs a rule. Delete the route map instead."
+			p.Error = "A route map must have at least one rule. To remove the last rule, delete the route map."
 			again()
 			return
 		}
@@ -612,7 +612,7 @@ func (s *Server) routeRulePost(w http.ResponseWriter, r *http.Request) {
 		at := form.Place - 1
 		rules = append(rules[:at], append([]netRouteRule{*ru}, rules[at:]...)...)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	var ans configResult

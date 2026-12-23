@@ -843,7 +843,7 @@ func Call(socket string, req Request, timeout time.Duration) (*Response, error) 
 	// a second at most (D337).
 	conn, err := net.DialTimeout("unix", socket, min(5*time.Second, timeout))
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach vgwd (is it running, and are you root?): %w", err)
+		return nil, fmt.Errorf("cannot connect to vgwd. Make sure that vgwd runs and that you are root: %w", err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(timeout))
@@ -856,7 +856,7 @@ func CallWithin(socket string, req Request, timeout time.Duration) (*Response, e
 	deadline := time.Now().Add(timeout)
 	conn, err := net.DialTimeout("unix", socket, timeout)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach vgwd (is it running, and are you root?): %w", err)
+		return nil, fmt.Errorf("cannot connect to vgwd. Make sure that vgwd runs and that you are root: %w", err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(deadline)
@@ -870,7 +870,7 @@ func exchange(conn net.Conn, req Request) (*Response, error) {
 	}
 	var resp Response
 	if err := json.NewDecoder(conn).Decode(&resp); err != nil {
-		return nil, fmt.Errorf("no answer from vgwd: %w", err)
+		return nil, fmt.Errorf("vgwd did not answer: %w", err)
 	}
 	return &resp, nil
 }
@@ -913,7 +913,7 @@ func serve(l net.Listener, allowed func(net.Conn) error, uid func(net.Conn) (uin
 			dec := json.NewDecoder(conn)
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&req); err != nil {
-				_ = json.NewEncoder(conn).Encode(Response{Error: "request not understood: " + err.Error()})
+				_ = json.NewEncoder(conn).Encode(Response{Error: "vgwd cannot read the request: " + err.Error()})
 				return
 			}
 			req.Root = false

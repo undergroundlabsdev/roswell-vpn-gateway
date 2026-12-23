@@ -53,7 +53,7 @@ func (s *Server) diagPost(w http.ResponseWriter, r *http.Request, sess *session)
 	in.Tool, in.Superuser = tool, isSuper(sess.role)
 	// The gateway the tool runs on says so too; a member of a cluster that
 	// runs a release before 1.12 does not (D363).
-	const forSupers = "a packet capture on a management interface is for superusers: it holds the logins of other admins"
+	const forSupers = "only a superuser can do a packet capture on a management interface, because it contains the logins of other admins"
 	if tool == control.DiagCapture && !in.Superuser && config.ManagementLabel(in.Interface) {
 		fail(w, http.StatusForbidden, "forbidden", forSupers)
 		return
@@ -70,11 +70,11 @@ func (s *Server) diagPost(w http.ResponseWriter, r *http.Request, sess *session)
 	resp, err := s.Backend(req)
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		fail(w, http.StatusConflict, "refused", resp.Error)
 	case resp.Diag == nil:
-		fail(w, http.StatusBadGateway, "backend", "no answer from the tool")
+		fail(w, http.StatusBadGateway, "backend", "there is no answer from the tool")
 	default:
 		if c := resp.Diag.Capture; c != nil && !in.Superuser && (c.Management || config.ManagementLabel(c.Interface)) {
 			if tool == control.DiagCaptureLast {

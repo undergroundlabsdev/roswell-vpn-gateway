@@ -68,7 +68,7 @@ type Result struct {
 // ErrCredentials: the directory answered, and the name and password are
 // not an admin's: no such entry, more than one, or a wrong password. Which
 // of them is for the log, never for the person at the login page.
-var ErrCredentials = errors.New("the directory does not know this name with this password")
+var ErrCredentials = errors.New("the directory does not accept this name with this password")
 
 // Unreachable is a directory that could not be asked: no server answered,
 // or the gateway's own account was refused.
@@ -84,7 +84,7 @@ const maxGroups = 1000
 // password succeeds on many servers without proving anything.
 func Check(s Settings, name, password string, prove bool) (Result, string, error) {
 	if prove && password == "" {
-		return Result{}, "an empty password", ErrCredentials
+		return Result{}, "the password is empty", ErrCredentials
 	}
 	if s.Timeout <= 0 {
 		s.Timeout = 8 * time.Second
@@ -93,7 +93,7 @@ func Check(s Settings, name, password string, prove bool) (Result, string, error
 	if len(s.CA) > 0 {
 		pool = x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(s.CA) {
-			return Result{}, "", &Unreachable{"the trusted CA for the directory holds no certificate"}
+			return Result{}, "", &Unreachable{"the trusted CA for the directory does not contain a certificate"}
 		}
 	}
 	var last error
@@ -115,7 +115,7 @@ func Check(s Settings, name, password string, prove bool) (Result, string, error
 		return res, why, err
 	}
 	if last == nil {
-		last = errors.New("no server is named")
+		last = errors.New("no server is configured")
 	}
 	return Result{}, "", &Unreachable{last.Error()}
 }
@@ -168,9 +168,9 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 	if s.BindDN != "" {
 		if err := conn.Bind(s.BindDN, s.BindPassword); err != nil {
 			if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
-				return Result{}, "", &Unreachable{"the directory refused the account the gateway searches with (" + s.BindDN + "): check its distinguished name and password"}
+				return Result{}, "", &Unreachable{"the directory refused the search account of the gateway (" + s.BindDN + "). Make sure that its distinguished name and password are correct"}
 			}
-			return Result{}, "", &Unreachable{"bind as " + s.BindDN + ": " + err.Error()}
+			return Result{}, "", &Unreachable{"the bind as " + s.BindDN + " failed: " + err.Error()}
 		}
 	}
 	filter := "(" + s.LoginAttribute + "=" + ldap.EscapeFilter(name) + ")"
@@ -187,7 +187,7 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 	case err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject):
 		return Result{}, "", &Unreachable{"the base " + s.BaseDN + " does not exist in the directory"}
 	case err != nil:
-		return Result{}, "", &Unreachable{"search below " + s.BaseDN + ": " + err.Error()}
+		return Result{}, "", &Unreachable{"the search below " + s.BaseDN + " failed: " + err.Error()}
 	case len(found.Entries) == 0:
 		nobody = "no entry has " + filter + " below " + s.BaseDN
 	case len(found.Entries) > 1:
@@ -222,7 +222,7 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 	listed, err := conn.Search(ldap.NewSearchRequest(s.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, maxGroups, int(s.Timeout.Seconds()), true,
 		member, []string{"1.1"}, nil))
 	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
-		return res, "", &Unreachable{"search for the groups of " + entry.DN + ": " + err.Error()}
+		return res, "", &Unreachable{"the search for the groups of " + entry.DN + " failed: " + err.Error()}
 	}
 	if listed != nil {
 		for _, g := range listed.Entries {
@@ -236,7 +236,7 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 		nested, err := conn.Search(ldap.NewSearchRequest(s.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, maxGroups, int(s.Timeout.Seconds()), true,
 			chain, []string{"1.1"}, nil))
 		if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
-			return res, "", &Unreachable{"the search for nested groups was refused (" + strings.TrimSpace(err.Error()) + "): it is a rule of Active Directory; disable Nested Groups for another directory"}
+			return res, "", &Unreachable{"the search for nested groups was refused (" + strings.TrimSpace(err.Error()) + "). This is a rule of Active Directory. For a different directory, disable Nested Groups"}
 		}
 		if nested != nil {
 			for _, g := range nested.Entries {
@@ -260,7 +260,7 @@ func ask(conn *ldap.Conn, s Settings, name, password string, prove bool) (Result
 	}
 	if err != nil {
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
-			return res, "wrong password for " + entry.DN, ErrCredentials
+			return res, "the password is wrong for " + entry.DN, ErrCredentials
 		}
 		// An account that is disabled, expired or locked in the directory
 		// is refused with other codes: no login, and the reason in the log.

@@ -199,7 +199,7 @@ func TestDanglingLabelRefusesTheCommit(t *testing.T) {
 		t.Fatalf("the system changed although the commit was refused: %v", f.Log)
 	}
 	st.Labels["IN-0001"] = localstate.Assignment{Device: "enX2", MAC: "02:00:00:00:00:99"}
-	if _, err := e.Apply(context.Background(), c, st); err == nil || !strings.Contains(err.Error(), "different card") {
+	if _, err := e.Apply(context.Background(), c, st); err == nil || !strings.Contains(err.Error(), "different MAC address") {
 		t.Fatalf("err = %v", err)
 	}
 }

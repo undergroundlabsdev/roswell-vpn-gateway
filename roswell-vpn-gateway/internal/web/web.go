@@ -289,7 +289,7 @@ func (s *Server) Handler() http.Handler {
 		// A request that changes something must come from one of this
 		// site's own pages, without exception.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
-			http.Error(w, "This request did not come from the gateway's own pages.", http.StatusForbidden)
+			http.Error(w, "This request did not come from a page of this gateway.", http.StatusForbidden)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
@@ -545,7 +545,7 @@ func (s *Server) crowded(r *http.Request) bool {
 
 // tooMany answers a source that tries too often.
 func (s *Server) tooMany(w http.ResponseWriter) {
-	s.render(w, http.StatusTooManyRequests, "login.html", page{Title: "Log in", Error: "Too many attempts from this address. Wait a minute and try again."})
+	s.render(w, http.StatusTooManyRequests, "login.html", page{Title: "Log in", Error: "This address tried to log in too many times. Wait a minute, then try again."})
 }
 
 type apiError struct {
@@ -584,7 +584,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	status, err := s.API.Do("POST", "/api/v1/login", "", ask, &ans)
 	switch {
 	case err != nil:
-		s.render(w, http.StatusBadGateway, "login.html", page{Title: "Log in", Error: "The gateway cannot check logins right now."})
+		s.render(w, http.StatusBadGateway, "login.html", page{Title: "Log in", Error: "The gateway cannot do login checks now."})
 	case status == http.StatusTooManyRequests:
 		s.tooMany(w)
 	case status != http.StatusOK:
@@ -641,7 +641,7 @@ func (s *Server) second(path, tmpl string) http.HandlerFunc {
 		status, err := s.API.Do("POST", path, tok, map[string]string{"code": r.PostFormValue("code")}, &ans)
 		switch {
 		case err != nil:
-			s.render(w, http.StatusBadGateway, "login.html", page{Title: "Log in", Error: "The gateway cannot check logins right now."})
+			s.render(w, http.StatusBadGateway, "login.html", page{Title: "Log in", Error: "The gateway cannot do login checks now."})
 		case status == http.StatusOK:
 			// The session has a new token now that both factors are given.
 			if ans.Token != "" {
@@ -652,9 +652,9 @@ func (s *Server) second(path, tmpl string) http.HandlerFunc {
 			// The key cannot be shown again: it is not kept here. A wrong
 			// code during set-up starts the login over.
 			s.setCookie(w, "")
-			s.render(w, status, "login.html", page{Title: "Log in", Error: "That code was not right. Log in again to get a new key."})
+			s.render(w, status, "login.html", page{Title: "Log in", Error: "The code is not correct. To get a new key, log in again."})
 		case ans.Error == "login_failed" && tmpl == "code.html":
-			s.render(w, status, "code.html", page{Title: "Second factor", Error: "That code was not right."})
+			s.render(w, status, "code.html", page{Title: "Second factor", Error: "The code is not correct."})
 		default:
 			s.setCookie(w, "")
 			s.render(w, status, "login.html", page{Title: "Log in", Error: ans.Message})

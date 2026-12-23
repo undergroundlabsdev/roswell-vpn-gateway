@@ -56,3 +56,44 @@ func TestUpdatesAreCountedNotInstalled(t *testing.T) {
 		t.Fatalf("%+v %v", u, ran)
 	}
 }
+
+// A new kernel: Debian's linux-image-amd64 depends on a new package of
+// each kernel version. A plain "upgrade" holds it back and does not list
+// it, so the check missed the kernel 6.12.122 on 2026-12-21.
+const upgradeSimNewKernel = `Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  linux-image-6.12.122+deb13-amd64
+The following packages will be upgraded:
+  libc6 linux-image-amd64
+2 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Inst libc6 [2.41-12+deb13u5] (2.41-12+deb13u6 Debian:13.9/stable [amd64])
+Inst linux-image-6.12.122+deb13-amd64 (6.12.122-1 Debian-Security:13/stable-security [amd64])
+Inst linux-image-amd64 [6.12.119-1] (6.12.122-1 Debian-Security:13/stable-security [amd64])
+Conf libc6 (2.41-12+deb13u6 Debian:13.9/stable [amd64])
+Conf linux-image-6.12.122+deb13-amd64 (6.12.122-1 Debian-Security:13/stable-security [amd64])
+Conf linux-image-amd64 (6.12.122-1 Debian-Security:13/stable-security [amd64])
+`
+
+func TestUpdatesThatNeedNewPackagesAreCounted(t *testing.T) {
+	total, security, names := parseUpgrades(upgradeSimNewKernel)
+	if total != 3 || security != 2 || strings.Join(names, " ") != "linux-image-6.12.122+deb13-amd64 linux-image-amd64 libc6" {
+		t.Fatalf("%d %d %v", total, security, names)
+	}
+	// The simulation lets apt install new packages, as "apt upgrade"
+	// does, but remove none: not dist-upgrade or full-upgrade. It stays
+	// a simulation without the lock.
+	var ran []string
+	l := &Linux{SysRoot: t.TempDir(), run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		ran = append(ran, name+" "+strings.Join(args, " "))
+		return []byte(upgradeSimNewKernel), nil
+	}}
+	if u := l.CheckUpdates(context.Background(), false); u.Total != 3 || u.Security != 2 {
+		t.Fatalf("%+v", u)
+	}
+	if len(ran) != 1 || ran[0] != "apt-get -s -o Debug::NoLocking=true upgrade --with-new-pkgs" {
+		t.Fatalf("%q", ran)
+	}
+}

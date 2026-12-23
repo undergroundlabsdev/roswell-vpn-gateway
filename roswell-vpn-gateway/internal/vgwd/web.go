@@ -50,7 +50,7 @@ type webPart struct{ cert, key []byte }
 
 // p256Warning says why a CA key on ECDSA P-256 is a risk for a web
 // certificate (D346). A warning, not a refusal.
-const p256Warning = "Chrome and Edge plan to stop trusting CA keys on ECDSA P-256 from 2027-03-15, and do not say whether CAs of your own are spared; a CA with an ECDSA P-384 key avoids it"
+const p256Warning = "Chrome and Edge plan to stop their trust in CA keys on ECDSA P-256 from 2027-03-15. They do not say if this also applies to your own CAs. A CA with an ECDSA P-384 key prevents this problem"
 
 // webChain finds the CAs the gateway holds above a certificate, nearest
 // first: its own CAs and the trusted ones, matched by name and signature.
@@ -110,9 +110,9 @@ func (d *daemon) webPEM(sn *pkistore.Snapshot, name string, mldsaKey bool) (webP
 	case !c.HasKey:
 		return webPart{}, fmt.Errorf("certificate %q has no private key here", name)
 	case mldsaKey && pki.MLDSALevel(c.Cert.PublicKey) == 0:
-		return webPart{}, fmt.Errorf("certificate %q has an %s key, not an ML-DSA one", name, pki.PublicKeyType(c.Cert.PublicKey))
+		return webPart{}, fmt.Errorf("certificate %q has an %s key, not an ML-DSA key", name, pki.PublicKeyType(c.Cert.PublicKey))
 	case !mldsaKey && pki.PostQuantum(c.Cert.PublicKey):
-		return webPart{}, fmt.Errorf("certificate %q has an %s key: browsers that do not offer ML-DSA could not use it; choose it as the ML-DSA certificate", name, pki.PublicKeyType(c.Cert.PublicKey))
+		return webPart{}, fmt.Errorf("certificate %q has an %s key. Browsers that do not offer ML-DSA cannot use it. Select it as the ML-DSA certificate", name, pki.PublicKeyType(c.Cert.PublicKey))
 	}
 	raw, err := os.ReadFile(d.pki.KeyPath(name))
 	if err != nil {
@@ -123,7 +123,7 @@ func (d *daemon) webPEM(sn *pkistore.Snapshot, name string, mldsaKey bool) (webP
 		return webPart{}, fmt.Errorf("the key of %q: %w", name, err)
 	}
 	if !pki.KeyMatches(c.Cert, key) {
-		return webPart{}, fmt.Errorf("the key of %q is not its certificate's", name)
+		return webPart{}, fmt.Errorf("the key of %q does not match its certificate", name)
 	}
 	keyPEM, err := pki.KeyPEM(key)
 	if err != nil {

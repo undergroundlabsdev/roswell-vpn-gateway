@@ -15,12 +15,12 @@ var builtinBFD = []struct {
 	name, comment string
 	tx, rx, mult  int64
 }{
-	{"Standard", "300 ms x 3: FRR, Arista EOS, AWS Direct Connect, Azure ExpressRoute; recommended by Juniper", 300, 300, 3},
-	{"Check-Point", "300 ms x 10: default of Check Point Gaia", 300, 300, 10},
-	{"Cisco-NX-OS", "50 ms x 3: default of Cisco NX-OS, single hop", 50, 50, 3},
-	{"Cisco-NX-OS-Multihop", "250 ms x 3: default of Cisco NX-OS, multihop", 250, 250, 3},
-	{"FortiGate", "250 ms x 3: default of Fortinet FortiOS", 250, 250, 3},
-	{"Google-Cloud", "1000 ms x 5: default of Google Cloud Router", 1000, 1000, 5},
+	{"Standard", "300 ms x 3: FRR, Arista EOS, AWS Direct Connect, Azure ExpressRoute. Juniper recommends it", 300, 300, 3},
+	{"Check-Point", "300 ms x 10: the default of Check Point Gaia", 300, 300, 10},
+	{"Cisco-NX-OS", "50 ms x 3: the default of Cisco NX-OS, single hop", 50, 50, 3},
+	{"Cisco-NX-OS-Multihop", "250 ms x 3: the default of Cisco NX-OS, multihop", 250, 250, 3},
+	{"FortiGate", "250 ms x 3: the default of Fortinet FortiOS", 250, 250, 3},
+	{"Google-Cloud", "1000 ms x 5: the default of Google Cloud Router", 1000, 1000, 5},
 	{"Palo-Alto", "1000 ms x 3: the default profile of Palo Alto PAN-OS", 1000, 1000, 3},
 }
 

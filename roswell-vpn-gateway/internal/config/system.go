@@ -179,7 +179,7 @@ func (c *Config) validateSystem(ps *problems) {
 	}
 	const where = "Management"
 	if s.Hostname != "" && !validHostName(s.Hostname, true) {
-		ps.add(where, "host name %q: lower-case letters, digits and dashes, 63 at most, without a domain", s.Hostname)
+		ps.add(where, "host name %q: use up to 63 lower-case letters, digits and dashes, without a domain", s.Hostname)
 	}
 	var nets []netip.Prefix
 	seen := map[string]bool{}
@@ -187,10 +187,10 @@ func (c *Config) validateSystem(ps *problems) {
 	labels := map[string]bool{}
 	for _, p := range s.Ports {
 		if !reMgmtPort.MatchString(p.Label) {
-			ps.add(where, "%q is not the label of a further management interface (Mgmt-02, Mgmt-03, ...)", p.Label)
+			ps.add(where, "%q is not the label of a second or later management interface (Mgmt-02, Mgmt-03, ...)", p.Label)
 		}
 		if labels[p.Label] {
-			ps.add(where, "interface %s is listed twice", p.Label)
+			ps.add(where, "interface %s is in the list two times", p.Label)
 		}
 		labels[p.Label] = true
 		all = append(all, p.Addresses...)
@@ -216,7 +216,7 @@ func (c *Config) validateSystem(ps *problems) {
 		open = open || s.Allows(p.Label, ServiceHTTPS) || s.Allows(p.Label, ServiceSSH)
 	}
 	if !open {
-		ps.add(where, "no management interface answers HTTPS or SSH: the gateway could not be administered any more")
+		ps.add(where, "no management interface answers HTTPS or SSH. With this configuration, no admin can manage the gateway")
 	}
 	for _, a := range all {
 		p, err := netip.ParsePrefix(a)
@@ -229,7 +229,7 @@ func (c *Config) validateSystem(ps *problems) {
 		case p.Addr().Is4() && p.Bits() < 31 && (p.Addr() == p.Masked().Addr() || isBroadcast(p)):
 			ps.add(where, "address %s is the network or broadcast address of its subnet", a)
 		case seen[p.String()]:
-			ps.add(where, "address %s is listed twice", a)
+			ps.add(where, "address %s is in the list two times", a)
 		}
 		seen[p.String()] = true
 		nets = append(nets, p.Masked())
@@ -256,7 +256,7 @@ func (c *Config) validateSystem(ps *problems) {
 			continue
 		}
 		if fam[a.Is4()]++; fam[a.Is4()] > 1 {
-			ps.add(where, "more than one default route for one address family")
+			ps.add(where, "there is more than one default route for one address family")
 		}
 		if !a.IsLinkLocalUnicast() && !inNets(a) {
 			ps.add(where, "default route %s is not in a subnet of the management interface", g)
@@ -265,14 +265,14 @@ func (c *Config) validateSystem(ps *problems) {
 	for _, r := range s.StaticRoutes {
 		p, err := netip.ParsePrefix(r.Destination)
 		if err != nil {
-			ps.add(where, "static route %q: the destination is a network with its prefix length, such as 10.20.0.0/16", r.Destination)
+			ps.add(where, "static route %q: the destination must be a network with its prefix length, such as 10.20.0.0/16", r.Destination)
 			continue
 		}
 		if p.Bits() == 0 {
-			ps.add(where, "static route %s: a default route is set as the default route, not here", r.Destination)
+			ps.add(where, "static route %s: set a default route as the default route, not here", r.Destination)
 		}
 		if p != p.Masked() {
-			ps.add(where, "static route %s: the destination has host bits set; did you mean %s?", r.Destination, p.Masked())
+			ps.add(where, "static route %s: the destination has host bits set. Did you mean %s?", r.Destination, p.Masked())
 		}
 		g, err := ParseAddr(r.Gateway)
 		switch {
@@ -285,7 +285,7 @@ func (c *Config) validateSystem(ps *problems) {
 		}
 	}
 	if len(s.DNSServers) > 3 {
-		ps.add(where, "at most three name servers are used")
+		ps.add(where, "the gateway uses a maximum of three name servers")
 	}
 	for _, d := range s.DNSServers {
 		if a, err := ParseNameServer(d); err != nil || a.IsUnspecified() {
@@ -293,7 +293,7 @@ func (c *Config) validateSystem(ps *problems) {
 		}
 	}
 	if len(s.DNSSearch) > 6 {
-		ps.add(where, "at most six search domains are used")
+		ps.add(where, "the gateway uses a maximum of six search domains")
 	}
 	for _, d := range s.DNSSearch {
 		if !validHostName(d, false) {

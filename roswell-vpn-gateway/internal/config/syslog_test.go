@@ -32,7 +32,7 @@ syslog:
 	}
 	for text, want := range map[string]string{
 		"syslog:\n  enabled: true\n": "no server",
-		"syslog:\n  enabled: true\n  servers:\n    - address: a.test\n      trusted_ca: x\n    - address: b.test\n      trusted_ca: x\n    - address: c.test\n      trusted_ca: x\n": "at most two servers",
+		"syslog:\n  enabled: true\n  servers:\n    - address: a.test\n      trusted_ca: x\n    - address: b.test\n      trusted_ca: x\n    - address: c.test\n      trusted_ca: x\n": "the maximum is two servers",
 		"syslog:\n  enabled: true\n  servers:\n    - address: a.test\n":                                          "a trusted CA",
 		"syslog:\n  enabled: true\n  servers:\n    - address: a.test\n      transport: smtp\n":                   "tls, tcp or udp",
 		"syslog:\n  enabled: true\n  servers:\n    - address: \"a b\"\n      transport: tcp\n":                   "not an address or a host name",

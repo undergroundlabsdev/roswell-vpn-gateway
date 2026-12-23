@@ -26,13 +26,13 @@ func (c *Config) SameTypedSecrets() []string {
 	var out []string
 	for i := range c.VPNConnections {
 		if a := c.VPNConnections[i].Auth; same(a.PSK, a.PeerPSK) {
-			out = append(out, "VPN Connection "+c.VPNConnections[i].Name+": the two pre-shared keys are the same; give one key")
+			out = append(out, "VPN Connection "+c.VPNConnections[i].Name+": the two pre-shared keys are the same. Give only one key")
 		}
 	}
 	if c.SNMP != nil {
 		for _, u := range c.SNMP.Users {
 			if same(u.AuthPassword, u.PrivacyPassword) {
-				out = append(out, "SNMP user "+u.Name+": the authentication and the privacy passphrase must differ")
+				out = append(out, "SNMP user "+u.Name+": the authentication passphrase and the privacy passphrase must be different")
 			}
 		}
 	}
@@ -46,10 +46,10 @@ func (c *Config) ShortTypedSecrets() []string {
 	var out []string
 	if a := c.AdminAuth; a != nil {
 		if a.RADIUS != nil && ShortSecret(a.RADIUS.Secret) {
-			out = append(out, "RADIUS authentication: a new shared secret has at least 16 characters, best random ones")
+			out = append(out, "RADIUS authentication: a new shared secret must have at least 16 characters. Random characters are best")
 		}
 		if a.TACACS != nil && ShortSecret(a.TACACS.Secret) {
-			out = append(out, "TACACS+ authentication: a new shared key has at least 16 characters, best random ones")
+			out = append(out, "TACACS+ authentication: a new shared key must have at least 16 characters. Random characters are best")
 		}
 	}
 	return out
@@ -57,7 +57,7 @@ func (c *Config) ShortTypedSecrets() []string {
 
 // NotShown stands at the end of a configuration text that was given to a
 // role below superuser.
-const NotShown = "# admin_authentication (LDAP, RADIUS and TACACS+) is a superuser's to see and set, and not\n# shown here. What is set stays as it is when this text is saved.\n"
+const NotShown = "# Only a superuser can see and set admin_authentication (LDAP, RADIUS and TACACS+).\n# It is not shown here. When you save this text, its settings do not change.\n"
 
 // TextFor is the configuration as text for an admin: the secrets as the
 // placeholder, and below superuser without admin_authentication, where
@@ -83,7 +83,7 @@ func (c *Config) TextFor(superuser bool) (string, error) {
 func (c *Config) KeepSuperuserParts(cand *Config) []string {
 	var parts []string
 	if c.AdminAuth != nil {
-		parts = append(parts, "LDAP, RADIUS and TACACS+ authentication: leave admin_authentication out of the text, what is set stays")
+		parts = append(parts, "LDAP, RADIUS and TACACS+ authentication: do not put admin_authentication in the text. Its settings do not change")
 	}
 	c.AdminAuth = cand.AdminAuth
 	was := cand.Redact()

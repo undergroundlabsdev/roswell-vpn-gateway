@@ -18,7 +18,7 @@ import (
 func ParseAddr(s string) (netip.Addr, error) {
 	a, err := netip.ParseAddr(s)
 	if err == nil && a.Zone() != "" {
-		return netip.Addr{}, errors.New("an address is written without a zone")
+		return netip.Addr{}, errors.New("write the address without a zone")
 	}
 	return a, err
 }

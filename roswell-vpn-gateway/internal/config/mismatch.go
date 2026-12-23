@@ -111,7 +111,7 @@ func (c *Config) Strangers(others ...string) (strangers []GatewaySummary, own bo
 // gateway owns something already, or from is not in the configuration.
 func (c *Config) TakeOver(from string) (*Config, error) {
 	if c.origin == nil || c.gateway == "" {
-		return nil, fmt.Errorf("the configuration has no gateways to choose from")
+		return nil, fmt.Errorf("the configuration has no gateways to select from")
 	}
 	if from == c.gateway {
 		return nil, fmt.Errorf("that is this gateway already")
@@ -125,11 +125,11 @@ func (c *Config) TakeOver(from string) (*Config, error) {
 		return nil, err
 	}
 	if s.section(c.gateway).owns() {
-		return nil, fmt.Errorf("this gateway has values of its own in the configuration already; they would be lost")
+		return nil, fmt.Errorf("this gateway already has its own values in the configuration. If the gateway continues, these values will be lost")
 	}
 	g := s.section(from)
 	if !g.owns() {
-		return nil, fmt.Errorf("the configuration holds nothing of gateway %s", from)
+		return nil, fmt.Errorf("the configuration has no values of gateway %s", from)
 	}
 	// This gateway's empty section, if it has one, makes way.
 	kept := s.Gateways[:0]

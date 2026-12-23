@@ -114,7 +114,7 @@ func (s *Store) Files() (map[string][]byte, error) {
 		}
 	}
 	if total > MaxBytes || len(out) > MaxFiles {
-		return out, fmt.Errorf("the PKI is too large to be synchronised (%d files, %d bytes; at most %d files and %d bytes)", len(out), total, MaxFiles, MaxBytes)
+		return out, fmt.Errorf("the PKI is too large to synchronize: %d files and %d bytes. The maximum is %d files and %d bytes", len(out), total, MaxFiles, MaxBytes)
 	}
 	return out, nil
 }
@@ -242,23 +242,23 @@ func (s *Store) Raise(n int) error {
 // it: every path below one of the known parts, made of plain names.
 func Check(files map[string][]byte) error {
 	if len(files) > MaxFiles {
-		return fmt.Errorf("%d files; at most %d", len(files), MaxFiles)
+		return fmt.Errorf("%d files. The maximum is %d", len(files), MaxFiles)
 	}
 	total := 0
 	for name, b := range files {
 		parts := strings.Split(name, "/")
 		if len(parts) < 2 || len(parts) > maxDepth || !tops[parts[0]] {
-			return fmt.Errorf("%q is not a place in the PKI", name)
+			return fmt.Errorf("%q is not a location in the PKI", name)
 		}
 		for _, p := range parts {
 			if !reElem.MatchString(p) {
-				return fmt.Errorf("%q is not a name the PKI uses", name)
+				return fmt.Errorf("%q is not a name that the PKI uses", name)
 			}
 		}
 		total += len(b)
 	}
 	if total > MaxBytes {
-		return fmt.Errorf("%d bytes; at most %d", total, MaxBytes)
+		return fmt.Errorf("%d bytes. The maximum is %d", total, MaxBytes)
 	}
 	// No name may be both a file and a directory.
 	for name := range files {

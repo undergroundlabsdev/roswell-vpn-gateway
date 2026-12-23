@@ -19,7 +19,7 @@ func TestAnAddressWithAZoneIsRefused(t *testing.T) {
 	for name, c := range map[string]struct{ text, want string }{
 		"gateway of an Outside interface": {strings.Replace(good, "gateways: [192.0.2.254]", "gateways: ["+evil+"]", 1), "is not an IP address"},
 		"gateway of a static route":       {strings.Replace(good, "    static_routes:\n", "    static_routes:\n      - {destination: \"fd00:9::/64\", next_hop: ip, interface: IN-0001, gateway: "+evil+"}\n", 1), "is not an IP address"},
-		"peer address":                    {v6, "is neither an IP address, a host name nor an address object"},
+		"peer address":                    {v6, "is not an IP address, a host name or an address object"},
 		"address object":                  {object, "is not an address"},
 		"BGP neighbor":                    {strings.Replace(withBGP, "address: 10.99.0.1,", "address: "+evil+",", 1), "the address is not an IP address"},
 	} {

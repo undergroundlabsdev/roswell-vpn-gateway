@@ -30,7 +30,7 @@ func TestAListOfThePKIHasOneLineForEach(t *testing.T) {
 	for what, req := range map[string]control.Request{"a CA": {Sub: control.PKICACreate, Name: "a", CN: evil}, "a certificate": {Sub: control.PKIIssue, Name: "b", CA: "vpn-ca", CN: evil},
 		"a certificate's names": {Sub: control.PKIIssue, Name: "c", CA: "vpn-ca", SANs: []string{"ok.example", evil}}} {
 		req.Root = true
-		if r := d.handlePKI(req); r.OK || !strings.Contains(r.Error, "characters that are not for names") || strings.ContainsAny(r.Error, "\n\x1b") {
+		if r := d.handlePKI(req); r.OK || !strings.Contains(r.Error, "characters that a name cannot have") || strings.ContainsAny(r.Error, "\n\x1b") {
 			t.Errorf("%s: %+v", what, r)
 		}
 	}

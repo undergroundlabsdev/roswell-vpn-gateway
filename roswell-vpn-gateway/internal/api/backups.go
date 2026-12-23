@@ -78,11 +78,11 @@ func (s *Server) backupsPut(w http.ResponseWriter, r *http.Request, sess *sessio
 			in.Passphrase = c.Backups.Passphrase
 		}
 		if in.Passphrase == "" {
-			reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{"Backups: enter the passphrase; none is known"}})
+			reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{"Backups: type the passphrase. The gateway does not have it"}})
 			return
 		}
 	}
-	if (entered || !in.SameDestination(c.Backups)) && !s.proven(w, sess, req.Password, "where the backups go, or their passphrase, changes") {
+	if (entered || !in.SameDestination(c.Backups)) && !s.proven(w, sess, req.Password, "the destination of the backups or their passphrase changes") {
 		return
 	}
 	c.Backups, c.Typed = &in, entered
@@ -103,13 +103,13 @@ func (s *Server) proven(w http.ResponseWriter, sess *session, password, why stri
 		return false
 	}
 	if sess.source == "" {
-		if !s.ownProven(w, sess, password, why, http.StatusForbidden, "password", "the password of your account is not right") {
+		if !s.ownProven(w, sess, password, why, http.StatusForbidden, "password", "the password of your account is not correct") {
 			return false
 		}
 	} else if !s.provenOutside(sess, password) {
 		s.sourceFailed(sess.limitKey)
 		audit(sess.name, sess.from, "the password typed again was not right (%s)", why)
-		fail(w, http.StatusForbidden, "password", "the password of your account is not right")
+		fail(w, http.StatusForbidden, "password", "the password of your account is not correct")
 		return false
 	}
 	return true
@@ -216,7 +216,7 @@ func (s *Server) backupsAct(w http.ResponseWriter, r *http.Request, sess *sessio
 	resp, err := s.Backend(req)
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 	case resp.Error != "":
 		reply(w, http.StatusOK, map[string]any{"ok": false, "message": resp.Error})
 	default:

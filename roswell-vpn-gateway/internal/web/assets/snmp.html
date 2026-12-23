@@ -1,23 +1,25 @@
 {{template "top" .}}
 {{template "mgmttabs" .}}
-<p class="lead">Read-only monitoring of this gateway by a network management system. SNMP version 3 only, with every user authenticated and encrypted; nothing can be changed through it.</p>
+<p class="lead">With SNMP, a network management system can monitor this gateway. SNMP gives read-only access: nobody can change a setting through it. The gateway uses only SNMP version 3. It authenticates and encrypts all SNMP users.</p>
 {{with .SNMP}}
 <form method="post" action="/management/snmp" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <fieldset>
     <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Administrative State</strong></span></label>
-    <p class="hint">Beside the system and its interfaces, the routing daemon shows what its SNMP module has: the BGP neighbors with their state, and little of OSPF. Enabling or disabling SNMP restarts the routing daemons once: BGP and OSPF sessions drop for a few seconds. It answers on the management interfaces that are open to SNMP (the IP Address tab, the interface's page), to the managers below, and to nobody else.</p>
+    <p class="hint">SNMP shows the system and its interfaces. The routing daemon also shows the data of its SNMP module: the BGP neighbors with their state, and a small part of OSPF. When you enable or disable SNMP, the routing daemons restart one time. The BGP and OSPF sessions then stop for a few seconds. SNMP answers only on the management interfaces that are open to SNMP (on the IP Address tab, on the page of the interface). It answers only to the managers below.</p>
     <label for="contact">Contact</label>
     <input id="contact" name="contact" type="text" maxlength="120" value="{{.Contact}}"{{if not $.CanWrite}} readonly{{end}}>
+    <p class="hint">Optional. The person or team to contact about this gateway. The monitoring system can read this text (sysContact).</p>
     <label for="location">Location</label>
     <input id="location" name="location" type="text" maxlength="120" value="{{.Location}}"{{if not $.CanWrite}} readonly{{end}}>
+    <p class="hint">Optional. The place of this gateway, for example a building and a room. The monitoring system can read this text (sysLocation).</p>
   </fieldset>
   <fieldset><legend>Managers</legend>
     {{listbox "managers" "" .Managers $.CanWrite}}
-    <p class="hint">The monitoring systems that may ask: an address such as 10.1.2.3, or a network such as 10.1.2.0/24. IPv4 and IPv6.</p>
+    <p class="hint">Type the monitoring systems that can send requests. Type an address (for example 10.1.2.3) or a network (for example 10.1.2.0/24). You can use IPv4 and IPv6.</p>
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on every member of a cluster.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit.</p>{{end}}
 </form>
 <div class="card flush">
   <h2>Users</h2>
@@ -26,7 +28,7 @@
     <tbody>{{range .Users}}
       <tr><td>{{if $.CanWrite}}<a href="/management/snmp/user?name={{.Name}}"><strong>{{.Name}}</strong></a>{{else}}<strong>{{.Name}}</strong>{{end}}</td><td>{{.AuthText}}</td><td>{{.PrivacyText}}</td><td>{{.Comment}}</td></tr>{{end}}
     </tbody></table></div>
-  {{else}}<div class="empty"><strong>No SNMP user.</strong>SNMP cannot be enabled without one.</div>{{end}}
+  {{else}}<div class="empty"><strong>No SNMP user.</strong>You cannot enable SNMP if there is no SNMP user.</div>{{end}}
   {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/management/snmp/user?new=1">Add User</a></div>{{end}}
 </div>
 {{end}}

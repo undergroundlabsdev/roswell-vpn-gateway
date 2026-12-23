@@ -140,7 +140,7 @@ func (n *newlyRevoked) why(sn *pkistore.Snapshot, v *config.VPNConnection, sa pl
 	case n.known && has(n.good):
 		return ""
 	}
-	return "CA " + n.name + " revoked a certificate, and which one this peer showed cannot be told: a peer that is still accepted comes back"
+	return "CA " + n.name + " revoked a certificate, and the gateway cannot tell which certificate this peer showed. If the peer is still accepted, it connects again"
 }
 
 // names reports whether a VPN Connection names a certificate that is now
@@ -187,7 +187,7 @@ func (d *daemon) closeRevoked(was map[string]map[string]bool) []string {
 		v := &running.VPNConnections[i]
 		for j := range news {
 			if v.Auth.Peer.Method == "certificate" && v.Auth.Peer.Cert != "" && news[j].names(sn, v) {
-				say("VPN Connection %s names this very certificate (%s) as its peer's: it is accepted there, revoked or not, until the VPN Connection is changed or disabled", v.Name, v.Auth.Peer.Cert)
+				say("VPN Connection %s names this certificate (%s) as the certificate of its peer. The VPN Connection accepts the certificate, also when it is revoked, until you change or disable the VPN Connection", v.Name, v.Auth.Peer.Cert)
 			}
 		}
 	}

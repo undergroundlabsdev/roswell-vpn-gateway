@@ -105,7 +105,7 @@ func (s *Server) radiusPut(w http.ResponseWriter, r *http.Request, sess *session
 		if c.AdminAuth != nil && c.AdminAuth.RADIUS != nil && c.AdminAuth.RADIUS.SameDestination(&n) {
 			n.Secret = c.AdminAuth.RADIUS.Secret
 		} else if len(n.Servers) > 0 {
-			fail(w, http.StatusUnprocessableEntity, "secret_needed", "enter the shared secret again: the servers changed")
+			fail(w, http.StatusUnprocessableEntity, "secret_needed", "type the shared secret again, because the servers changed")
 			return
 		}
 	}
@@ -139,7 +139,7 @@ func (s *Server) radiusTest(w http.ResponseWriter, r *http.Request, sess *sessio
 		fail(w, http.StatusBadGateway, "backend", err.Error())
 		return
 	case a.RADIUS == nil || len(a.RADIUS.Servers) == 0 || a.RADIUS.Secret == "":
-		reply(w, http.StatusOK, map[string]any{"ok": false, "message": "Save a server and the shared secret first."})
+		reply(w, http.StatusOK, map[string]any{"ok": false, "message": "First, save a server and the shared secret."})
 		return
 	}
 	name := strings.ToLower(strings.TrimSpace(req.Name))
@@ -152,17 +152,17 @@ func (s *Server) radiusTest(w http.ResponseWriter, r *http.Request, sess *sessio
 	var un *radiusauth.Unreachable
 	switch {
 	case errors.As(err, &un):
-		out["message"] = "The server could not be asked: " + un.Detail
+		out["message"] = "The gateway could not ask the server: " + un.Detail
 	case err != nil:
-		out["message"] = "Not accepted: " + why
+		out["message"] = "The server did not accept the login: " + why
 	default:
 		role := radiusRole(a.RADIUS, res)
 		out["role"] = role
 		if role == "" {
-			out["message"] = "Accepted, but with no value of the role attribute that gives a role: this admin could not log in."
+			out["message"] = "The server accepted the login, but with no value of the role attribute that gives a role. This admin cannot log in."
 		}
 		if acct, gerr := s.Accounts.Get(name); gerr == nil && acct.Source == "" {
-			out["message"] = "The gateway has an account of its own named " + name + ": that one is used at login, and the server is not asked."
+			out["message"] = "The gateway has its own account with the name " + name + ". The gateway uses that account at login and does not ask the server."
 		}
 	}
 	reply(w, http.StatusOK, out)

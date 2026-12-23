@@ -460,7 +460,7 @@ func TestAWrongPasswordIsRefusedAndCounted(t *testing.T) {
 	for i := 0; i < EnrolAttempts; i++ {
 		b := newGateway(t, "gw2", "wrong password here")
 		err := joinTo(addr, JoinCode(certA), b)
-		if err == nil || !strings.Contains(err.Error(), "one-time password does not match") {
+		if err == nil || !strings.Contains(err.Error(), "one-time password is not correct") {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 		if _, _, idB := b.keypair(t); identity.Fingerprint(idB.CA) == identity.Fingerprint(idA.CA) {
@@ -511,7 +511,7 @@ func TestTheNewMemberChecksTheFingerprintFirst(t *testing.T) {
 		got <- &m
 	})
 	err := joinTo(addr, JoinCode(certA), newGateway(t, "gw2", "correct horse battery"))
-	if err == nil || !strings.Contains(err.Error(), "not the one typed") {
+	if err == nil || !strings.Contains(err.Error(), "which is not the fingerprint that you typed") {
 		t.Fatalf("%v", err)
 	}
 	if m := <-got; m != nil && len(m.Proof) > 0 {
@@ -551,7 +551,7 @@ func TestGatewaysThatDoNotFitAreToldWhy(t *testing.T) {
 		want   string
 	}{
 		"release": {func(a, b *gateway) { b.release = "1.1.0" }, "different software releases (1.0.0 here, 1.1.0 there)"},
-		"fips":    {func(a, b *gateway) { a.fips = true }, "FIPS mode differs (on here, off there)"},
+		"fips":    {func(a, b *gateway) { a.fips = true }, "the FIPS mode is different on the two gateways (on here, off there)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, b := newGateway(t, "gw1", "correct horse battery"), newGateway(t, "gw2", "correct horse battery")
@@ -858,7 +858,7 @@ func TestTheLengthOfTheOneTimePassword(t *testing.T) {
 			t.Errorf("%q (%d characters): %v", pw, len([]rune(pw)), err)
 		}
 	}
-	if err := PasswordOK("short"); err == nil || !strings.Contains(err.Error(), "8 to 32 characters; this one has 5") {
+	if err := PasswordOK("short"); err == nil || !strings.Contains(err.Error(), "8 to 32 characters. This password has 5") {
 		t.Errorf("%v", err)
 	}
 }
@@ -1178,5 +1178,30 @@ func TestAMemberFetchesThePicturesItLacks(t *testing.T) {
 	}
 	if w, _ := a.AssetsWanted(); len(w) != 1 || w[0] != "cc" {
 		t.Errorf("still wanted: %q", w)
+	}
+}
+
+// A refusal must never read as a success. The members, vgw and the web
+// interface count a result that starts with "applied" (configuration) or
+// "taken" (certificates, accounts) as taken; a member that refuses with a
+// reason that starts so (it applied the configuration but could not
+// store it) was counted as one that took it.
+func TestARefusalNeverReadsAsTaken(t *testing.T) {
+	for _, reason := range []string{
+		"applied on gw2, but it could not be stored: disk full",
+		"taken on gw2, but it could not be stored",
+		"Applied, but not stored",
+		"it has problems on gw2",
+	} {
+		for _, rel := range [][2]string{{"", ""}, {"1.12.1", "1.12.0"}} {
+			got := notTaken(Info{Release: rel[0]}, Info{Release: rel[1]}, reason)
+			low := strings.ToLower(got)
+			if strings.HasPrefix(low, "applied") || strings.HasPrefix(low, "taken") {
+				t.Errorf("refusal %q is reported as %q, which reads as taken", reason, got)
+			}
+			if !strings.Contains(got, reason) {
+				t.Errorf("refusal %q is reported as %q, without its reason", reason, got)
+			}
+		}
 	}
 }

@@ -157,7 +157,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 			}
 			_ = writeFileAtomic(hosts, []byte(strings.Join(lines, "\n")), 0o644)
 		}
-		say("host name set to %s (was %s)", s.Hostname, now)
+		say("the host name is set to %s (it was %s)", s.Hostname, now)
 	}
 
 	// Addresses: the new ones first, then the ones that are no longer
@@ -181,7 +181,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 				if _, err := l.run(ctx, "ip", "addr", "add", a.String(), "dev", port); err != nil {
 					return notes, fmt.Errorf("management address %s: %w", a, err)
 				}
-				say("management address %s added on %s", a, port)
+				say("management address %s is added on %s", a, port)
 			}
 		}
 		for _, a := range have {
@@ -189,7 +189,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 				if _, err := l.run(ctx, "ip", "addr", "del", a.String(), "dev", port); err != nil {
 					return notes, fmt.Errorf("management address %s: %w", a, err)
 				}
-				say("management address %s removed from %s", a, port)
+				say("management address %s is removed from %s", a, port)
 			}
 		}
 	}
@@ -219,7 +219,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 				if _, err := l.run(ctx, "ip", "addr", "add", a.String(), "dev", m.Port); err != nil {
 					return notes, fmt.Errorf("management address %s: %w", a, err)
 				}
-				say("management address %s added on %s", a, m.Port)
+				say("management address %s is added on %s", a, m.Port)
 			}
 		}
 		for _, h := range have {
@@ -229,7 +229,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 			}
 			if !wanted {
 				if _, err := l.run(ctx, "ip", "addr", "del", h.String(), "dev", m.Port); err == nil {
-					say("management address %s removed from %s", h, m.Port)
+					say("management address %s is removed from %s", h, m.Port)
 				}
 			}
 		}
@@ -266,14 +266,14 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 			if r.Gateway == g.String() {
 				same = true
 			} else if _, err := l.run(ctx, "ip", fam, "route", "del", "default", "via", r.Gateway, "dev", port); err == nil {
-				say("default route by %s removed", r.Gateway)
+				say("the default route through %s is removed", r.Gateway)
 			}
 		}
 		if !same {
 			if _, err := l.run(ctx, "ip", fam, "route", "replace", "default", "via", g.String(), "dev", devFor(g), "proto", "static"); err != nil {
 				return notes, fmt.Errorf("default route by %s: %w", g, err)
 			}
-			say("default route by %s", g)
+			say("the default route goes through %s", g)
 		}
 	}
 
@@ -304,7 +304,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 				fam = "-6"
 			}
 			if _, err := l.run(ctx, "ip", fam, "route", "del", d); err == nil {
-				say("static route %s removed", d)
+				say("static route %s is removed", d)
 			}
 		}
 	}
@@ -317,14 +317,14 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 	if len(s.DNS)+len(s.Search) > 0 {
 		path := filepath.Join(l.SysRoot, "etc", "resolv.conf")
 		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			say("name servers not set: %s is a link, so another program writes it", path)
+			say("the name servers are not set, because %s is a link that a different program writes", path)
 		} else {
 			old, _ := os.ReadFile(path)
 			if text := ResolvConf(string(old), s); text != string(old) {
 				if err := writeFileAtomic(path, []byte(text), 0o644); err != nil {
 					return notes, fmt.Errorf("name servers: %w", err)
 				}
-				say("name servers and search domains written")
+				say("the name servers and search domains are written")
 			}
 		}
 	}
@@ -339,7 +339,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 		}
 		switch {
 		case !ok:
-			say("the operating system's network configuration does not use %s for %s: the gateway sets the management addresses again each time it starts", path, port)
+			say("the network configuration of the operating system does not use %s for %s. The gateway sets the management addresses again each time that it starts", path, port)
 		case text != string(old):
 			if _, err := os.Stat(path + ".pre-roswell"); err != nil {
 				_ = os.WriteFile(path+".pre-roswell", old, 0o644)
@@ -347,7 +347,7 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 			if err := writeFileAtomic(path, []byte(text), 0o644); err != nil {
 				return notes, fmt.Errorf("%s: %w", path, err)
 			}
-			say("%s written for the next start", path)
+			say("%s is written for the next start", path)
 		}
 	}
 	return notes, nil

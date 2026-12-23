@@ -35,7 +35,7 @@ func (l *Linux) AllowedPeer(apiUID uint32) func(net.Conn) error {
 			return err
 		}
 		if uid != 0 && uid != apiUID {
-			return fmt.Errorf("this process may not talk to vgwd")
+			return fmt.Errorf("this process cannot connect to vgwd")
 		}
 		return nil
 	}

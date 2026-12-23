@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>BGP Peer Profiles</h1>
-  <p class="lead">Settings that BGP neighbors share, in any Virtual Router and on every member of a cluster. A neighbor that names a profile inherits what it does not set itself.</p></div></div>
+  <p class="lead">A peer profile has settings that BGP neighbors share, in all Virtual Routers and on all members of a cluster. If a neighbor names a profile, the neighbor gets each setting from the profile that it does not set itself.</p></div></div>
 {{template "notes" .}}
 <div class="card flush">
   {{if .Net.PeerProfiles}}<div class="scroll"><table>

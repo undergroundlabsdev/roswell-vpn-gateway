@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Changes</h1>
-  <p class="lead">Changes since the last commit. None takes effect until you commit.</p></div></div>
+  <p class="lead">Changes since the last commit. No change takes effect until you commit.</p></div></div>
 {{template "notes" .}}
 {{if .AskPassword}}<form method="post" action="{{.AskPassword}}" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="password">Password of your account</label>
@@ -14,12 +14,12 @@
     <form method="post" action="/discard"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="danger small" type="submit">Discard</button></form>
     <form method="post" action="/commit"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Commit</button></form>{{end}}
   </div>
-  <p class="muted small empty">Lines in green are added, lines in red removed. Pre-shared keys are never shown.</p>
-  {{if not .Changed}}<p class="note">No line of the text differs. What changed is not in it: a key or password was typed, which is never shown{{if ne .Role "superuser"}}, or a superuser changed where admins are known (LDAP, RADIUS, TACACS+){{end}}.</p>{{end}}
+  <p class="muted small empty">Lines in green are added. Lines in red are removed. The page never shows pre-shared keys.</p>
+  {{if not .Changed}}<p class="note">No line of the text is different. The change is not in the text. Somebody typed a key or a password, and the page never shows these{{if ne .Role "superuser"}}. Or a superuser changed the servers that know the admins (LDAP, RADIUS, TACACS+){{end}}.</p>{{end}}
   <pre class="diff">{{range .Diff}}<span class="{{.Class}}">{{.Mark}} {{.Text}}</span>{{end}}</pre>
 </div>
 {{else}}
 <div class="card"><div class="state up">Everything is committed.</div>
-  <p class="muted gap-top">The running configuration is exactly what the pages show. Change something and it will appear here before it takes effect.</p></div>
+  <p class="muted gap-top">The running configuration is the same as the configuration on the pages. If you change a setting, the change is shown here before it takes effect.</p></div>
 {{end}}
 {{template "bottom" .}}

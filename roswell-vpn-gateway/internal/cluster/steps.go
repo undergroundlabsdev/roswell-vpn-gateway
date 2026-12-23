@@ -37,7 +37,7 @@ func SendUsedCodes(addrs []string, own tls.Certificate, ca *x509.Certificate, pe
 		return err
 	}
 	cfg := clientConfig(own, ca, peerUUID)
-	last := errors.New("no address of the other member is known")
+	last := errors.New("the address of the other member is not known")
 	for _, a := range Order(addrs) {
 		answered, err := usedCodesOver(netip.AddrPortFrom(a, Port).String(), cfg, me, used)
 		if err == nil || answered {
@@ -68,7 +68,7 @@ func usedCodesOver(target string, cfg *tls.Config, me Info, used []UsedCode) (an
 		return hello.Kind == kindRefused, err
 	}
 	if hello.Info == nil {
-		return true, errors.New("the other member said nothing about itself")
+		return true, errors.New("the other member did not send data about itself")
 	}
 	if err := compatible(hello.Channel, me, *hello.Info); err != nil {
 		return true, err

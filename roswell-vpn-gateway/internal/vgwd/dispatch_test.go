@@ -135,7 +135,7 @@ func TestTheClusterSocketAnswersOnlyItsQuestions(t *testing.T) {
 	if r := c.fromProcess(control.Request{Op: control.OpCommit}); r.OK || !strings.Contains(r.Error, "cluster channel only") {
 		t.Errorf("a commit on the cluster socket: %+v", r)
 	}
-	if r := c.fromProcess(control.Request{Op: control.OpCluster, Sub: "rm -rf"}); r.OK || !strings.Contains(r.Error, "is not something the cluster channel may ask") {
+	if r := c.fromProcess(control.Request{Op: control.OpCluster, Sub: "rm -rf"}); r.OK || !strings.Contains(r.Error, "is not a request that the cluster channel can make") {
 		t.Errorf("an unknown question: %+v", r)
 	}
 	for a := range askClustered {
@@ -165,7 +165,7 @@ func TestTheCAKeyOnlyInTheHourAfterAJoin(t *testing.T) {
 		t.Error("the member that joined gave out the CA key")
 	}
 	save(cluster.State{Mode: cluster.ModeClustered, Established: true, CAKeyUntil: time.Now().Add(-time.Second).Unix()})
-	if r := ask(); r.OK || !strings.Contains(r.Error, "only in the hour after it joined") {
+	if r := ask(); r.OK || !strings.Contains(r.Error, "only in the first hour after it joined") {
 		t.Errorf("after the hour: %+v", r)
 	}
 	save(cluster.State{Mode: cluster.ModeClustered, Established: true, CAKeyUntil: time.Now().Add(time.Hour).Unix()})
@@ -197,7 +197,7 @@ func TestABundleByItsFileIsRootsOnly(t *testing.T) {
 	d := &daemon{lx: &platform.Linux{StateDir: t.TempDir()}}
 	for _, sub := range []string{"export", "import", "show"} {
 		r := d.opBundle(control.Request{Op: control.OpBundle, Sub: sub, Name: "/etc/shadow", Text: "passphrase"}, nil)
-		if r.OK || !strings.Contains(r.Error, "for root on the console only") {
+		if r.OK || !strings.Contains(r.Error, "only root on the console can use a bundle from its file on the gateway") {
 			t.Errorf("%s by vgw-api: %+v", sub, r)
 		}
 	}

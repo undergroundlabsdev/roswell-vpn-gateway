@@ -615,7 +615,7 @@ type Form struct {
 const Esc = "esc"
 
 // DefaultFooter is the foot of a form with fields.
-const DefaultFooter = "Tab/Down: next   Shift+Tab/Up: back   Enter: choose   Esc: previous screen"
+const DefaultFooter = "Tab/Down: next   Shift+Tab/Up: back   Enter: select   Esc: previous screen"
 
 func (f *Form) usable(i int) bool {
 	return i >= 0 && i < len(f.Widgets) && f.Widgets[i].Visible() && f.Widgets[i].Focusable()

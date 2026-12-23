@@ -347,7 +347,7 @@ func (e *Engine) BGPClear(ctx context.Context, c *config.Config, vr, neighbor, w
 		return fmt.Errorf("BGP is not running in %s", vr)
 	}
 	if what != platform.BGPClearIn && what != platform.BGPClearOut && what != platform.BGPClearSession {
-		return fmt.Errorf("%q is not something to do with a BGP session", what)
+		return fmt.Errorf("%q is not an action for a BGP session", what)
 	}
 	addr, err := netip.ParseAddr(neighbor)
 	if err != nil {

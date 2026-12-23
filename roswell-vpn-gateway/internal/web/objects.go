@@ -229,7 +229,7 @@ func (s *Server) profilesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Prof = s.loadProfiles(tok, &p, kind)
-	if n := map[string]string{"saved": "Saved to the candidate.", "deleted": "Removed from the candidate."}[r.URL.Query().Get("done")]; n != "" {
+	if n := map[string]string{"saved": "The change is saved to the candidate configuration.", "deleted": "The profile is removed from the candidate configuration."}[r.URL.Query().Get("done")]; n != "" {
 		p.Notice = n
 	}
 	s.render(w, http.StatusOK, "profiles.html", p)
@@ -360,7 +360,7 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request) {
 				taken = taken || (kind == "ipsec" && x.Name == name)
 			}
 			if taken {
-				p.Error = "There is a profile named " + name + " already. Give this one a name of its own."
+				p.Error = "A profile with the name " + name + " exists already. Give this profile a different name."
 				again()
 				return
 			}
@@ -379,7 +379,7 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request) {
 		}
 		again()
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 	}
 }
 

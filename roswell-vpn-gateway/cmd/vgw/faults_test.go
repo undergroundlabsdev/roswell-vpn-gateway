@@ -115,7 +115,7 @@ func TestEditKeepsTheText(t *testing.T) {
 	// text was made from is said, and loading it all the same not proposed.
 	refuse, outdated = "somebody else changed the configuration meanwhile (alice), so nothing was saved", true
 	rc, _, errs = capture(t, "", "edit")
-	if kept = left(); rc != 1 || len(kept) != 1 || !strings.Contains(errs, "(alice)") || !strings.Contains(errs, "run \"vgw edit\" again") || strings.Contains(errs, "vgw load") {
+	if kept = left(); rc != 1 || len(kept) != 1 || !strings.Contains(errs, "(alice)") || !strings.Contains(errs, "Run \"vgw edit\" again") || strings.Contains(errs, "vgw load") {
 		t.Fatalf("exit %d, kept %v\n%s", rc, kept, errs)
 	}
 	if last := (*asked)[len(*asked)-1]; last.Op != control.OpLoad || last.Base != 7 {
@@ -139,7 +139,7 @@ func TestWhenALabelTakesEffect(t *testing.T) {
 		t.Errorf("IN-0003: %s", out)
 	}
 	for _, l := range strings.Split(usage, "\n") {
-		if strings.Contains(l, "vgw label clear") && (strings.Contains(l, "next commit") || !strings.Contains(l, "at once")) {
+		if strings.Contains(l, "vgw label clear") && (strings.Contains(l, "next commit") || !strings.Contains(l, "immediately")) {
 			t.Errorf("the usage text: %s", l)
 		}
 	}

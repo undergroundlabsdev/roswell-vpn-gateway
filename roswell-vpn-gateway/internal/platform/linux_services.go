@@ -59,7 +59,7 @@ func (l *Linux) OnlyUID(uid uint32) func(net.Conn) error {
 			return err
 		}
 		if got != uid {
-			return fmt.Errorf("this process may not use this socket")
+			return fmt.Errorf("this process cannot use this socket")
 		}
 		return nil
 	}

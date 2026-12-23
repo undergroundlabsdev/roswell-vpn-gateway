@@ -122,7 +122,7 @@ func Seal(p Payload, pass string) ([]byte, error) {
 
 // ErrOpen is what a wrong passphrase and a changed file both give: the two
 // cannot be told apart.
-var ErrOpen = errors.New("the bundle does not open: the passphrase is wrong, or the file was changed or is damaged")
+var ErrOpen = errors.New("the bundle does not open. The passphrase is wrong, or the file was changed or is damaged")
 
 // Open reads a bundle.
 func Open(data []byte, pass string) (*Payload, error) {
@@ -135,14 +135,14 @@ func Open(data []byte, pass string) (*Payload, error) {
 	rest := data[len(magic):]
 	nl := bytes.IndexByte(rest, '\n')
 	if nl < 0 {
-		return nil, errors.New("the file is not a whole gateway bundle")
+		return nil, errors.New("the file is not a complete gateway bundle")
 	}
 	var h header
 	if err := json.Unmarshal(rest[:nl], &h); err != nil {
-		return nil, errors.New("the file is not a whole gateway bundle")
+		return nil, errors.New("the file is not a complete gateway bundle")
 	}
 	if h.KDF != "pbkdf2-hmac-sha512" || h.Rounds < 100000 || h.Rounds > 10000000 || len(h.Salt) < 16 || len(h.Nonce) != 12 {
-		return nil, errors.New("the gateway bundle is of a form this release does not read")
+		return nil, errors.New("the gateway bundle has a format that this release cannot read")
 	}
 	head, sealed := data[:len(magic)+nl+1], rest[nl+1:]
 	k, err := key(pass, h)
@@ -163,10 +163,10 @@ func Open(data []byte, pass string) (*Payload, error) {
 	}
 	var p Payload
 	if err := json.Unmarshal(plain, &p); err != nil {
-		return nil, fmt.Errorf("the gateway bundle was opened and is not understood: %w", err)
+		return nil, fmt.Errorf("the gateway bundle was opened, but its content cannot be read: %w", err)
 	}
 	if p.Version != Version {
-		return nil, fmt.Errorf("the gateway bundle has content of version %d; this release reads version %d", p.Version, Version)
+		return nil, fmt.Errorf("the gateway bundle has content of version %d. This release reads version %d", p.Version, Version)
 	}
 	return &p, nil
 }

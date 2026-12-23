@@ -51,17 +51,17 @@ snmp:
 	}
 	// What is wrong, in words.
 	for bad, want := range map[string]string{
-		"{enabled: true, managers: [10.0.0.1]}":                                                        "enabled without a user",
-		"{enabled: true, users: [{name: a, auth_password: authpass-1, privacy_password: privpass-1}]}": "enabled without a manager",
+		"{enabled: true, managers: [10.0.0.1]}":                                                        "it is enabled, but it has no user",
+		"{enabled: true, users: [{name: a, auth_password: authpass-1, privacy_password: privpass-1}]}": "it is enabled, but it has no manager",
 		"{users: [{name: a, auth_password: short, privacy_password: privpass-1}]}":                     "8 to 64 characters",
 		"{users: [{name: a, auth_password: 'with \"quote1', privacy_password: privpass-1}]}":           "8 to 64 characters",
 		"{users: [{name: a, auth_password: 'two words', privacy_password: privpass-1}]}":               "8 to 64 characters",
 		"{users: [{name: a, auth: md5, auth_password: authpass-1, privacy_password: privpass-1}]}":     "sha256, sha384 or sha512",
 		"{users: [{name: a, privacy: des, auth_password: authpass-1, privacy_password: privpass-1}]}":  "aes128 or aes256",
-		"{users: [{name: 'a b', auth_password: authpass-1, privacy_password: privpass-1}]}":            "must begin with a letter",
-		"{managers: [10.0.0.1/8]}":                  "did you mean 10.0.0.0/8",
+		"{users: [{name: 'a b', auth_password: authpass-1, privacy_password: privpass-1}]}":            "must start with a letter",
+		"{managers: [10.0.0.1/8]}":                  "Did you mean 10.0.0.0/8?",
 		"{managers: [monitor.example]}":             "is not an address or a network",
-		"{location: \"here\\nrocommunity public\"}": "the location may have",
+		"{location: \"here\\nrocommunity public\"}": "the location can have",
 	} {
 		c, err := config.Parse([]byte("schema_version: 1\nsnmp: " + bad + "\n"))
 		if err != nil {

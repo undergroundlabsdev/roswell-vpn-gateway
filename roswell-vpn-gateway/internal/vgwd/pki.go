@@ -53,7 +53,7 @@ func (d *daemon) trustedCA(name string) ([]byte, error) {
 	}
 	a := sn.Anchor(name)
 	if a == nil || a.Cert == nil {
-		return nil, fmt.Errorf("no trusted CA %q", name)
+		return nil, fmt.Errorf("there is no trusted CA %q", name)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.Cert.Raw}), nil
 }
@@ -132,12 +132,12 @@ func checkMLDSAPeer(sn *pkistore.Snapshot, c *config.Config, v *config.VPNConnec
 	cnsa2 := c.IKE(v.IKEProfile).CNSA2()
 	need, words := 44, "ML-DSA"
 	if cnsa2 {
-		need, words = 87, "ML-DSA-87 (IKE Crypto Profile "+v.IKEProfile+" is a CNSA 2.0 one)"
+		need, words = 87, "ML-DSA-87 (IKE Crypto Profile "+v.IKEProfile+" is a CNSA 2.0 profile)"
 	}
 	var out []string
 	check := func(what string, pub crypto.PublicKey) {
 		if l := pki.MLDSALevel(pub); l < need {
-			out = append(out, where+fmt.Sprintf("its own certificate is ML-DSA, so the peer must sign with %s, but %s has an %s key: no peer it vouches for would be accepted", words, what, pki.PublicKeyType(pub)))
+			out = append(out, where+fmt.Sprintf("its own certificate is ML-DSA, thus the peer must sign with %s. But %s has an %s key, thus the gateway will accept no peer that it signed", words, what, pki.PublicKeyType(pub)))
 		}
 	}
 	if a := sn.Anchor(v.Auth.Peer.CA); a != nil && a.Cert != nil {
@@ -183,7 +183,7 @@ func (d *daemon) checkPKI(c *config.Config) []string {
 			case cert == nil || cert.Cert == nil:
 				out = append(out, where+fmt.Sprintf("certificate %q is not in the PKI", v.Auth.Local.Cert))
 			case !cert.HasKey:
-				out = append(out, where+fmt.Sprintf("certificate %q has no private key here, so this gateway cannot use it as its own", v.Auth.Local.Cert))
+				out = append(out, where+fmt.Sprintf("certificate %q has no private key here, thus this gateway cannot use it as its own", v.Auth.Local.Cert))
 			default:
 				// The ID the gateway announces must be in its certificate;
 				// otherwise charon announces the certificate's subject
@@ -194,7 +194,7 @@ func (d *daemon) checkPKI(c *config.Config) []string {
 				}
 				if !pki.HasIdentity(cert.Cert, id) {
 					names := append([]string{pki.DN(cert.Cert.RawSubject)}, pki.SANs(cert.Cert)...)
-					out = append(out, where+fmt.Sprintf("the local ID %q is not in certificate %q; set local_id to one of: %s",
+					out = append(out, where+fmt.Sprintf("the local ID %q is not in certificate %q. Set local_id to one of these: %s",
 						id, v.Auth.Local.Cert, strings.Join(names, " | ")))
 				}
 				if d.now().After(cert.Cert.NotAfter) {
@@ -215,7 +215,7 @@ func (d *daemon) checkPKI(c *config.Config) []string {
 		// An IKE_AUTH message with an ML-DSA-87 certificate is about 12 KB:
 		// it crosses the network only in IKE fragments (D345).
 		if usesMLDSA(sn, v) && !fragments(c, v.IKEProfile) {
-			out = append(out, where+fmt.Sprintf("its ML-DSA certificates make IKE messages of about 12 KB, which need fragmentation: turn on Fragmentation in IKE Crypto Profile %s", v.IKEProfile))
+			out = append(out, where+fmt.Sprintf("its ML-DSA certificates make IKE messages of about 12 KB. These messages must be fragmented. Turn on Fragmentation in IKE Crypto Profile %s", v.IKEProfile))
 		}
 		out = append(out, checkMLDSAPeer(sn, c, v)...)
 	}
@@ -284,7 +284,7 @@ func (d *daemon) deletePKI(kind, name string) error {
 			}
 			// A certificate of a web interface stays while it is chosen (D346).
 			if users := c.WebUsers(name); !trustedCA && len(users) > 0 {
-				return fmt.Errorf("%s is in use by %s%s: choose another under Management, Web Certificate", name, strings.Join(users, ", "), from.what)
+				return fmt.Errorf("%s is in use by %s%s. Select a different certificate under Management, Web Certificate", name, strings.Join(users, ", "), from.what)
 			}
 		}
 		return nil
@@ -311,7 +311,7 @@ func (d *daemon) deletePKI(kind, name string) error {
 			}
 		}
 		if len(issued) > 0 {
-			return fmt.Errorf("%s issued %s, still on this gateway; delete those first", name, strings.Join(issued, ", "))
+			return fmt.Errorf("%s issued %s, which are still on this gateway. Delete them first", name, strings.Join(issued, ", "))
 		}
 		// Its trusted copy goes with it.
 		if err := inUse(true); err != nil {
@@ -324,14 +324,14 @@ func (d *daemon) deletePKI(kind, name string) error {
 			return fmt.Errorf("there is no trusted CA %s", name)
 		}
 		if a.OurCA {
-			return fmt.Errorf("%s is a CA of this gateway; delete it under Certificate Authorities", name)
+			return fmt.Errorf("%s is a CA of this gateway. Delete it under Certificate Authorities", name)
 		}
 		if err := inUse(true); err != nil {
 			return err
 		}
 		_, err = d.pki.DeleteAnchor(name)
 	default:
-		return fmt.Errorf("say what %s is: a certificate, a CA or a trusted CA", name)
+		return fmt.Errorf("give the type of %s: a certificate, a CA or a trusted CA", name)
 	}
 	return err
 }
@@ -357,14 +357,14 @@ func (d *daemon) superusersCA(req control.Request) string {
 	for _, get := range []func() (*config.Config, error){d.store.Running, d.store.Candidate} {
 		c, err := get()
 		if err != nil {
-			return "which CA LDAP authentication trusts could not be read: " + err.Error()
+			return "the gateway could not read which CA LDAP authentication trusts: " + err.Error()
 		}
 		for _, view := range c.EveryView() {
 			if view.AdminAuth == nil || view.AdminAuth.LDAP == nil {
 				continue
 			}
 			if a := sn.Anchor(view.AdminAuth.LDAP.TrustedCA); a != nil && a.Cert != nil && sn.Below(ca.Cert, a.Cert) {
-				return fmt.Sprintf("CA %s vouches for the servers of LDAP authentication, which say who is an admin: only a superuser signs or issues certificates with it", req.CA)
+				return fmt.Sprintf("CA %s is the trusted CA of the LDAP authentication servers, and these servers tell who is an admin. Only a superuser can sign or issue certificates with this CA", req.CA)
 			}
 		}
 	}
@@ -379,7 +379,7 @@ func keyTypeHelp(asked string) string {
 	for _, k := range pki.Offered {
 		names = append(names, string(k))
 	}
-	return fmt.Sprintf("there is no key type %q: choose %s", asked, strings.Join(names, ", "))
+	return fmt.Sprintf("there is no key type %q. Select %s", asked, strings.Join(names, ", "))
 }
 
 // reloadCreds applies the running configuration again when it uses
@@ -430,7 +430,7 @@ func (d *daemon) handlePKI(req control.Request) control.Response {
 	// later (D363).
 	for _, s := range append([]string{req.CN}, req.SANs...) {
 		if !plain.Is(s) {
-			return fail("the name %q has characters that are not for names, such as a line end", s)
+			return fail("the name %q has characters that a name cannot have, such as a line end", s)
 		}
 	}
 	done := func(text string, err error) control.Response {
@@ -578,7 +578,7 @@ func (d *daemon) handlePKI(req control.Request) control.Response {
 
 	case control.PKISign:
 		if req.CA == "" {
-			return fail("say which CA of this gateway signs the request")
+			return fail("give the CA of this gateway that signs the request")
 		}
 		if why := d.superusersCA(req); why != "" {
 			return fail("%s", why)
@@ -594,7 +594,7 @@ func (d *daemon) handlePKI(req control.Request) control.Response {
 
 	case control.PKIRevoke:
 		if req.CA == "" {
-			return fail("say which CA of this gateway issued the certificate")
+			return fail("give the CA of this gateway that issued the certificate")
 		}
 		was := d.revoked()
 		// Asked for again, a revocation closes what is still up.

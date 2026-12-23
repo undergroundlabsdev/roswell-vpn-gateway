@@ -94,38 +94,38 @@ func (c *Config) validateBackups(ps *problems) {
 		ps.add(where, "the server %q is not an address or a host name", b.Server)
 	}
 	if b.Port < 0 || b.Port > 65535 {
-		ps.add(where, "the port is a number from 1 to 65535")
+		ps.add(where, "the port must be a number from 1 to 65535")
 	}
 	if !backupUser.MatchString(b.User) {
-		ps.add(where, "the user may have up to 64 letters, digits and . _ -")
+		ps.add(where, "the user can have up to 64 letters, digits and . _ -")
 	}
 	if !backupDir.MatchString(b.Directory) {
-		ps.add(where, "the directory may have up to 200 letters, digits, spaces and . _ / ~ + @ = , -")
+		ps.add(where, "the directory can have up to 200 letters, digits, spaces and . _ / ~ + @ = , -")
 	}
 	if b.HostKey == "" {
-		ps.add(where, "the server's key is not pinned yet: read it from the server and check it")
+		ps.add(where, "the key of the server is not pinned. Read the key from the server and make sure that it is correct")
 	} else if !HostKeyLine(b.HostKey) {
-		ps.add(where, "the server's key is not a public key as OpenSSH writes it (ssh-ed25519 AAAA...)")
+		ps.add(where, "the key of the server is not a public key in the OpenSSH format (ssh-ed25519 AAAA...)")
 	}
 	switch b.Schedule {
 	case BackupDaily:
 	case BackupWeekly:
 		if !has(Weekdays, b.Weekday) {
-			ps.add(where, "a weekly backup needs its weekday, monday to sunday")
+			ps.add(where, "a weekly backup must have a day of the week, monday to sunday")
 		}
 	default:
-		ps.add(where, "the schedule is daily or weekly")
+		ps.add(where, "the schedule must be daily or weekly")
 	}
 	if !backupTime.MatchString(b.Time) {
-		ps.add(where, "the time is HH:MM, 00:00 to 23:59")
+		ps.add(where, "the time must be HH:MM, 00:00 to 23:59")
 	}
 	switch {
 	case b.Passphrase == Redacted:
 		// The placeholder of a view is never a passphrase: the bundles
 		// would be sealed with a word everybody knows.
-		ps.add(where, "enter the passphrase; none is known")
+		ps.add(where, "type the passphrase. The gateway does not have it")
 	case len(b.Passphrase) < 12:
-		ps.add(where, "the passphrase needs at least 12 characters")
+		ps.add(where, "the passphrase must have at least 12 characters")
 	}
 }
 

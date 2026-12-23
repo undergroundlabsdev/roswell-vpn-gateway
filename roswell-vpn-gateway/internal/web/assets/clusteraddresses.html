@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Cluster Addresses</h1>
-  <p class="lead">Addresses that belong to the cluster, not to either member. One member holds them all; when it fails, the other takes them within seconds. A VPN Connection whose Local Address is a cluster address is a Failover tunnel: one tunnel, up on the member that holds the addresses.</p></div></div>
+  <p class="lead">Addresses that belong to the cluster, not to one member. One member has all of these addresses. If that member fails, the other member takes them in a few seconds. If the Local Address of a VPN Connection is a cluster address, the VPN Connection is a Failover tunnel. A Failover tunnel is one tunnel. It is up on the member that has the addresses.</p></div></div>
 {{template "notes" .}}
 {{with .ClusterAddr}}
 {{if .Role}}<div class="card">
@@ -8,7 +8,7 @@
   <p><span class="state {{if eq .Role "active"}}up{{else}}disabled{{end}}">{{.RoleText}}</span></p>
   {{if and (eq .Role "active") $.CanWrite (not .PreferredHere)}}<form method="post" action="/interfaces/cluster"><input type="hidden" name="csrf" value="{{$.CSRF}}">
     <div class="actions"><button class="quiet" type="submit" name="action" value="release">Hand over to the other member</button></div>
-    <p class="hint">At once, not through a commit. The Failover tunnels are negotiated anew from the other member: a break of a second or two.</p></form>{{end}}
+    <p class="hint">This occurs immediately, not through a commit. The other member negotiates the Failover tunnels again. Traffic stops for one or two seconds.</p></form>{{end}}
   {{if .Tunnels}}<p class="muted small">Failover VPN Connections: {{range $i, $t := .Tunnels}}{{if $i}}, {{end}}<a href="/vpn/edit?name={{$t}}">{{$t}}</a>{{end}}</p>{{end}}
 </div>{{end}}
 <form method="post" action="/interfaces/cluster" autocomplete="off">
@@ -23,23 +23,23 @@
           <td><input type="text" name="v4-{{.Label}}" value="{{.V4}}" aria-label="IPv4 cluster address of {{.Label}}"{{if not $.CanWrite}} readonly{{end}}></td>
           <td><input type="text" name="v6-{{.Label}}" value="{{.V6}}" aria-label="IPv6 cluster address of {{.Label}}"{{if not $.CanWrite}} readonly{{end}}></td></tr>{{end}}
       </tbody></table></div>
-    <p class="muted small pad">Each with its prefix length. At least one Outside interface needs one: the members watch each other there, so both need an address of their own on it, in the same network. A cluster address on an Inside interface moves with the others and gives the hosts behind the cluster one gateway address.</p>
+    <p class="muted small pad">Type each address with its prefix length. At least one Outside interface must have a cluster address. The members monitor each other on that interface. Thus each member must have its own address on that interface, in the same network. A cluster address on an Inside interface moves with the other cluster addresses. It gives the hosts behind the cluster one gateway address.</p>
   </div>
   <fieldset><legend>VRRP</legend>
     <div class="grid">
       <div><label for="vrid">Virtual Router ID</label>
         <input id="vrid" name="vrid" type="text" inputmode="numeric" value="{{.VRID}}"{{if not $.CanWrite}} readonly{{end}}>
-        <p class="hint">Range: 1 to 255. It must differ from that of any other VRRP router on the same Outside networks.</p></div>
+        <p class="hint">Range: 1 to 255. It must be different from the ID of each other VRRP router on the same Outside networks.</p></div>
       {{if gt (len .Members) 1}}{{$pref := .Preferred}}<div><label for="preferred">Preferred Member</label>
         <div class="row"><select id="preferred" name="preferred" data-seg{{if not $.CanWrite}} disabled{{end}}>
           <option value=""{{if not $pref}} selected{{end}}>None</option>
           {{range .Members}}<option value="{{.UUID}}"{{if eq .UUID $pref}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></div>
-        <p class="hint">None: the addresses stay where a failure moved them. A preferred member takes them back a minute after it returns; the Failover tunnels are then negotiated anew a second time.</p></div>{{end}}
+        <p class="hint">None: after a failure, the addresses stay on the member that has them. A preferred member takes the addresses back one minute after it is available again. Then the Failover tunnels are negotiated again a second time.</p></div>{{end}}
     </div>
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
-  <p class="muted small gap-top">Saved to the candidate. Takes effect when committed, on both members.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on the two members when you commit.</p>{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

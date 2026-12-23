@@ -30,7 +30,7 @@ func webView(which string) (*config.Config, int) {
 	}
 	c, err := config.ParseFor([]byte(resp.Text), resp.Gateway, resp.GatewayName)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vgw: the", which, "configuration cannot be read:", err)
+		fmt.Fprintln(os.Stderr, "vgw: cannot read the", which, "configuration:", err)
 		return nil, 1
 	}
 	c.Base = resp.CandidateRevision
@@ -38,7 +38,7 @@ func webView(which string) (*config.Config, int) {
 }
 
 func webWords(w *config.WebCertificates) (string, string) {
-	classical, pq := "the gateway's own (made at install)", "none"
+	classical, pq := "the gateway's own (made when the gateway was installed)", "none"
 	if w != nil && w.Classical != "" {
 		classical = w.Classical
 	}
@@ -64,11 +64,12 @@ func webCertCmd(args []string) int {
 		fmt.Printf("Classical certificate:      %s\n", classical)
 		fmt.Printf("Post-quantum (ML-DSA):      %s\n", pq)
 		if c, p := webWords(cand.Web); c != classical || p != pq {
-			fmt.Printf("In the candidate, to commit: %s; ML-DSA: %s\n", c, p)
+			fmt.Printf("In the candidate, not committed: %s, ML-DSA: %s\n", c, p)
 		}
-		fmt.Println("Browsers that offer ML-DSA get the ML-DSA certificate; every other browser gets the classical one.")
-		fmt.Println("They get it whether or not they trust its CA (OpenSSL 3.5, and so curl, offers ML-DSA by default; Chrome 150 and later may):")
-		fmt.Println("install the ML-DSA CA on the admins' machines before choosing an ML-DSA certificate, or they get a certificate error.")
+		fmt.Println("Browsers that offer ML-DSA get the ML-DSA certificate. All other browsers get the classical certificate.")
+		fmt.Println("Browsers that offer ML-DSA get it also if they do not trust its CA. OpenSSL 3.5 (and thus curl) offers")
+		fmt.Println("ML-DSA by default. Chrome 150 and later can also offer it. Before you select an ML-DSA certificate,")
+		fmt.Println("install the ML-DSA CA on the machines of the admins. If you do not, they get a certificate error.")
 		if resp, _ := call(control.Request{Op: control.OpPKI, Sub: control.PKIList}, time.Minute); resp != nil {
 			for _, it := range resp.PKI {
 				if it.Kind == control.PKIKindCert && it.WebWarning != "" && (run.Web != nil && (it.Name == run.Web.Classical || it.Name == run.Web.MLDSA) ||
@@ -122,12 +123,12 @@ func webCertCmd(args []string) int {
 			return rc
 		}
 		if resp.Error == "" && len(resp.Problems) > 0 {
-			fmt.Fprintln(os.Stderr, "Saved in the candidate, but it has problems and cannot be committed yet:")
+			fmt.Fprintln(os.Stderr, "The change is saved in the candidate. The candidate has problems, so you cannot commit it yet:")
 		}
-		done := "Saved in the candidate. \"vgw commit\" applies it: the web server then starts again with the new certificates."
+		done := "The change is saved in the candidate. To commit it, use \"vgw commit\". The web server then restarts with the new certificates."
 		if w.MLDSA != "" {
 			// Chosen by what a browser supports, not by what it trusts (D346).
-			done += "\nBrowsers that offer ML-DSA get " + w.MLDSA + " whether or not they trust its CA: install that CA on the admins' machines before you commit, or they get a certificate error."
+			done += "\nBrowsers that offer ML-DSA get " + w.MLDSA + " also if they do not trust its CA. Before you commit, install that CA on the machines of the admins. If you do not, they get a certificate error."
 		}
 		return finish(resp, done)
 	}

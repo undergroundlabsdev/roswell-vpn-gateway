@@ -110,7 +110,7 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 		for _, k := range pki.Offered {
 			names = append(names, string(k))
 		}
-		fail(w, http.StatusBadRequest, "refused", "the key type is one of "+strings.Join(names, ", ")+", for a CA or a certificate the gateway makes")
+		fail(w, http.StatusBadRequest, "refused", "the key type must be one of "+strings.Join(names, ", ")+" for a CA or a certificate that the gateway makes")
 		return
 	}
 	// What claims to be a certificate, a key or a revocation list must
@@ -118,18 +118,18 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 	switch sub {
 	case control.PKIImportCert, control.PKIImportPeer, control.PKIImportTrust:
 		if _, err := pki.ParseCerts([]byte(req.PEM)); err != nil {
-			fail(w, http.StatusBadRequest, "refused", "that is not a certificate in PEM form")
+			fail(w, http.StatusBadRequest, "refused", "that is not a certificate in PEM format")
 			return
 		}
 		if sub == control.PKIImportCert {
 			if _, err := pki.ParseKey([]byte(req.KeyPEM)); err != nil {
-				fail(w, http.StatusBadRequest, "refused", "that is not a private key in PEM form (a key protected by a passphrase must be decrypted first)")
+				fail(w, http.StatusBadRequest, "refused", "that is not a private key in PEM format. If the key has a passphrase, decrypt it first")
 				return
 			}
 		}
 	case control.PKISign:
 		if _, err := pki.ParseCSR([]byte(req.PEM)); err != nil {
-			fail(w, http.StatusBadRequest, "refused", "that is not a certificate request (CSR) in PEM form, or its signature does not hold")
+			fail(w, http.StatusBadRequest, "refused", "that is not a certificate request (CSR) in PEM format, or its signature is not valid")
 			return
 		}
 	case control.PKIImportCRL:
@@ -145,7 +145,7 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request, sess *session) 
 	resp, err := s.Backend(control.Request{By: sess.name, Role: sess.role, Op: control.OpPKI, Sub: sub, Which: which, Name: req.Name, CA: req.CA, CN: req.CN,
 		SANs: req.SANs, PEM: req.PEM, KeyPEM: req.KeyPEM, KeyType: req.KeyType})
 	if err != nil {
-		fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+		fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 		return
 	}
 	if resp.Error != "" {
@@ -247,10 +247,10 @@ func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request, sess *sess
 	// alone to do (D363): whoever holds a stolen one could otherwise give
 	// its account a password they know, or make themselves another, and
 	// pass every check that asks the password again.
-	why := map[string]string{"create": "an account is added", "password": "an account gets another password", "role": "an account gets another role",
-		"reset-mfa": "the two-step login of an account is taken away", "allow": "an admin of a server outside the gateway is allowed"}[req.Action]
+	why := map[string]string{"create": "an account is added", "password": "an account gets a different password", "role": "an account gets a different role",
+		"reset-mfa": "the second factor of an account is removed", "allow": "an admin of a server outside the gateway gets permission to log in"}[req.Action]
 	if req.Action == "password" && req.Name == sess.name && sess.source == "" {
-		fail(w, http.StatusBadRequest, "refused", "your own password is changed with your present one, under \"Your password\" (POST /api/v1/password)")
+		fail(w, http.StatusBadRequest, "refused", "to change your own password, use \"Your password\" (POST /api/v1/password) and type your current password")
 		return
 	}
 	if why != "" && !s.proven(w, sess, req.OwnPassword, why) {
@@ -341,7 +341,7 @@ func (s *Server) ownPassword(w http.ResponseWriter, r *http.Request, sess *sessi
 		accountError(w, err)
 		return
 	}
-	if !s.ownProven(w, sess, req.Old, "a new password of their own", http.StatusUnauthorized, "refused", "the present password is not right") {
+	if !s.ownProven(w, sess, req.Old, "a new password of their own", http.StatusUnauthorized, "refused", "the current password is not correct") {
 		return
 	}
 	done, ok := s.hashTurn(w, sess.limitKey)

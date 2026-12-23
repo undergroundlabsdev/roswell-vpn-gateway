@@ -139,7 +139,7 @@ func (a *accountsSync) fromAPI(req control.Request) control.Response {
 	}
 	var r control.AccountsReport
 	if err := json.Unmarshal([]byte(req.Text), &r); err != nil {
-		return fail("accounts report not understood: %v", err)
+		return fail("the gateway did not understand the accounts report: %v", err)
 	}
 	if r.Keys == nil {
 		r.Keys = []byte("[]")
@@ -165,7 +165,7 @@ func (a *accountsSync) fromAPI(req control.Request) control.Response {
 		case !in.handed && in.over != "" && in.over != cluster.AccountsKeysHash(r.Data, r.Keys):
 			// Changed here since it was decided: the next visit, which this
 			// change brings about, sees both (D364).
-			in.done <- errors.New("this member's accounts have just changed")
+			in.done <- errors.New("the accounts of this member changed a moment ago")
 			a.in = nil
 		case !in.handed:
 			in.handed = true
@@ -216,7 +216,7 @@ func (a *accountsSync) out(atLeast int, withKeys bool) (cluster.AccountsBundle, 
 	a.mu.Unlock()
 	tr, _, empty, fresh := a.record(withKeys)
 	if !fresh {
-		return cluster.AccountsBundle{}, errors.New("the web service on this member has not said what its accounts are")
+		return cluster.AccountsBundle{}, errors.New("the web service on this member did not tell its accounts yet")
 	}
 	b := cluster.AccountsBundle{Data: data, WithKeys: withKeys}
 	if withKeys {
@@ -264,7 +264,7 @@ func (a *accountsSync) take(b cluster.AccountsBundle) (string, error) {
 		ok = st.Hash == st.Synced || b.WithKeys && b.Synced == st.Hash
 	}
 	if !ok && !forced {
-		return "", errors.New("this member's accounts have changed since the two held the same; choose on the Cluster page which stay")
+		return "", errors.New("the accounts of this member changed after the two members had the same accounts. On the Cluster page, select the accounts that stay")
 	}
 	if forced && !b.Merge {
 		in.over = "" // whatever is here goes
@@ -276,7 +276,7 @@ func (a *accountsSync) take(b cluster.AccountsBundle) (string, error) {
 	a.mu.Lock()
 	if a.in != nil {
 		a.mu.Unlock()
-		return "", errors.New("accounts from the other member are being taken already")
+		return "", errors.New("this member already receives accounts from the other member")
 	}
 	a.in = in
 	a.mu.Unlock()
@@ -292,7 +292,7 @@ func (a *accountsSync) take(b cluster.AccountsBundle) (string, error) {
 			a.in = nil
 		}
 		a.mu.Unlock()
-		return "", errors.New("the web service on this member did not take them in time")
+		return "", errors.New("the web service on this member did not accept them in time")
 	}
 }
 

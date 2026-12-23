@@ -82,7 +82,7 @@ func (s *Server) webCertPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate. Takes effect when committed: the web server then starts again with the new certificates, and you may need to reload the page."
+		p.Notice = "The change is saved to the candidate configuration. It takes effect when you commit. The web server then starts again with the new certificates. It is possible that you must reload the page."
 	}
 	p.WebCerts = s.webCertLoad(tok, &p, r)
 	s.render(w, http.StatusOK, "webcert.html", p)

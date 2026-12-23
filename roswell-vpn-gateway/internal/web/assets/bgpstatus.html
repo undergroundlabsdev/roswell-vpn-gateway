@@ -4,7 +4,7 @@
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/bgp?vr={{$vr}}">BGP</a> ›</p>
   <h1>BGP status of {{$vr}}</h1>
   <p class="lead">{{if .Running}}<span class="state up">running</span>{{else}}<span class="state disabled">not running</span>{{end}}
-    <span class="muted small">{{if .LocalAS}}AS {{.LocalAS}}{{end}}{{if .RouterID}} · router ID {{.RouterID}}{{end}} · {{.Up}} of {{len .Peers}} peers established · what is running now, not the candidate</span></p></div>
+    <span class="muted small">{{if .LocalAS}}AS {{.LocalAS}}{{end}}{{if .RouterID}} · router ID {{.RouterID}}{{end}} · {{.Up}} of {{len .Peers}} peers established · what runs now, not the candidate configuration</span></p></div>
   <a class="button small quiet" href="/routing/bgp/status?vr={{$vr}}&amp;tab={{$.Tab}}">Refresh</a></div>
 {{template "notes" $}}
 <nav class="tabs" aria-label="Parts of the BGP status">
@@ -31,8 +31,8 @@
 {{end}}
 {{if eq $.Tab "ipv4"}}
 <div class="card flush">
-  {{if .RoutesMore}}<p class="note warn">{{.RoutesMore}} more paths are not shown: a table is listed up to 2000 of them, with a share for each neighbor. A neighbor's own page has its number of prefixes; a prefix limit bounds what it may send.</p>{{end}}
-  {{$rs := .Of "ipv4"}}{{if $rs}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
+  {{if .RoutesMore}}<p class="note warn">{{.RoutesMore}} more paths are not shown. A table shows up to 2000 paths, with a part for each neighbor. The page of a neighbor shows its number of prefixes. A prefix limit sets the maximum that a neighbor can send.</p>{{end}}
+  {{$rs := .Of "ipv4"}}{{if $rs}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address or an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Path</th><th>Next hop</th><th>From</th><th>AS path</th><th>Origin</th><th class="num">Local preference</th><th class="num">MED</th><th class="num">Weight</th></tr></thead>
     <tbody>{{range $rs}}
@@ -48,8 +48,8 @@
 {{end}}
 {{if eq $.Tab "ipv6"}}
 <div class="card flush">
-  {{if .RoutesMore}}<p class="note warn">{{.RoutesMore}} more paths are not shown: a table is listed up to 2000 of them, with a share for each neighbor. A neighbor's own page has its number of prefixes; a prefix limit bounds what it may send.</p>{{end}}
-  {{$rs := .Of "ipv6"}}{{if $rs}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
+  {{if .RoutesMore}}<p class="note warn">{{.RoutesMore}} more paths are not shown. A table shows up to 2000 paths, with a part for each neighbor. The page of a neighbor shows its number of prefixes. A prefix limit sets the maximum that a neighbor can send.</p>{{end}}
+  {{$rs := .Of "ipv6"}}{{if $rs}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address or an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Path</th><th>Next hop</th><th>From</th><th>AS path</th><th>Origin</th><th class="num">Local preference</th><th class="num">MED</th><th class="num">Weight</th></tr></thead>
     <tbody>{{range $rs}}
@@ -67,7 +67,7 @@
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/bgp?vr={{$vr}}">BGP</a> › <a href="/routing/bgp/status?vr={{$vr}}">Status</a> ›</p>
   <h1>BGP peer {{$nb}}</h1>
   {{with .Peer}}<p class="lead"><span class="state {{.Class}}">{{.State}}</span>
-    <span class="muted small">{{if .Since}}for {{.Since}} · {{else if .Detail}}{{.Detail}} · {{end}}{{if .RemoteAS}}AS {{.RemoteAS}}, {{if .External}}external{{else}}internal{{end}} · {{end}}what is running now, not the candidate</span></p>{{end}}</div>
+    <span class="muted small">{{if .Since}}for {{.Since}} · {{else if .Detail}}{{.Detail}} · {{end}}{{if .RemoteAS}}AS {{.RemoteAS}}, {{if .External}}external{{else}}internal{{end}} · {{end}}what runs now, not the candidate configuration</span></p>{{end}}</div>
   <a class="button small quiet" href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;tab={{$.Tab}}">Refresh</a></div>
 {{template "notes" $}}
 {{if and $.CanWrite (not $.BGPAsk)}}{{with .Peer}}{{if .Found}}<form class="actions" method="post" action="/routing/bgp/status">
@@ -76,7 +76,7 @@
   <button class="small quiet" type="submit" name="action" value="out">Resend Routes Out</button>
   <a class="button small quiet" href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;ask=reset">Reset Session</a>
 </form>
-<p class="muted small">These act on the running gateway at once, not through the candidate.</p>{{end}}{{end}}{{end}}
+<p class="muted small">These buttons change the running gateway immediately. They do not go through the candidate configuration.</p>{{end}}{{end}}{{end}}
 <nav class="tabs" aria-label="Parts of the peer's status">
   <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;tab=summary"{{if eq $.Tab "summary"}} aria-current="page"{{end}}>Summary</a>
   <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes <span class="count">{{len .Accepted}}</span></a>
@@ -86,12 +86,12 @@
 </nav>
 {{if $.BGPAsk}}<form class="note warn" method="post" action="/routing/bgp/status">
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="neighbor" value="{{$nb}}">
-  <p><strong>Reset the session with {{$nb}}?</strong> Every route learned from it is withdrawn until the session is established again, usually within seconds. To apply a changed policy, Refresh Routes In or Resend Routes Out is enough and drops nothing.</p>
+  <p><strong>Reset the session with {{$nb}}?</strong> BGP withdraws every route learned from this neighbor until the session is established again. Usually, this takes some seconds. To use a changed policy, click Refresh Routes In or Resend Routes Out. These buttons do not drop routes.</p>
   <div class="actions"><button class="danger" type="submit" name="action" value="session">Reset Session</button>
     <a class="button quiet" href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}">Cancel</a></div>
 </form>{{end}}
 {{if eq $.Tab "summary"}}{{with .Peer}}
-{{if not .Found}}<p class="note warn">The routing daemon does not know this neighbor: BGP is not running in {{$vr}}, or the neighbor is disabled.</p>{{else}}
+{{if not .Found}}<p class="note warn">The routing daemon does not know this neighbor. BGP does not run in {{$vr}}, or the neighbor is disabled.</p>{{else}}
 <div class="card flush">
   <h2>Session</h2>
   <table class="facts"><tbody>
@@ -116,14 +116,14 @@
     <thead><tr><th>Address family</th><th class="num">Accepted</th><th class="num">Advertised</th></tr></thead>
     <tbody>{{range .Families}}<tr><td>{{.Family}}</td><td class="num">{{.Accepted}}</td><td class="num">{{.Sent}}</td></tr>{{end}}</tbody></table></div>
   <table class="facts"><tbody>{{range .PrefixStats}}<tr><th scope="row">{{.What}}</th><td>{{.N}}</td></tr>{{end}}</tbody></table>
-  <p class="muted small pad">These count events since the session came up, not routes now.</p>
+  <p class="muted small pad">These numbers count events since the session came up. They do not count the routes that exist now.</p>
 </div>
 {{with $.BGPStatus.PeerRoutes}}{{if .Counts}}<div class="card flush">
   <h2>Prefix Counts</h2>
   <div class="scroll"><table>
     <thead><tr><th>Address family</th><th>Count</th><th class="num">Prefixes</th></tr></thead>
     <tbody>{{range .Counts}}<tr><td>{{if eq .Family "ipv4"}}IPv4 Unicast{{else}}IPv6 Unicast{{end}}</td><td>{{.What}}</td><td class="num">{{.N}}</td></tr>{{end}}</tbody></table></div>
-  <p class="muted small pad">Now, as the routing daemon counts them: Adj-in is what the neighbor sent, Valid what is in the BGP table from it, PfxCt Best Selected what is in use.</p>
+  <p class="muted small pad">These are the numbers now, as the routing daemon counts them. Adj-in is what the neighbor sent. Valid is what is in the BGP table from the neighbor. PfxCt Best Selected is what is in use.</p>
 </div>{{end}}{{end}}
 <div class="card flush">
   <h2>Messages</h2>
@@ -140,7 +140,7 @@
 <div class="card flush">
   <div class="cardhead"><h2>Routes</h2>
     <span class="muted small">{{with .PeerRoutes}}{{if .RouteMapIn}}after route map <span class="{{chipOf "chip plain" .RouteMapIn}}">{{.RouteMapIn}}</span>{{else}}no inbound route map{{end}}{{end}}</span></div>
-  {{if .Accepted}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
+  {{if .Accepted}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address or an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Next hop</th><th>AS path</th><th class="num">Local preference</th><th class="num">MED</th><th>In the BGP table as</th></tr></thead>
     <tbody>{{range .Accepted}}
@@ -155,7 +155,7 @@
 <div class="card flush">
   <div class="cardhead"><h2>Advertised</h2>
     <span class="muted small">{{with .PeerRoutes}}{{if .RouteMapOut}}after route map <span class="{{chipOf "chip plain" .RouteMapOut}}">{{.RouteMapOut}}</span>{{else}}no outbound route map{{end}}{{end}}</span></div>
-  {{with .PeerRoutes}}{{if .Sent}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
+  {{with .PeerRoutes}}{{if .Sent}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address or an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>AS path, before the local AS is prepended</th><th class="num">MED</th></tr></thead>
     <tbody>{{range .Sent}}
@@ -167,29 +167,29 @@
 {{if eq $.Tab "received"}}
 <div class="card flush">
   <div class="cardhead"><h2>Received</h2>
-    <span class="muted small">everything the neighbor sent, before any inbound policy</span></div>
-  {{if .All}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
+    <span class="muted small">all that the neighbor sent, before the inbound policy</span></div>
+  {{if .All}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address or an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Next hop</th><th>AS path</th><th class="num">MED</th></tr></thead>
     <tbody>{{range .All}}
       <tr data-find="{{.Find}}"><td><code>{{.Prefix}}</code></td><td><code>{{.NextHop}}</code></td><td>{{.ASPath}}</td><td class="num">{{if .HasMetric}}{{.Metric}}{{end}}</td></tr>{{end}}
     </tbody></table></div>
   {{else}}<div class="empty"><strong>Nothing is received from {{$nb}}.</strong></div>{{end}}
-  {{with .PeerRoutes}}{{if not .RefusedKnown}}<p class="note warn pad">The routing daemon has no list of received routes for this neighbor: it keeps what a neighbor sent only with Soft Reconfiguration Inbound.</p>{{end}}{{end}}
+  {{with .PeerRoutes}}{{if not .RefusedKnown}}<p class="note warn pad">The routing daemon has no list of received routes for this neighbor. It keeps the routes that a neighbor sent only if Soft Reconfiguration Inbound is set.</p>{{end}}{{end}}
 </div>
 {{end}}
 {{if eq $.Tab "filtered"}}
 <div class="card flush">
   <div class="cardhead"><h2>Filtered</h2>
     <span class="muted small">what the neighbor sent and the inbound policy refused</span></div>
-  {{with .PeerRoutes}}{{if .Filtered}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Any word of a line: a network, an address, an AS number.</span></div>
+  {{with .PeerRoutes}}{{if .Filtered}}<div class="filter pad"><label for="q">Filter</label> <input id="q" type="search" data-filter autocomplete="off" spellcheck="false"> <span class="muted small">Type a word of a line: a network, an address or an AS number.</span></div>
   <div class="scroll"><table>
     <thead><tr><th>Network</th><th>Next hop</th><th>AS path</th><th class="num">MED</th></tr></thead>
     <tbody>{{range .Filtered}}
       <tr data-find="{{.Find}}"><td><code>{{.Prefix}}</code></td><td><code>{{.NextHop}}</code></td><td>{{.ASPath}}</td><td class="num">{{if .HasMetric}}{{.Metric}}{{end}}</td></tr>{{end}}
     </tbody></table></div>
   {{else}}<div class="empty"><strong>No route from {{$nb}} is filtered.</strong></div>{{end}}
-  {{if not .RefusedKnown}}<p class="note warn pad">The routing daemon has no list of filtered routes for this neighbor: it keeps what a neighbor sent only with Soft Reconfiguration Inbound.</p>{{end}}{{end}}
+  {{if not .RefusedKnown}}<p class="note warn pad">The routing daemon has no list of filtered routes for this neighbor. It keeps the routes that a neighbor sent only if Soft Reconfiguration Inbound is set.</p>{{end}}{{end}}
 </div>
 {{end}}
 {{end}}

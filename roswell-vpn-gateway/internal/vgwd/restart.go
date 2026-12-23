@@ -18,10 +18,10 @@ import (
 // D321, D322) and the console; the API server never asks it.
 func (d *daemon) opRestart(req control.Request, st *localstate.State) control.Response {
 	if !req.Root {
-		return fail("only root on the gateway may restart the IKE daemons (vgw restart ike)")
+		return fail("only root on the gateway can restart the IKE daemons (vgw restart ike)")
 	}
 	if req.Sub != control.RestartIKE {
-		return fail("nothing to restart by the name %q", req.Sub)
+		return fail("there is nothing to restart with the name %q", req.Sub)
 	}
 	c, err := d.store.Running()
 	if err != nil {

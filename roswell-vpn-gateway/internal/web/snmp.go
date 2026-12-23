@@ -66,7 +66,7 @@ func (s *Server) snmpPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("done") == "saved" {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.SNMP = s.snmpLoad(tok, &p)
 	s.snmpTab(tok, &p, r)
@@ -158,7 +158,7 @@ func (s *Server) snmpUserPost(w http.ResponseWriter, r *http.Request) {
 		case form.New && exists:
 			p.Error = "There is an SNMP user of that name already."
 		case form.New && (form.AuthPassword == "" || form.PrivacyPassword == ""):
-			p.Error = "A new user needs an authentication passphrase and a privacy passphrase."
+			p.Error = "A new user must have an authentication passphrase and a privacy passphrase."
 		}
 		if p.Error != "" {
 			again()
@@ -175,7 +175,7 @@ func (s *Server) snmpUserPost(w http.ResponseWriter, r *http.Request) {
 		}
 		status, err = s.API.Do("PUT", api, tok, send, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.result(status, err, ans) {

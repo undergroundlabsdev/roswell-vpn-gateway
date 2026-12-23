@@ -115,16 +115,16 @@ func main() {
 		_, pending, _ := confirm.Pending(lx.StateDir)
 		switch {
 		case pending && lx.EnabledAtBoot():
-			fmt.Println("This gateway waits for its setup to be confirmed: log in to the web interface, or run vgw-init confirm.")
+			fmt.Println("The setup of this gateway is not confirmed yet. To confirm it, log in to the web interface or run vgw-init confirm.")
 			return
 		case !pending && lx.EnabledAtBoot():
-			fmt.Println("This gateway is set up already. Its settings are changed in the web interface.")
+			fmt.Println("This gateway is set up already. Use the web interface to change its settings.")
 			return
 		}
 	}
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "vgw-setup needs a terminal:", err)
+		fmt.Fprintln(os.Stderr, "vgw-setup must run in a terminal:", err)
 		os.Exit(1)
 	}
 	t, err := tui.Open(tty)
@@ -208,14 +208,14 @@ func (w *wizard) run() {
 			_ = w.lx.PowerOff(w.ctx)
 			os.Exit(0)
 		case goDone:
-			w.bye = "Setup was finished on " + where(w.holder) + ". Manage the gateway in the web browser."
+			w.bye = "Setup was completed on " + where(w.holder) + ". Use the web browser to manage the gateway."
 			return
 		case goLeave:
 			if w.onConsole {
-				w.bye = "Setup was left. It starts again at the next boot.\n" +
-					"To set up the gateway now, log in as admin and run: sudo vgw-setup"
+				w.bye = "You left setup. Setup starts again at the next boot.\n" +
+					"To set up the gateway now, log in as admin and run this command: sudo vgw-setup"
 			} else {
-				w.bye = "Setup was left; nothing was changed. Run vgw-setup again when you are ready."
+				w.bye = "You left setup. Nothing was changed. When you are ready, run vgw-setup again."
 			}
 			return
 		}
@@ -294,16 +294,16 @@ func (w *wizard) welcome() string {
 		blank(),
 		bold("Welcome to the Roswell VPN Gateway."),
 		blank(),
-		para("This machine is about to become a site-to-site VPN gateway: it connects your networks to other sites " +
-			"through encrypted IPsec tunnels, keeps each network in a Virtual Router of its own, routes with BGP and " +
-			"OSPF, and can work as a pair with a second gateway that shares its configuration. You manage it from a " +
-			"web browser."),
+		para("This machine will become a site-to-site VPN gateway. The gateway connects your networks to other sites " +
+			"through encrypted IPsec tunnels. It keeps each network in a separate Virtual Router. It routes with BGP " +
+			"and OSPF. Two gateways can make a cluster and share their configuration. You use a web browser to " +
+			"manage the gateway."),
 		blank(),
-		para("Setup takes a few minutes. It asks only what it cannot know: how this gateway is reached on your " +
-			"network, its name, the time, and the administrator's password. Then it does the rest by itself and " +
-			"shows you what it did."),
+		para("Setup takes a few minutes. It asks only for the data that it cannot find: how to reach this gateway " +
+			"on your network, the name of the gateway, the time, and the password of the administrator. Then setup " +
+			"does all other tasks automatically and shows you what it did."),
 		blank(),
-		bold("Nothing is changed until you choose Apply."),
+		bold("Setup changes nothing before you select Apply."),
 		blank(),
 	}}
 	// On a console where nobody can log in yet (an install from the ISO:
@@ -312,10 +312,10 @@ func (w *wizard) welcome() string {
 	trapped := w.onConsole && !w.lx.HasLogin(setup.LoginAdmin)
 	if trapped {
 		f.Widgets = append(f.Widgets, buttons("Power off", "Start"))
-		f.Footer = "Left/Right: choose a button   Enter: press it"
+		f.Footer = "Left/Right: select a button   Enter: push it"
 	} else {
 		f.Widgets = append(f.Widgets, buttons("Leave setup", "Start"))
-		f.Footer = "Left/Right: choose a button   Enter: press it   Esc: leave setup"
+		f.Footer = "Left/Right: select a button   Enter: push it   Esc: leave setup"
 	}
 	for {
 		// Setup finished on another console ends this one.
@@ -359,7 +359,7 @@ func where(console string) string {
 	case strings.HasPrefix(console, "tty") && len(console) > 3 && console[3] >= '0' && console[3] <= '9':
 		return "the screen (" + console + ")"
 	case strings.HasPrefix(console, "pts/"):
-		return "an SSH or terminal session (" + console + ")"
+		return "an SSH session or a terminal program (" + console + ")"
 	case strings.HasPrefix(console, "tty") || strings.HasPrefix(console, "hvc"):
 		return "the serial console (" + console + ")"
 	}
@@ -371,10 +371,10 @@ func where(console string) string {
 // other let setup go, to start here.
 func (w *wizard) waiting() string {
 	f := &tui.Form{Title: "Setup is in use", Widgets: []tui.Widget{
-		bold("Setup is being run on " + where(w.holder) + "."),
+		bold("Setup runs on " + where(w.holder) + " now."),
 		blank(),
-		para("Only one console sets the gateway up at a time. This screen waits: when setup is finished there, " +
-			"it closes, and when it is left there, you can start it here."),
+		para("Only one console at a time can set up the gateway. This screen waits. When setup is complete on " +
+			"the other console, this screen closes. If the admin there leaves setup, you can start setup here."),
 		blank(), buttons("Leave setup"),
 	}, Footer: "Enter: leave setup"}
 	result := ""
@@ -401,10 +401,10 @@ func (w *wizard) waiting() string {
 
 func (w *wizard) check() string {
 	f := &tui.Form{Title: "Checking this machine", Step: stepOf(1)}
-	w.busy(f, "Checking...")
+	w.busy(f, "Setup examines this machine. Please wait.")
 	rep, err := preflight.Run(w.ctx, w.lx, w.lx)
 	if err != nil {
-		f.Widgets = []tui.Widget{bold("The machine could not be examined: " + err.Error()), blank(), buttons("Power off", "Leave setup")}
+		f.Widgets = []tui.Widget{bold("Setup cannot examine this machine: " + err.Error()), blank(), buttons("Power off", "Leave setup")}
 		return nav(w.show(f, nil, nil))
 	}
 	w.report = rep
@@ -419,7 +419,7 @@ func (w *wizard) check() string {
 	if !w.onConsole {
 		ok = rep.OK()
 	}
-	f.Widgets = append(f.Widgets, para("Setup first checks that this machine can be a gateway."), blank())
+	f.Widgets = append(f.Widgets, para("First, setup examines this machine to make sure that it can be a gateway."), blank())
 	for _, x := range rep.Findings {
 		if x.Network && w.onConsole {
 			continue
@@ -435,9 +435,9 @@ func (w *wizard) check() string {
 	}
 	f.Widgets = append(f.Widgets, blank())
 	if ok {
-		f.Widgets = append(f.Widgets, para("Everything that is needed is here."), blank(), buttons("Back", "Next"))
+		f.Widgets = append(f.Widgets, para("This machine has all that is necessary."), blank(), buttons("Back", "Next"))
 	} else {
-		f.Widgets = append(f.Widgets, bold("This machine cannot become a gateway as it is. Fix what is marked FAIL, then start setup again."),
+		f.Widgets = append(f.Widgets, bold("This machine cannot become a gateway without changes. Correct each item with the mark FAIL. Then start setup again."),
 			blank(), buttons("Power off", "Leave setup"))
 	}
 	return nav(w.show(f, nil, nil))
@@ -454,8 +454,8 @@ func (w *wizard) port() string {
 		f.Widgets = []tui.Widget{
 			para(fmt.Sprintf("You are connected to this machine through %s (%s), with %s.", m.Name, m.MAC, strings.Join(addrs, ", "))),
 			blank(),
-			para("Setup keeps this port and its settings as they are, so that your connection stays. It becomes the " +
-				"management port. Its settings can be changed later in the web interface."),
+			para("Setup does not change this port or its settings, so that your connection stays open. This port " +
+				"becomes the management port. You can change its settings later in the web interface."),
 			blank(), buttons("Back", "Next"),
 		}
 		return nav(w.show(f, nil, nil))
@@ -465,7 +465,7 @@ func (w *wizard) port() string {
 		return goBack
 	}
 	if w.carrier == nil {
-		w.busy(f, "Looking for cables...")
+		w.busy(f, "Setup looks for cables. Please wait.")
 		w.carrier = w.lx.ProbeCarrier(w.ctx, ports)
 		f.Message = ""
 	}
@@ -494,11 +494,11 @@ func (w *wizard) port() string {
 	fill()
 	bt := &tui.Buttons{Names: []string{"Back", "Look again", "Blink", "Next"}, Sel: 3}
 	f.Widgets = []tui.Widget{
-		para("Which port do you use to manage this gateway? Plug a cable into it. The other ports are kept for " +
-			"your outside and inside networks, which you set up later in the web browser."),
+		para("Select the port that you use to manage this gateway. Connect a cable to it. The other ports are for " +
+			"your outside and inside networks. You set up these networks later in the web browser."),
 		blank(), choice, blank(),
-		para("Blink makes the chosen port's light flash for 10 seconds, where the card can, so that you find it " +
-			"on the machine. Look again checks the cables once more."),
+		para("Blink makes the light of the selected port flash for 10 seconds, if the port can do this. Use it to " +
+			"find the port on the machine. Look again examines the cables one more time."),
 		blank(), bt,
 	}
 	f.FocusOn(choice)
@@ -506,7 +506,7 @@ func (w *wizard) port() string {
 		p := ports[choice.Sel]
 		switch act {
 		case "Look again":
-			w.busy(f, "Looking for cables...")
+			w.busy(f, "Setup looks for cables. Please wait.")
 			w.carrier = w.lx.ProbeCarrier(w.ctx, ports)
 			w.a.Port = p.Name
 			fill()
@@ -523,7 +523,7 @@ func (w *wizard) port() string {
 		case "Next":
 			if !w.carrier[p.Name] && w.noCable != p.Name {
 				w.noCable = p.Name
-				f.Message, f.Alert = "No cable is seen on "+p.Name+". Plug it in and choose Look again, or choose Next again to use it anyway.", true
+				f.Message, f.Alert = "There is no cable on "+p.Name+". Connect one, then select Look again. Or select Next again to use the port.", true
 				return false
 			}
 			w.a.Port = p.Name
@@ -548,7 +548,7 @@ func (w *wizard) address() string {
 			addrs = append(addrs, a.String())
 		}
 		f.Widgets = []tui.Widget{
-			para("The management port keeps the settings it has:"), blank(),
+			para("The management port keeps the settings that it has now:"), blank(),
 			&tui.Field{Label: "Addresses", Value: strings.Join(addrs, ", "), ReadOnly: true},
 			&tui.Field{Label: "Default gateway", Value: strings.Join(gws, ", "), ReadOnly: true},
 			&tui.Field{Label: "DNS servers", Value: strings.Join(dns, ", "), ReadOnly: true},
@@ -569,7 +569,7 @@ func (w *wizard) address() string {
 			mask.Sel = i
 		}
 	}
-	gw := &tui.Field{Label: "Default gateway", Value: w.a.Gateway, Width: 15, Max: 15, Hint: "empty if nothing leads out"}
+	gw := &tui.Field{Label: "Default gateway", Value: w.a.Gateway, Width: 15, Max: 15, Hint: "empty if there is no route out of this subnet"}
 	dns := []*tui.Field{
 		{Label: "Primary DNS server", Width: 39, Max: 45},
 		{Label: "Secondary DNS server", Width: 39, Max: 45},
@@ -592,7 +592,7 @@ func (w *wizard) address() string {
 		pre6 = fmt.Sprint(w.a.Prefix6)
 	}
 	ip6 := &tui.Field{Label: "IPv6 address", Value: w.a.Address6, Width: 39, Max: 45}
-	len6 := &tui.Field{Label: "Prefix length", Value: pre6, Width: 3, Max: 3, Hint: "mostly 64"}
+	len6 := &tui.Field{Label: "Prefix length", Value: pre6, Width: 3, Max: 3, Hint: "usually 64"}
 	gw6 := &tui.Field{Label: "IPv6 gateway", Value: w.a.Gateway6, Width: 39, Max: 45, Hint: "empty if none"}
 	// The text says what the choice does: a fixed address, or DHCP's
 	// (D355: it spoke of a fixed address with DHCP chosen).
@@ -666,7 +666,7 @@ func (w *wizard) address() string {
 		}
 		if first != nil {
 			f.FocusOn(first)
-			f.Message, f.Alert = "Some values need a look: they are marked with !", true
+			f.Message, f.Alert = "Some values are not correct. Look at the values with the mark !", true
 			return false
 		}
 		w.a = a
@@ -678,12 +678,13 @@ func (w *wizard) address() string {
 // a fixed address or one from DHCP.
 func addressIntro(port string, fixed bool) string {
 	if fixed {
-		return "How is this gateway reached on " + port + "? Give it a fixed address of your network, as you would a " +
-			"server's. The DNS servers may be left empty where there are none to reach."
+		return "Set how to reach this gateway on " + port + ". Give it a fixed address on your network, as for a " +
+			"server. If the gateway cannot reach a DNS server, keep the DNS server fields empty."
 	}
-	return "How is this gateway reached on " + port + "? With DHCP it takes its address, default gateway and DNS " +
-		"servers from your network's DHCP server; reserve an address for it there, so that it keeps the one you " +
-		"reach it at. DNS servers entered here are used instead of DHCP's."
+	return "Set how to reach this gateway on " + port + ". With DHCP, the gateway gets its address, default gateway " +
+		"and DNS servers from the DHCP server of your network. On that DHCP server, reserve an address for the " +
+		"gateway. Then the address of the gateway does not change. If you type DNS servers here, the gateway uses " +
+		"them and not the DNS servers from DHCP."
 }
 
 // nameIntro is the text of the name screen. The domain goes into the
@@ -691,15 +692,15 @@ func addressIntro(port string, fixed bool) string {
 // except where DHCP gives the DNS servers, and with them the domain
 // (D325, D355).
 func nameIntro(a setup.Answers, keep bool) string {
-	text := "The gateway's name is shown in the web interface and written into its certificates, with the domain " +
-		"as its full name (like vpn1.example.com). "
+	text := "The web interface shows the name of the gateway, and the certificates of the gateway contain it. " +
+		"The name and the domain together make the full name (for example, vpn1.example.com). "
 	switch {
 	case keep:
-		text += "The DNS settings the machine has are kept."
+		text += "The DNS settings of the machine are kept."
 	case a.DHCP && len(a.DNS) == 0:
-		text += "The DNS servers, and the domain that names without one are looked up in, come from DHCP."
+		text += "The DNS servers come from DHCP. The domain for names without a domain also comes from DHCP."
 	default:
-		text += "Names that are looked up without a domain are looked up in this one."
+		text += "A name without a domain is looked up in this one."
 	}
 	return text
 }
@@ -709,8 +710,8 @@ func (w *wizard) name() string {
 	if host == "" {
 		host, _ = os.Hostname()
 	}
-	hf := &tui.Field{Label: "Host name", Value: host, Width: 30, Max: 63, Hint: "like vpn1"}
-	df := &tui.Field{Label: "Domain", Value: w.a.Domain, Width: 30, Hint: "optional, like example.com"}
+	hf := &tui.Field{Label: "Host name", Value: host, Width: 30, Max: 63, Hint: "for example, vpn1"}
+	df := &tui.Field{Label: "Domain", Value: w.a.Domain, Width: 30, Hint: "optional, for example, example.com"}
 	f := &tui.Form{Title: "Gateway name", Step: stepOf(4), Widgets: []tui.Widget{
 		para(nameIntro(w.a, w.keep)),
 		blank(), hf, df, blank(), buttons("Back", "Next"),
@@ -729,7 +730,7 @@ func (w *wizard) name() string {
 			df.Err = derr.Error()
 		}
 		if herr != nil || derr != nil {
-			f.Message, f.Alert = "Some values need a look: they are marked with !", true
+			f.Message, f.Alert = "Some values are not correct. Look at the values with the mark !", true
 			return false
 		}
 		w.a.Host, w.a.Domain = h, d
@@ -771,10 +772,11 @@ func (w *wizard) clock() string {
 	df := &tui.Field{Label: "Date", Value: dateWas, Width: 10, Max: 10, Hint: "year-month-day"}
 	tf := &tui.Field{Label: "Time", Value: timeWas, Width: 5, Max: 5, Hint: "hours:minutes, 24-hour clock"}
 	f := &tui.Form{Title: "Date and time", Step: stepOf(5), Widgets: []tui.Widget{
-		para("The gateway's certificates are dated from its clock, so it must be right. Choose the time zone (type " +
-			"part of a city's name to find it). A time server, where one can be reached, keeps the clock right."),
+		para("The gateway uses its clock to put dates on its certificates. Thus, the clock must be correct. Select " +
+			"the time zone. To find a time zone, type a part of the name of a city. If the gateway can reach a time " +
+			"server, the time server keeps the clock correct."),
 		blank(), list, blank(), s1, s2, blank(),
-		para("If the date and time below are wrong, correct them. When a time server answers, it sets the clock instead."),
+		para("If the date and time below are not correct, correct them. If a time server answers, the gateway uses the time from the time server and not these values."),
 		df, tf, blank(), buttons("Back", "Next"),
 	}}
 	f.FocusOn(list)
@@ -805,7 +807,7 @@ func (w *wizard) clock() string {
 			}
 		}
 		if bad {
-			f.Message, f.Alert = "Some values need a look: they are marked with !", true
+			f.Message, f.Alert = "Some values are not correct. Look at the values with the mark !", true
 			return false
 		}
 		w.a.TimeZone, w.a.Servers = zone, servers
@@ -819,15 +821,15 @@ func (w *wizard) clock() string {
 func (w *wizard) admin() string {
 	p1 := &tui.Field{Label: "Password", Secret: true, Width: 30, Max: 1024, Value: w.password}
 	p2 := &tui.Field{Label: "Repeat password", Secret: true, Width: 30, Max: 1024, Value: w.password}
-	key := &tui.Field{Label: "SSH public key", Width: 50, Max: sshkey.MaxLine, Value: w.a.SSHKey, Hint: "may be empty"}
+	key := &tui.Field{Label: "SSH public key", Width: 50, Max: sshkey.MaxLine, Value: w.a.SSHKey, Hint: "can be empty"}
 	f := &tui.Form{Title: "Administrator", Step: stepOf(6), Widgets: []tui.Widget{
-		para("Choose the password for the administrator, admin. You log in with it in the web browser, and on " +
-			"this console, where admin does the system's own tasks with sudo; root cannot log in. " +
-			"It needs at least 12 characters; a few words with spaces between them are easy to remember and hard " +
-			"to guess."),
+		para("Type a password for the administrator, admin. Use this password to log in to the web interface and " +
+			"to this console. On the console, admin uses sudo for system tasks. Root cannot log in. " +
+			"The password must have at least 12 characters. Some words with spaces between them are easy to " +
+			"remember and difficult to guess."),
 		blank(),
-		para("At the first login in the browser you also set up a second factor: an app on your phone that shows " +
-			"a new code every 30 seconds."),
+		para("At the first login in the web interface, you also set up a second factor. This is an app on your " +
+			"phone that shows a new code every 30 seconds."),
 		blank(), p1, p2, blank(),
 		para(sshIntro(w.keep)),
 		blank(), key, blank(), buttons("Back", "Next"),
@@ -841,7 +843,7 @@ func (w *wizard) admin() string {
 			p1.Err = err.Error()
 			p1.Value, p2.Value = "", ""
 			f.FocusOn(p1)
-			f.Message, f.Alert = "The password needs a look.", true
+			f.Message, f.Alert = "The password is not acceptable. Type it again.", true
 			return false
 		}
 		key.Err = ""
@@ -849,7 +851,7 @@ func (w *wizard) admin() string {
 		if err != nil {
 			key.Err = err.Error()
 			f.FocusOn(key)
-			f.Message, f.Alert = "The SSH key needs a look. It may be left empty.", true
+			f.Message, f.Alert = "The SSH key is not correct. You can also keep the field empty.", true
 			return false
 		}
 		w.a.SSHKey, w.keys = strings.TrimSpace(key.Value), keys
@@ -890,8 +892,8 @@ func (w *wizard) summary() string {
 			if gw == "" {
 				gw = "none"
 				port, _ := setup.Address(a.Address, a.Prefix)
-				warn = append(warn, bold(fmt.Sprintf("With no default gateway, the gateway can be reached only from %s, "+
-					"and the name, time and log servers it uses must be there too.", port.Masked())))
+				warn = append(warn, bold(fmt.Sprintf("Without a default gateway, the gateway can be reached only from %s. "+
+					"The DNS servers, time servers and log servers of the gateway must also be in that network.", port.Masked())))
 			}
 			entered = append(entered, line("Default gateway", gw))
 		}
@@ -925,7 +927,7 @@ func (w *wizard) summary() string {
 	if w.setClock {
 		entered = append(entered, line("Clock", "set to "+w.clockAt.In(locOf(a.TimeZone)).Format("2006-01-02 15:04")))
 	}
-	entered = append(entered, line("Administrator", "admin, with the password you chose, in the browser and on the console (with sudo)"),
+	entered = append(entered, line("Administrator", "admin, with the password that you typed, in the web interface and on the console (with sudo)"),
 		line("SSH", sshSummary(w.keys)))
 
 	var others []string
@@ -935,16 +937,16 @@ func (w *wizard) summary() string {
 		}
 	}
 	does := []string{
-		"keeps the management port as you set it, for the web interface and SSH alone;",
-		"makes an empty outside instance, VR-OUT-0001, for your first internet connection;",
-		"sets every other port (" + strings.Join(others, ", ") + ") aside, with no network, until you configure it;",
-		"makes the first Virtual Router, VR-01, empty;",
-		"gives the gateway its identity: a unique ID, its own certificate authority (ClusterCA), its gateway certificate and its web certificate;",
-		"encrypts the swap space with a new key at every start;",
-		"hardens the system: no core dumps, no debugging of other processes, sandboxed services and AppArmor profiles;",
-		"locks root: root cannot log in on a console or over SSH; admin uses sudo;",
-		"lets SSH take a key file only, never a password;",
-		"starts the gateway's services now and at every start.",
+		"It keeps the management port as you set it. Only the web interface and SSH use this port.",
+		"It makes an empty outside instance, VR-OUT-0001, for your first internet connection.",
+		"It does not use the other ports (" + strings.Join(others, ", ") + ") until you configure them. They have no network.",
+		"It makes the first Virtual Router, VR-01, which is empty.",
+		"It gives the gateway its identity: a unique ID, its own certificate authority (ClusterCA), its gateway certificate and its web certificate.",
+		"It encrypts the swap space with a new key at each start.",
+		"It hardens the system: no core dumps, no debugging of other processes, services in a sandbox, and AppArmor profiles.",
+		"It locks root. Root cannot log in on a console or over SSH. The admin account uses sudo.",
+		"It sets SSH to accept only a key file, never a password.",
+		"It starts the services of the gateway now and at each start.",
 	}
 	f := &tui.Form{Title: "Summary", Step: stepOf(7)}
 	f.Widgets = append(f.Widgets, bold("What you entered"), blank())
@@ -957,11 +959,11 @@ func (w *wizard) summary() string {
 	for _, d := range does {
 		f.Widgets = append(f.Widgets, &tui.Para{Text: "- " + d, Hang: 2})
 	}
-	f.Widgets = append(f.Widgets, blank(), bold("What you do afterwards, in the web browser"), blank(),
-		para("Connect the first internet port, add VPN Connections, set up routing, and, if you have two gateways, "+
-			"form a cluster."),
+	f.Widgets = append(f.Widgets, blank(), bold("What you do after setup, in the web browser"), blank(),
+		para("Connect the first internet port. Add VPN Connections. Set up routing. If you have two gateways, "+
+			"make a cluster."),
 		blank(), buttons("Back", "Apply"))
-	f.Footer = "PgUp/PgDn: scroll   Left/Right: choose a button   Enter: press it   Esc: back"
+	f.Footer = "PgUp/PgDn: scroll   Left/Right: select a button   Enter: push it   Esc: back"
 	act := w.show(f, nil, nil)
 	if act == "Apply" {
 		return goNext
@@ -972,12 +974,12 @@ func (w *wizard) summary() string {
 // sshIntro says what the SSH key is, to somebody who may never have used
 // one (D362). connected: setup runs in a session of its own, mostly SSH.
 func sshIntro(connected bool) string {
-	s := "SSH, a command line from another computer, lets you in with a key file and never with a password. If you " +
-		"use SSH, paste your public key here: the one line in the file whose name ends in .pub. Otherwise leave it " +
-		"empty: the web interface and the gateway's own console always work, and a key can be added in the web " +
-		"interface later."
+	s := "From another computer, SSH gives you a command line on this gateway. SSH lets you log in with a key file, and never with " +
+		"a password. If you use SSH, paste your public key here. The public key is the one line in the file with " +
+		"a name that ends in .pub. If you do not use SSH, keep this field empty. The web interface and the " +
+		"console always work. You can add a key later in the web interface."
 	if connected {
-		s += " If you are connected over SSH with a password now, the next time it takes the key."
+		s += " If you are connected over SSH with a password now, you must use the key at your next SSH login."
 	}
 	return s
 }
@@ -985,11 +987,11 @@ func sshIntro(connected bool) string {
 // sshSummary says who gets in over SSH.
 func sshSummary(keys []sshkey.Key) string {
 	if len(keys) == 0 {
-		return "no key yet, so no login; one can be added in the web interface"
+		return "no key yet, thus no SSH login. You can add a key later in the web interface"
 	}
 	k := keys[0]
 	if k.Comment == "" {
-		return "admin, with the key you pasted (" + k.What + ")"
+		return "admin, with the key that you pasted (" + k.What + ")"
 	}
 	return "admin, with the key " + k.Comment + " (" + k.What + ")"
 }
@@ -1019,7 +1021,7 @@ type progress struct {
 // resolv.conf from its lease, and it is left alone (D325).
 func nameServers(lx *platform.Linux, a setup.Answers) ([]string, error) {
 	if a.DHCP && len(a.DNS) == 0 {
-		return []string{"name servers from DHCP"}, nil
+		return []string{"The DNS servers come from DHCP."}, nil
 	}
 	m := a.Management()
 	return lx.SetNameServers(m.DNS, m.Search)
@@ -1037,7 +1039,7 @@ func (w *wizard) apply() string {
 		}})
 	}
 	list = append(list,
-		&step{name: "Set the gateway's name and name servers", run: func(ctx context.Context) ([]string, error) {
+		&step{name: "Set the name and the DNS servers of the gateway", run: func(ctx context.Context) ([]string, error) {
 			if err := w.lx.SetHostName(ctx, w.a.Host, w.a.Domain); err != nil {
 				return nil, err
 			}
@@ -1060,7 +1062,7 @@ func (w *wizard) apply() string {
 			w.synced = synced
 			return notes, err
 		}},
-		&step{name: "Check this machine and plan the ports", run: func(ctx context.Context) ([]string, error) {
+		&step{name: "Examine this machine and plan the ports", run: func(ctx context.Context) ([]string, error) {
 			c, err := initflow.Prepare(ctx, w.lx)
 			if errors.Is(err, initflow.ErrChecks) && c != nil {
 				var why []string
@@ -1084,9 +1086,9 @@ func (w *wizard) apply() string {
 			if err := w.lx.SetLoginAdmin(ctx, setup.LoginAdmin, w.password); err != nil {
 				return nil, err
 			}
-			return []string{"admin made for the web interface and the system"}, nil
+			return []string{"admin is made for the web interface and the system"}, nil
 		}},
-		&step{name: "Lock root: no root login on a console or over SSH", run: func(ctx context.Context) ([]string, error) {
+		&step{name: "Lock root, so that root cannot log in on a console or over SSH", run: func(ctx context.Context) ([]string, error) {
 			return w.lx.LockRoot(ctx)
 		}},
 	)
@@ -1095,11 +1097,11 @@ func (w *wizard) apply() string {
 		list = append(list, &step{name: s.Name})
 	}
 
-	f := &tui.Form{Title: "Applying", Step: stepOf(8), Footer: "Please wait: setup is working"}
+	f := &tui.Form{Title: "Applying", Step: stepOf(8), Footer: "Please wait until setup is complete"}
 	lines := make([]*tui.Para, len(list))
 	errLine := &tui.Para{Style: tui.Bold}
 	bt := &tui.Buttons{Names: []string{"Leave setup", "Back to the summary"}, Sel: 1, Hide: tui.Hide{Hidden: true}}
-	f.Widgets = append(f.Widgets, para("Setup now does what the summary said. This takes a minute or two."), blank())
+	f.Widgets = append(f.Widgets, para("Setup now does the tasks in the summary. This takes up to two minutes."), blank())
 	for i := range list {
 		lines[i] = &tui.Para{}
 		f.Widgets = append(f.Widgets, lines[i])
@@ -1127,7 +1129,7 @@ func (w *wizard) apply() string {
 			}
 			updates <- progress{i: i, state: 1}
 			if list[i].run == nil {
-				updates <- progress{i: i, state: 3, err: errors.New("not prepared")}
+				updates <- progress{i: i, state: 3, err: errors.New("the plan is not ready")}
 				return
 			}
 			if _, err := list[i].run(w.ctx); err != nil {
@@ -1153,7 +1155,7 @@ func (w *wizard) apply() string {
 				errLine.Text = "! " + list[u.i].name + " failed: " + u.err.Error()
 				bt.Hidden = false
 				f.FocusOn(bt)
-				f.Footer = "Left/Right: choose a button   Enter: press it"
+				f.Footer = "Left/Right: select a button   Enter: push it"
 				draw()
 				act := w.show(f, nil, nil)
 				if act == "Leave setup" {
@@ -1197,38 +1199,39 @@ func (w *wizard) ready() string {
 	}
 	f := &tui.Form{Title: "Ready", Step: stepOf(9)}
 	status := &tui.Para{Style: tui.Bold}
-	how := "log in once in the browser. "
+	how := "log in to the web interface one time. "
 	if len(w.keys) > 0 {
-		how = "log in once in the browser, or connect with SSH, as admin with your key, and run: sudo vgw-init confirm. "
+		how = "log in to the web interface one time. Or connect with SSH as admin with your key, and run this " +
+			"command: sudo vgw-init confirm. "
 	}
-	explain := para("Within this time, " + how +
-		"This proves that the gateway can be reached. If neither happens, setup is undone, the machine restarts, " +
-		"and setup comes back with your answers filled in.")
+	explain := para("Before this time ends, " + how +
+		"This proves that you can reach the gateway. If you do not do this, setup undoes its changes and the machine " +
+		"restarts. Then setup starts again, with your answers filled in.")
 	done := &tui.Buttons{Names: []string{"Finish"}, Hide: tui.Hide{Hidden: true}}
 	f.Widgets = []tui.Widget{
 		bold("Your gateway is ready."), blank(),
-		para("From another computer on the same network, open:"),
+		para("On another computer on the same network, open this address in a web browser:"),
 		&tui.Para{Text: url, Style: tui.Bold, Indent: 4}, blank(),
-		para("Log in as admin with the password you chose. Your browser warns that it does not know the gateway's " +
-			"certificate: check that it shows this fingerprint (SHA-256):"),
+		para("Log in as admin with the password that you typed. Your browser shows a warning because it does not " +
+			"know the certificate of the gateway. Make sure that the browser shows this fingerprint (SHA-256):"),
 		&tui.Para{Text: fp, Indent: 4}, blank(),
 	}
 	switch w.answered {
 	case 1:
 		f.Widgets = append(f.Widgets, para("The default gateway "+w.a.Gateway+" answers."))
 	case -1:
-		f.Widgets = append(f.Widgets, para("The default gateway "+w.a.Gateway+" does not answer a ping. It may not "+
-			"answer pings at all; otherwise check the cable and the address."))
+		f.Widgets = append(f.Widgets, para("The default gateway "+w.a.Gateway+" does not answer a ping. It is possible that it does not "+
+			"answer pings. If it usually answers pings, examine the cable and the address."))
 	}
 	if len(w.a.Servers) > 0 {
 		if w.synced {
 			f.Widgets = append(f.Widgets, para("The clock was set from a time server."))
 		} else {
-			f.Widgets = append(f.Widgets, para("No time server answered yet; the clock stays as it was, and the gateway keeps asking."))
+			f.Widgets = append(f.Widgets, para("No time server answered yet. The clock is not changed. The gateway continues to ask."))
 		}
 	}
 	f.Widgets = append(f.Widgets, blank(), status, explain, blank(), done)
-	f.Footer = "Waiting for the confirmation"
+	f.Footer = "The gateway waits for the confirmation"
 	confirmed := false
 	tick := func() bool {
 		deadline, pending, err := confirm.Pending(w.lx.StateDir)
@@ -1236,16 +1239,16 @@ func (w *wizard) ready() string {
 		case !pending:
 			confirmed = true
 			status.Text = "Confirmed. The setup stays."
-			explain.Text = "Manage the gateway in the web browser from now on. In the web interface, connect the " +
-				"first internet port and add your VPN Connections."
+			explain.Text = "From now on, use the web browser to manage the gateway. In the web interface, connect " +
+				"the first internet port and add your VPN Connections."
 			done.Hidden = false
 			f.FocusOn(done)
 			f.Footer = "Enter: finish"
 		case err != nil || !time.Now().Before(deadline):
-			status.Text = "Not confirmed in time: setup is being undone, and the machine restarts."
+			status.Text = "The setup was not confirmed in time. Setup undoes its changes, and the machine restarts."
 		default:
 			left := time.Until(deadline).Round(time.Second)
-			status.Text = fmt.Sprintf("Waiting for the confirmation: %d:%02d left.", int(left.Minutes()), int(left.Seconds())%60)
+			status.Text = fmt.Sprintf("Time left for the confirmation: %d:%02d.", int(left.Minutes()), int(left.Seconds())%60)
 		}
 		return false
 	}
@@ -1253,7 +1256,7 @@ func (w *wizard) ready() string {
 	for {
 		act := w.show(f, func(act string) bool { return confirmed && act == "Finish" }, tick)
 		if act == "Finish" {
-			w.bye = "Setup is finished. Manage the gateway at " + url
+			w.bye = "Setup is complete. Manage the gateway at " + url
 			return goNext
 		}
 	}

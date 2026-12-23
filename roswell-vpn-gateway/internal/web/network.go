@@ -434,7 +434,7 @@ func labelsOf(kind string, ports []port, configured []netIface, waiting map[stri
 		offer(l, ", on "+waiting[l]+" of the other member")
 	}
 	for _, in := range configured {
-		offer(in.Label, ", configured, on no interface")
+		offer(in.Label, ", configured, not on an interface")
 	}
 	for _, t := range []struct {
 		kind, prefix string
@@ -497,11 +497,11 @@ func (s *Server) ifaceVLANPost(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case d.Port == "":
-		p.Error = "Choose the Ethernet interface the VLAN is on."
+		p.Error = "Select the Ethernet interface for the VLAN."
 	case err != nil || id < 1 || id > 4094:
-		p.Error = "The VLAN number is a number from 1 to 4094."
+		p.Error = "The VLAN number must be a number from 1 to 4094."
 	case d.Type == "":
-		p.Error = "Choose the type: Outside or Inside."
+		p.Error = "Select the type: Outside or Inside."
 	default:
 		status, err := s.API.Do("POST", "/api/v1/vlans", tok, map[string]any{"device": d.Port, "vlan": id}, &ans)
 		switch {
@@ -663,7 +663,7 @@ func (s *Server) ifaceSave(w http.ResponseWriter, r *http.Request) {
 		done := "saved"
 		if pt != nil {
 			if form.Label == "" && len(form.Addresses)+len(form.Gateways) > 0 {
-				p.Error = "Choose a label for the interface before giving it addresses."
+				p.Error = "Before you give the interface addresses, select a label for it."
 				again()
 				return
 			}
@@ -698,7 +698,7 @@ func (s *Server) ifaceSave(w http.ResponseWriter, r *http.Request) {
 			if isNew {
 				for _, in := range s.loadNet(tok, &page{}).Interfaces {
 					if in.Label == form.Label {
-						p.Error = form.Label + " is configured already; edit it instead."
+						p.Error = form.Label + " is configured already. Change that interface instead."
 						again()
 						return
 					}
@@ -713,7 +713,7 @@ func (s *Server) ifaceSave(w http.ResponseWriter, r *http.Request) {
 		isNew = isNew && len(ans.Problems) == 0
 		again()
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 	}
 }
 
@@ -887,7 +887,7 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 	case "vr-tags":
 		vr := find()
 		if vr == nil {
-			p.Error = "No such Virtual Router."
+			p.Error = "This Virtual Router does not exist."
 			break
 		}
 		vr.Tags = tagsOf(r.PostForm)
@@ -895,7 +895,7 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 	case "route-add":
 		vr := find()
 		if vr == nil {
-			p.Error = "No such Virtual Router."
+			p.Error = "This Virtual Router does not exist."
 			break
 		}
 		metric, _ := strconv.Atoi(f("metric"))
@@ -909,7 +909,7 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 		vr := find()
 		i, cerr := strconv.Atoi(f("index"))
 		if vr == nil || cerr != nil || i < 0 || i >= len(vr.StaticRoutes) {
-			p.Error = "That route is no longer there."
+			p.Error = "That route is not in the configuration now."
 			break
 		}
 		vr.StaticRoutes = append(vr.StaticRoutes[:i], vr.StaticRoutes[i+1:]...)
@@ -918,17 +918,17 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 		vr := find()
 		i, cerr := strconv.Atoi(f("index"))
 		if vr == nil || cerr != nil || i < 0 || i >= len(vr.NAT) {
-			p.Error = "That NAT rule is no longer there."
+			p.Error = "That NAT rule is not in the configuration now."
 			break
 		}
 		vr.NAT = append(vr.NAT[:i], vr.NAT[i+1:]...)
 		status, err = s.API.Do("PUT", vrPath, tok, vr, &ans)
 	default:
-		http.Error(w, "Unknown action.", http.StatusBadRequest)
+		http.Error(w, "The action is not known.", http.StatusBadRequest)
 		return
 	}
 	if p.Error == "" && p.result(status, err, ans) {
-		p.Notice = "Saved to the candidate."
+		p.Notice = "The change is saved to the candidate configuration."
 	}
 	p.Net = s.loadNet(tok, &p)
 	s.neighborStates(tok, p.Net)

@@ -153,14 +153,14 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		f.gone = string(b)
 		switch {
 		case m["action"] == "add" && m["password"] != "right":
-			return set(403, map[string]string{"error": "password", "message": "the password of your account is not right"})
+			return set(403, map[string]string{"error": "password", "message": "the password of your account is not correct"})
 		case m["action"] == "add" && !strings.HasPrefix(fmt.Sprint(m["key"]), "ssh-"):
 			return set(400, map[string]string{"error": "refused", "message": "this is not a public key"})
 		}
 		return set(200, map[string]bool{"ok": true})
 	case "/api/v1/password":
 		if m["old"] != "right" {
-			return set(401, map[string]string{"error": "refused", "message": "the present password is not right"})
+			return set(401, map[string]string{"error": "refused", "message": "the current password is not correct"})
 		}
 		f.gone = "password " + m["new"]
 		return set(200, map[string]bool{"ok": true})
@@ -284,7 +284,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		f.gone = fmt.Sprintf("%s %s password=%v passphrase=%v data=%q", method, path, m["password"], m["passphrase"], data)
 		switch {
 		case m["password"] != "right":
-			return set(403, map[string]string{"error": "password", "message": "the password of your account is not right"})
+			return set(403, map[string]string{"error": "password", "message": "the password of your account is not correct"})
 		case strings.HasSuffix(path, "/export"):
 			return set(200, map[string]any{"hostname": "gw 1/x", "data": []byte("sealed bytes"), "report": []string{"Gateway bundle of gw1."}})
 		case strings.HasSuffix(path, "/import"):
@@ -353,7 +353,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			b, _ := json.Marshal(body)
 			f.gone = method + " " + path + " " + string(b)
 			f.mismatch = false
-			return set(200, map[string]any{"report": []string{"This gateway now owns what belonged to gateway old-1."}})
+			return set(200, map[string]any{"report": []string{"This gateway now has the values that gateway old-1 had before."}})
 		}
 		gws := []map[string]any{}
 		if f.mismatch {
@@ -392,10 +392,10 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 	case "/api/v1/login":
 		l := body.(map[string]any)
 		if l["crowded"] == true && l["from"] != f.known {
-			return set(429, map[string]string{"error": "too_many", "message": "too many logins from that network"})
+			return set(429, map[string]string{"error": "too_many", "message": "too many logins came from that network"})
 		}
 		if l["name"] != "alice" || l["password"] != "right" {
-			return set(401, map[string]string{"error": "login_failed", "message": "the name, password or code is not right"})
+			return set(401, map[string]string{"error": "login_failed", "message": "the name, password or code is not correct"})
 		}
 		if f.mfa {
 			f.stage["t1"] = "code"
@@ -414,7 +414,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			if want == "enrol" {
 				code = "code_wrong"
 			}
-			return set(401, map[string]string{"error": code, "message": "that code is not right"})
+			return set(401, map[string]string{"error": code, "message": "the code is not correct"})
 		}
 		f.stage[token] = "in"
 		return set(200, map[string]string{"token": token, "name": "alice", "role": "superuser"})
@@ -525,7 +525,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			b, _ := json.Marshal(body)
 			f.gone = "POST /api/v1/cluster " + string(b)
 			if strings.Contains(f.gone, "192.0.2.1") {
-				return set(409, map[string]string{"error": "refused", "message": "192.0.2.1 is not another address in this gateway's management network"})
+				return set(409, map[string]string{"error": "refused", "message": "192.0.2.1 is not a different address in the management network of this gateway"})
 			}
 			return set(200, map[string]bool{"ok": true})
 		}
@@ -707,7 +707,7 @@ func TestLoginWithCodeAndStatus(t *testing.T) {
 	if w := b.do("GET", "/status", nil, ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
 		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
 	}
-	if w := b.do("POST", "/login", url.Values{"name": {"alice"}, "password": {"wrong"}}, own); w.Code != 401 || !strings.Contains(w.Body.String(), "not right") {
+	if w := b.do("POST", "/login", url.Values{"name": {"alice"}, "password": {"wrong"}}, own); w.Code != 401 || !strings.Contains(w.Body.String(), "not correct") {
 		t.Fatalf("%d", w.Code)
 	}
 	w := b.do("POST", "/login", url.Values{"name": {"alice"}, "password": {"right"}}, own)
@@ -829,11 +829,11 @@ func TestTheChangesPageSaysWhatItDoesNotShow(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	b.in()
 	api.text, api.pending = "", true
-	if page := b.do("GET", "/changes", nil, "").Body.String(); !strings.Contains(page, "No line of the text differs") {
+	if page := b.do("GET", "/changes", nil, "").Body.String(); !strings.Contains(page, "No line of the text is different") {
 		t.Error("an empty difference is not explained")
 	}
 	api.text = "schema_version: 1\nlogin_notice: x\n"
-	if page := b.do("GET", "/changes", nil, "").Body.String(); strings.Contains(page, "No line of the text differs") {
+	if page := b.do("GET", "/changes", nil, "").Body.String(); strings.Contains(page, "No line of the text is different") {
 		t.Error("a difference that is shown is said not to be")
 	}
 }
@@ -1014,8 +1014,8 @@ func TestInterfacesPage(t *testing.T) {
 	// The interface's page: the label is chosen there, the comment is below
 	// it, and the rest is in two tabs.
 	body = b.do("GET", "/interfaces/edit?port=enX1", nil, "").Body.String()
-	for _, want := range []string{"<h1>Interface enX1</h1>", `<select id="label" name="label" data-refresh data-seg>`, `<option value="">no label (unused)</option>`, `<option value="OUT-0001">Outside (OUT-0001), configured, on no interface</option>`, `<option value="IN-0001">Inside (IN-0001)</option>`,
-		`data-tab="ip"`, `data-tab="advanced"`, `<div class="panel" data-panel="advanced" hidden>`, `name="mtu"`, "Choose a label first", `<input type="hidden" name="port" value="enX1">`} {
+	for _, want := range []string{"<h1>Interface enX1</h1>", `<select id="label" name="label" data-refresh data-seg>`, `<option value="">no label (unused)</option>`, `<option value="OUT-0001">Outside (OUT-0001), configured, not on an interface</option>`, `<option value="IN-0001">Inside (IN-0001)</option>`,
+		`data-tab="ip"`, `data-tab="advanced"`, `<div class="panel" data-panel="advanced" hidden>`, `name="mtu"`, "Select a label first", `<input type="hidden" name="port" value="enX1">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page of an unused interface lacks %q", want)
 		}
@@ -1052,7 +1052,7 @@ func TestInterfacesPage(t *testing.T) {
 	// carries, is offered whatever its number: a replaced machine takes
 	// over the labels of the old one (D195). The configuration of this
 	// test has OUT-0001; the next free Outside label is then OUT-0002.
-	if body := b.do("GET", "/interfaces/edit?port=enX1", nil, "").Body.String(); !strings.Contains(body, `<option value="OUT-0001">Outside (OUT-0001), configured, on no interface</option>`) || !strings.Contains(body, `<option value="OUT-0002">Outside (OUT-0002)</option>`) {
+	if body := b.do("GET", "/interfaces/edit?port=enX1", nil, "").Body.String(); !strings.Contains(body, `<option value="OUT-0001">Outside (OUT-0001), configured, not on an interface</option>`) || !strings.Contains(body, `<option value="OUT-0002">Outside (OUT-0002)</option>`) {
 		t.Error("a configured label that is on no interface is not offered")
 	}
 	// A label the other cluster member gave, for which this gateway has no
@@ -1079,7 +1079,7 @@ func TestInterfacesPage(t *testing.T) {
 		t.Errorf("%d: no tag ticked did not clear the tags: %s", w.Code, api.gone)
 	}
 	api.label = ""
-	if body := b.do("GET", "/interfaces?tag=prod", nil, "").Body.String(); !strings.Contains(body, "Showing only the interfaces tagged") || !strings.Contains(body, "No interface carries that tag") || strings.Contains(body, "enX1") {
+	if body := b.do("GET", "/interfaces?tag=prod", nil, "").Body.String(); !strings.Contains(body, "The list shows only the interfaces with the tag") || !strings.Contains(body, "No interface has that tag") || strings.Contains(body, "enX1") {
 		t.Error("the list is not narrowed to the tag")
 	}
 	// A label alone: it is set, and nothing is written to the configuration.
@@ -1100,7 +1100,7 @@ func TestInterfacesPage(t *testing.T) {
 	if body := post(url.Values{"csrf": {csrf}, "label": {"bad"}, "action": {"save"}}).Body.String(); !strings.Contains(body, "not a label that can be assigned") {
 		t.Error("the refusal was not shown")
 	}
-	if body := post(url.Values{"csrf": {csrf}, "label": {""}, "addresses": {"10.0.0.1/24"}, "action": {"save"}}).Body.String(); !strings.Contains(body, "Choose a label for the interface") {
+	if body := post(url.Values{"csrf": {csrf}, "label": {""}, "addresses": {"10.0.0.1/24"}, "action": {"save"}}).Body.String(); !strings.Contains(body, "select a label for it") {
 		t.Error("addresses were taken without a label")
 	}
 	// Deleting the interface gives its label up too: the commit frees it (D194).
@@ -1108,7 +1108,7 @@ func TestInterfacesPage(t *testing.T) {
 	if w := post(url.Values{"csrf": {csrf}, "label": {"OUT-0003"}, "action": {"delete"}}); w.Header().Get("Location") != "/interfaces?done=freed" || !strings.HasPrefix(api.gone, "DELETE /api/v1/interfaces/OUT-0003?clear_label=1") {
 		t.Fatalf("%s, sent %q", w.Header().Get("Location"), api.gone)
 	}
-	if body := b.do("GET", "/interfaces?done=freed", nil, "").Body.String(); !strings.Contains(body, "its label free, after the commit") {
+	if body := b.do("GET", "/interfaces?done=freed", nil, "").Body.String(); !strings.Contains(body, "the interface is unused and its label is free") {
 		t.Error("the page does not say that the label is freed")
 	}
 	// No label: the interface is unused again.
@@ -1130,7 +1130,7 @@ func TestConfigurationPage(t *testing.T) {
 	}
 	// Saved, valid, pending.
 	body := post("save", "schema_version: 1\ninterfaces: []\n")
-	if !strings.Contains(body, "Saved as the candidate") || !strings.Contains(body, "differs from the running") {
+	if !strings.Contains(body, "The text is saved as the candidate configuration") || !strings.Contains(body, "is different from the running") {
 		t.Fatalf("%s", body)
 	}
 	// Not a configuration: what was typed stays on the page.
@@ -1140,11 +1140,11 @@ func TestConfigurationPage(t *testing.T) {
 	}
 	// Problems stop a commit.
 	body = post("commit", "invalid: true\n")
-	if !strings.Contains(body, "interface OUT-0009: wrong") || strings.Contains(body, "Committed") || !api.pending {
+	if !strings.Contains(body, "interface OUT-0009: wrong") || strings.Contains(body, "The changes are committed.") || !api.pending {
 		t.Fatalf("%s", body)
 	}
 	body = post("commit", "schema_version: 1\n")
-	if !strings.Contains(body, "Committed") || !strings.Contains(body, "interface OUT-0001 is enX1") || api.pending {
+	if !strings.Contains(body, "The changes are committed.") || !strings.Contains(body, "interface OUT-0001 is enX1") || api.pending {
 		t.Fatalf("%s", body)
 	}
 	// Markup in a configuration is shown as text.
@@ -1234,7 +1234,7 @@ func TestVPNConnectionForm(t *testing.T) {
 
 	// Editing: the key field is empty, and leaving it so keeps the key.
 	form = b.do("GET", "/vpn/edit?name=site-b", nil, "").Body.String()
-	if strings.Contains(form, "********") || !strings.Contains(form, "unchanged; type to replace") || !strings.Contains(form, `<option value="192.0.2.9" selected>`) {
+	if strings.Contains(form, "********") || !strings.Contains(form, "unchanged. Type a new one to replace it.") || !strings.Contains(form, `<option value="192.0.2.9" selected>`) {
 		t.Fatalf("%s", form)
 	}
 	if !strings.Contains(form, `<option selected>TUN-0001</option>`) {
@@ -1312,7 +1312,7 @@ func TestVPNConnectionForm(t *testing.T) {
 	if api.gone != "PUT 7" {
 		t.Fatalf("%q", api.gone)
 	}
-	if body := b.do("POST", "/commit", url.Values{"csrf": {csrf}}, own).Body.String(); !strings.Contains(body, "Committed") {
+	if body := b.do("POST", "/commit", url.Values{"csrf": {csrf}}, own).Body.String(); !strings.Contains(body, "The changes are committed.") {
 		t.Fatalf("%s", body)
 	}
 	if w := b.do("GET", "/static/form.js", nil, ""); w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "javascript") {
@@ -1358,7 +1358,7 @@ func TestInterfaceAndRoutingForms(t *testing.T) {
 	// Outside interfaces' routes below it.
 	page = b.do("GET", "/routing", nil, "").Body.String()
 	for _, want := range []string{`<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`, "AS 65001 · 1 of 2 neighbors up", "2 interfaces", "Add a Virtual Router",
-		"Outside interfaces</h2>", "<h2>OUT-0001</h2>", "Outside interface: the routes towards the peers · 1 route<"} {
+		"Outside interfaces</h2>", "<h2>OUT-0001</h2>", "Outside interface: the routes to the peers · 1 route<"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the list lacks %q", want)
 		}
@@ -1392,7 +1392,7 @@ func TestInterfaceAndRoutingForms(t *testing.T) {
 	// shows the same tab of the same Virtual Router again.
 	page = b.do("POST", "/routing", url.Values{"csrf": {csrf}, "vr": {"VR-01"}, "action": {"route-add"}, "destination": {"10.7.0.0/16"},
 		"next_hop": {"ip"}, "gateway": {"10.1.0.254"}, "interface": {"IN-0001"}, "metric": {"20"}}, own).Body.String()
-	if !strings.Contains(page, `tab=static" aria-current="page"`) || !strings.Contains(page, "Saved to the candidate.") {
+	if !strings.Contains(page, `tab=static" aria-current="page"`) || !strings.Contains(page, "The change is saved to the candidate configuration.") {
 		t.Errorf("after adding a route the Static Routes tab is not shown")
 	}
 	if !strings.HasPrefix(api.gone, "PUT /api/v1/virtual-routers/VR-01 ") || strings.Count(api.gone, `"destination"`) != 3 || !strings.Contains(api.gone, `"gateway":"10.1.0.254","interface":"IN-0001","metric":20`) {
@@ -1403,7 +1403,7 @@ func TestInterfaceAndRoutingForms(t *testing.T) {
 	if strings.Contains(api.gone, "10.9.0.0/16") || !strings.Contains(api.gone, "10.8.0.0/16") {
 		t.Fatalf("%s", api.gone)
 	}
-	if body := b.do("POST", "/routing", url.Values{"csrf": {csrf}, "vr": {"VR-01"}, "action": {"route-delete"}, "index": {"9"}}, own).Body.String(); !strings.Contains(body, "no longer there") {
+	if body := b.do("POST", "/routing", url.Values{"csrf": {csrf}, "vr": {"VR-01"}, "action": {"route-delete"}, "index": {"9"}}, own).Body.String(); !strings.Contains(body, "not in the configuration now") {
 		t.Fatalf("%s", body)
 	}
 	// A new Virtual Router is opened at once.
@@ -1542,7 +1542,7 @@ func TestCertificatesPage(t *testing.T) {
 	form := b.do("POST", "/vpn/edit", url.Values{"csrf": {csrf}, "new": {"1"}, "name": {"c"}, "local_auth": {"certificate"}, "peer_auth": {"certificate"}, "action": {"refresh"}}, own).Body.String()
 	// The three certificate fields are drop-downs of what there is, each
 	// from its own page of the Objects tree.
-	for _, want := range []string{`<select id="lcert" name="local_cert">`, `<option value="">(choose one)</option>`, `<option value="gw1">gw1</option>`,
+	for _, want := range []string{`<select id="lcert" name="local_cert">`, `<option value="">(select one)</option>`, `<option value="gw1">gw1</option>`,
 		`<select id="pca" name="peer_ca">`, `<option value="">(none)</option>`, `<option value="partner-ca">partner-ca</option>`,
 		`<select id="pcert" name="peer_cert">`, `<option value="">(none: any certificate of the CA)</option>`, `<option value="branch">branch</option>`} {
 		if !strings.Contains(form, want) {
@@ -1557,7 +1557,7 @@ func TestCertificatesPage(t *testing.T) {
 	form = b.do("POST", "/vpn/edit", url.Values{"csrf": {csrf}, "new": {"1"}, "name": {"c"}, "local_auth": {"certificate"}, "peer_auth": {"certificate"},
 		"local_cert": {"gone-cert"}, "peer_cert": {"branch"}, "action": {"refresh"}}, own).Body.String()
 	if !strings.Contains(form, `<option value="gone-cert" selected>gone-cert</option>`) || !strings.Contains(form, `<option value="branch" selected>branch</option>`) ||
-		strings.Contains(form, "(choose one)") {
+		strings.Contains(form, "(select one)") {
 		t.Error("a present value is not kept in its drop-down")
 	}
 	// With certificates on both sides there is no key to ask for.
@@ -1585,7 +1585,7 @@ func TestAccountsPage(t *testing.T) {
 	}
 	// What is a button in the list asks for one's own password in a step of
 	// its own (D363).
-	for action, what := range map[string]string{"role": "Give bob the role admin", "reset-mfa": "Reset the two-step login of bob"} {
+	for action, what := range map[string]string{"role": "Give bob the role admin", "reset-mfa": "Reset the second factor of bob"} {
 		form := url.Values{"csrf": {csrf}, "action": {action}, "name": {"bob"}, "role": {"admin"}}
 		body := b.do("POST", "/accounts", form, own).Body.String()
 		if !strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, `name="own_password"`) || strings.Contains(body, "type the password of your account again") {
@@ -1604,7 +1604,7 @@ func TestAccountsPage(t *testing.T) {
 	if body := b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"something else here"}}, own).Body.String(); !strings.Contains(body, "differ") {
 		t.Fatalf("%s", body)
 	}
-	if body := b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"wrong"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own).Body.String(); !strings.Contains(body, "present password is not right") {
+	if body := b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"wrong"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own).Body.String(); !strings.Contains(body, "current password is not correct") {
 		t.Fatalf("%s", body)
 	}
 	b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own)
@@ -1634,11 +1634,11 @@ func TestSSHKeysOnTheAccountsPage(t *testing.T) {
 		t.Error("a key is offered to an account that cannot use one")
 	}
 	// That sshd takes none of them is said (D366).
-	if strings.Contains(page, "Nobody can log in over SSH") {
+	if strings.Contains(page, "nobody can log in over SSH") {
 		t.Error("a problem is said where there is none")
 	}
 	api.sshProblem = "others may write to / <x>: chmod go-w /"
-	if page := b.do("GET", "/accounts", nil, "").Body.String(); !strings.Contains(page, "Nobody can log in over SSH with these keys now: others may write to / &lt;x&gt;: chmod go-w /") {
+	if page := b.do("GET", "/accounts", nil, "").Body.String(); !strings.Contains(page, "At this time, nobody can log in over SSH with these keys: others may write to / &lt;x&gt;: chmod go-w /") {
 		t.Errorf("%s", page)
 	}
 	api.sshProblem = ""
@@ -1648,16 +1648,16 @@ func TestSSHKeysOnTheAccountsPage(t *testing.T) {
 	}
 	// What was typed stays, the password does not.
 	body := add("wrong", key)
-	if !strings.Contains(body, "the password of your account is not right") || !strings.Contains(body, ">"+key+"</textarea>") || !strings.Contains(body, `value="my desk"`) || strings.Contains(body, "wrong") || !strings.Contains(body, `<option value="gf" selected>`) {
+	if !strings.Contains(body, "the password of your account is not correct") || !strings.Contains(body, ">"+key+"</textarea>") || !strings.Contains(body, `value="my desk"`) || strings.Contains(body, "wrong") || !strings.Contains(body, `<option value="gf" selected>`) {
 		t.Errorf("%s", body)
 	}
 	if body := add("right", "hello"); !strings.Contains(body, "this is not a public key") {
 		t.Errorf("%s", body)
 	}
-	if body := add("right", key); !strings.Contains(body, "Key added") || strings.Contains(body, key) || !strings.Contains(api.gone, `"key_name":"my desk"`) {
+	if body := add("right", key); !strings.Contains(body, "The key is added") || strings.Contains(body, key) || !strings.Contains(api.gone, `"key_name":"my desk"`) {
 		t.Errorf("%s\n%s", api.gone, body)
 	}
-	if body := b.do("POST", "/accounts/keys", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"alice"}, "fingerprint": {"SHA256:a96xwy/1mxC"}}, own).Body.String(); !strings.Contains(body, "Key removed") || !strings.Contains(api.gone, `"fingerprint":"SHA256:a96xwy/1mxC"`) {
+	if body := b.do("POST", "/accounts/keys", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"alice"}, "fingerprint": {"SHA256:a96xwy/1mxC"}}, own).Body.String(); !strings.Contains(body, "The key is removed") || !strings.Contains(api.gone, `"fingerprint":"SHA256:a96xwy/1mxC"`) {
 		t.Errorf("%s\n%s", api.gone, body)
 	}
 	if w := b.do("POST", "/accounts/keys", url.Values{"action": {"delete"}, "name": {"alice"}}, own); w.Code != http.StatusForbidden {
@@ -1840,7 +1840,7 @@ func TestPacketFilterPage(t *testing.T) {
 	}
 	// Saving goes to the candidate, split on lines, commas and spaces.
 	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"172.30.0.0/16\r\n192.0.2.0/24, 2001:db8::/32"}}, own).Body.String()
-	if len(api.nets) != 3 || api.nets[2] != "2001:db8::/32" || !strings.Contains(body, "Saved.") || !strings.Contains(body, "Not active yet") {
+	if len(api.nets) != 3 || api.nets[2] != "2001:db8::/32" || !strings.Contains(body, "The change is saved.") || !strings.Contains(body, "These networks are not active yet") {
 		t.Fatalf("%v\n%s", api.nets, body)
 	}
 	// The test browser's own address (192.0.2.1 by httptest) is in them: no warning.
@@ -1853,7 +1853,7 @@ func TestPacketFilterPage(t *testing.T) {
 	}
 	// A problem is shown and nothing is called saved.
 	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"bad"}}, own).Body.String()
-	if !strings.Contains(body, "is not a network") || strings.Contains(body, "Saved.") {
+	if !strings.Contains(body, "is not a network") || strings.Contains(body, "The change is saved.") {
 		t.Fatalf("%s", body)
 	}
 	if w := b.do("POST", "/filter", url.Values{"networks": {"10.0.0.0/8"}}, own); w.Code != http.StatusForbidden {
@@ -1881,12 +1881,12 @@ func TestCommitOnTrial(t *testing.T) {
 	// Over a connection older than the commit: refused, and closed.
 	api.trialSince = time.Now().Add(time.Hour).UnixNano()
 	w = b.do("POST", "/confirm", url.Values{"csrf": {csrf}}, own)
-	if body := w.Body.String(); !strings.Contains(body, "Not confirmed yet") || w.Header().Get("Connection") != "close" || api.confirmLeft == 0 {
+	if body := w.Body.String(); !strings.Contains(body, "The commit is not confirmed yet") || w.Header().Get("Connection") != "close" || api.confirmLeft == 0 {
 		t.Fatalf("an old connection confirmed: %s", body)
 	}
 	// Over a new one: kept, and the bar is gone.
 	api.trialSince = 0
-	if body := b.do("POST", "/confirm", url.Values{"csrf": {csrf}}, own).Body.String(); !strings.Contains(body, "Confirmed. The change stays.") ||
+	if body := b.do("POST", "/confirm", url.Values{"csrf": {csrf}}, own).Body.String(); !strings.Contains(body, "The commit is confirmed. The change stays.") ||
 		strings.Contains(body, "Confirm that you can still reach") {
 		t.Fatalf("%s", body)
 	}
@@ -1915,6 +1915,57 @@ func TestConnSince(t *testing.T) {
 	}
 }
 
+// TestVirtualRouterTabsShowTheirContentOnce: each tab of a Virtual Router
+// shows its own content one time. The tab bar has one link for each tab,
+// and no part of the tab bar comes after it (vr.html held a block twice).
+func TestVirtualRouterTabsShowTheirContentOnce(t *testing.T) {
+	b, _, _ := newBrowser(t, true)
+	b.in()
+	own := map[string][]string{
+		"general": {"<h2>Interfaces</h2>", "<h2>Loopbacks</h2>", `value="vr-delete"`},
+		"static":  {"<th>Destination</th><th>Next hop</th>", `value="route-add"`, "Add a route to VR-01"},
+		"nat":     {"<th>Rule</th><th>VPN Connection</th>", "open its VPN Connection. Then go to the NAT tab"},
+		"routes":  {"Where does an address go?", `value="routes"`},
+		"tags":    {`value="vr-tags"`, `name="tab" value="tags"`},
+	}
+	links := []string{`href="/routing/bgp?vr=VR-01"`, `href="/routing/ospf?vr=VR-01"`}
+	for _, name := range []string{"general", "static", "nat", "routes", "tags"} {
+		links = append(links, `href="/routing/vr?name=VR-01&amp;tab=`+name+`"`)
+	}
+	for tab, wants := range own {
+		body := b.do("GET", "/routing/vr?name=VR-01&tab="+tab, nil, "").Body.String()
+		for _, want := range wants {
+			if n := strings.Count(body, want); n != 1 {
+				t.Errorf("tab %s: %q is on the page %d times, not 1", tab, want, n)
+			}
+		}
+		for _, link := range links {
+			if n := strings.Count(body, link); n != 1 {
+				t.Errorf("tab %s: the link %q is on the page %d times, not 1", tab, link, n)
+			}
+		}
+		start := strings.Index(body, `<nav class="tabs"`)
+		if start < 0 {
+			t.Errorf("tab %s: the page has no tab bar", tab)
+			continue
+		}
+		end := strings.Index(body[start:], "</nav>")
+		if end < 0 {
+			t.Errorf("tab %s: the tab bar has no end", tab)
+			continue
+		}
+		bar, rest := body[start:start+end], body[start+end+len("</nav>"):]
+		if !strings.Contains(bar, `tab=`+tab+`" aria-current="page"`) {
+			t.Errorf("tab %s: the tab bar does not mark the open tab", tab)
+		}
+		for _, stray := range []string{`aria-current="page"`, "</nav>", "Routing Table</a>", ">NAT"} {
+			if strings.Contains(rest, stray) {
+				t.Errorf("tab %s: %q is on the page below the tab bar", tab, stray)
+			}
+		}
+	}
+}
+
 func TestNATRulesOnTheVirtualRoutersPage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
@@ -1923,9 +1974,9 @@ func TestNATRulesOnTheVirtualRoutersPage(t *testing.T) {
 	body := b.do("GET", "/routing/vr?name=VR-01&tab=nat", nil, "").Body.String()
 	for _, want := range []string{"hidden behind the one address <code>169.254.1.1</code>", "keeps connection state",
 		"The peer's <code>10.1.0.0/24</code> is seen here as <code>172.16.2.0/24</code>", `<a href="/vpn/edit?name=site-b&amp;tab=nat">site-b</a>`,
-		"open its VPN Connection and go to the NAT tab",
+		"open its VPN Connection. Then go to the NAT tab",
 		// the warning D45 asks for, wherever a port rule is shown
-		"must leave and return through this gateway"} {
+		"must leave and come back through this gateway"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -1946,7 +1997,7 @@ func TestNATRulesOnTheVirtualRoutersPage(t *testing.T) {
 		!strings.Contains(api.gone, `"destination":"10.9.0.0/16"`) {
 		t.Fatalf("sent: %s", api.gone)
 	}
-	if body := b.do("POST", "/routing", url.Values{"csrf": {csrf}, "action": {"nat-delete"}, "vr": {"VR-01"}, "index": {"7"}}, own).Body.String(); !strings.Contains(body, "no longer there") {
+	if body := b.do("POST", "/routing", url.Values{"csrf": {csrf}, "action": {"nat-delete"}, "vr": {"VR-01"}, "index": {"7"}}, own).Body.String(); !strings.Contains(body, "not in the configuration now") {
 		t.Fatal("deleting a rule that is not there was accepted")
 	}
 	// Adding a rule from the Virtual Router is gone.
@@ -2315,7 +2366,7 @@ func TestOSPFOnThePages(t *testing.T) {
 	body = b.do("GET", "/routing/ospf?vr=VR-01&tab=settings", nil, "").Body.String()
 	for _, want := range []string{`name="enabled" value="1" checked`, `name="router_id"`, `name="o.maximum_paths"`, `name="o.spf_delay"`, `name="o.graceful_restart"`, ">Graceful Restart</button>",
 		// a setting that only OSPFv2 has says so
-		"OSPFv2 only.", "Remove OSPF"} {
+		"Only for OSPFv2.", "Remove OSPF"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the settings lack %q", want)
 		}
@@ -2338,7 +2389,7 @@ func TestOSPFOnThePages(t *testing.T) {
 	}
 	// An interface has a page with tabs; a new one is added with its settings.
 	body = b.do("GET", "/routing/ospf/interface?vr=VR-01&new=1", nil, "").Body.String()
-	for _, want := range []string{"<h1>Add interface to OSPF</h1>", `name="interface" data-noseg`, `name="family_ipv4" value="1" checked`, `name="hello"`, `name="key"`, `name="o.priority"`, `name="o.retransmit_interval"`, `name="o.instance_id"`, "OSPFv3 only."} {
+	for _, want := range []string{"<h1>Add interface to OSPF</h1>", `name="interface" data-noseg`, `name="family_ipv4" value="1" checked`, `name="hello"`, `name="key"`, `name="o.priority"`, `name="o.retransmit_interval"`, `name="o.instance_id"`, "Only for OSPFv3."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page of a new interface lacks %q", want)
 		}
@@ -2349,10 +2400,10 @@ func TestOSPFOnThePages(t *testing.T) {
 		`"interface":"TUN-0001","area":"0","address_families":["ipv4","ipv6"]`, `"key":"********"`, `"asn":65001`)
 	// An interface needs a name and a version, said in words, and nothing is sent.
 	api.gone = ""
-	if body = iface(url.Values{"action": {"save"}, "new": {"1"}, "area": {"3"}, "family_ipv4": {"1"}}); api.gone != "" || !strings.Contains(body, "Choose the interface.") {
+	if body = iface(url.Values{"action": {"save"}, "new": {"1"}, "area": {"3"}, "family_ipv4": {"1"}}); api.gone != "" || !strings.Contains(body, "Select the interface.") {
 		t.Errorf("an interface without a name: sent %q", api.gone)
 	}
-	if body = iface(url.Values{"action": {"save"}, "new": {"1"}, "interface": {"LO-0001"}}); api.gone != "" || !strings.Contains(body, "Choose OSPFv2 (IPv4), OSPFv3 (IPv6), or both.") {
+	if body = iface(url.Values{"action": {"save"}, "new": {"1"}, "interface": {"LO-0001"}}); api.gone != "" || !strings.Contains(body, "Select OSPFv2 (IPv4), OSPFv3 (IPv6), or both.") {
 		t.Errorf("an interface without a version: sent %q", api.gone)
 	}
 	// Without a key no algorithm is sent. The key of one that has it stays
@@ -2415,8 +2466,8 @@ func TestRoutingTableAndBFD(t *testing.T) {
 	// that Virtual Router's routes.
 	body = b.do("GET", "/routing/vr?name=VR-01&tab=routes", nil, "").Body.String()
 	for _, want := range []string{"<h1>VR-01</h1>", `tab=routes" aria-current="page">Routing Table</a>`, "Virtual Router · 4 routes", `on <span class="chip plain in">IN-0001</span>`, "discard",
-		`<code>169.254.1.2</code> through <span class="chip plain tun">TUN-0001</span>`, "BGP", `OSPF <span class="muted small">not used: a better route is</span>`,
-		"7 more routes are not shown"} {
+		`<code>169.254.1.2</code> through <span class="chip plain tun">TUN-0001</span>`, "BGP", `OSPF <span class="muted small">not used: the gateway uses a better route</span>`,
+		"The page does not show 7 more routes"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the routing table lacks %q", want)
 		}
@@ -2451,8 +2502,8 @@ func TestCryptoProfilePages(t *testing.T) {
 		`<span class="chip plain">built in</span>`, "IKEv2 preferred · post-quantum ml-kem-768 · a &lt;template&gt;",
 		`href="/objects/ike-crypto/edit?clone=p1-builtin"`, `href="/objects/ike-crypto/edit?clone=p1-own"`,
 		// What the installed strongSwan does not have is said on the profile (D278).
-		`<div class="small lacks">Not supported by the installed strongSwan: group19</div>`,
-		`<div class="small lacks">Not supported by the installed strongSwan: group19, ml-kem-768</div>`} {
+		`<div class="small lacks">The installed strongSwan does not support group19.</div>`,
+		`<div class="small lacks">The installed strongSwan does not support group19, ml-kem-768.</div>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the IKE list lacks %q", want)
 		}
@@ -2460,11 +2511,11 @@ func TestCryptoProfilePages(t *testing.T) {
 	// In an IPSec profile only the key exchanges for new keys (the PFS
 	// group and its post-quantum method, D333) are the IKE daemon's; what
 	// encrypts the traffic is the kernel's and is not marked.
-	if esp := b.do("GET", "/objects/ipsec-crypto", nil, "").Body.String(); strings.Count(esp, "Not supported by the installed strongSwan: group19, ml-kem-768</div>") != 1 ||
-		strings.Count(esp, "Not supported by the installed strongSwan") != 1 || !strings.Contains(esp, `<div class="muted small">post-quantum ml-kem-768 (required)</div>`) {
+	if esp := b.do("GET", "/objects/ipsec-crypto", nil, "").Body.String(); strings.Count(esp, "The installed strongSwan does not support group19, ml-kem-768.</div>") != 1 ||
+		strings.Count(esp, "The installed strongSwan does not support") != 1 || !strings.Contains(esp, `<div class="muted small">post-quantum ml-kem-768 (required)</div>`) {
 		t.Errorf("the IPSec list does not mark the one profile whose key exchanges are missing:\n%s", esp)
 	}
-	if form := b.do("GET", "/objects/ike-crypto/edit?clone=p1-builtin", nil, "").Body.String(); strings.Count(form, `<span class="lacks">Not supported by the installed strongSwan.</span>`) != 2 {
+	if form := b.do("GET", "/objects/ike-crypto/edit?clone=p1-builtin", nil, "").Body.String(); strings.Count(form, `<span class="lacks">The installed strongSwan does not support it.</span>`) != 2 {
 		t.Error("the IKE form does not mark the two algorithms that are missing")
 	}
 	// The one script is loaded once, from the gateway itself; it remembers
@@ -2513,13 +2564,13 @@ func TestCryptoProfilePages(t *testing.T) {
 	body = b.do("GET", "/objects/ipsec-crypto/edit?name=p2-own", nil, "").Body.String()
 	if adv := strings.Index(body, "<details open><summary>Advanced</summary>"); adv < 0 || !strings.Contains(body[adv:], "Post-quantum key exchange</legend>") ||
 		!strings.Contains(body, `name="additional_ke" value="mlkem768" checked`) || !strings.Contains(body, `name="pq_required" value="1" checked> Refuse a peer that does not offer it`) ||
-		!strings.Contains(body, `<span class="lacks">Not supported by the installed strongSwan.</span>`) {
+		!strings.Contains(body, `<span class="lacks">The installed strongSwan does not support it.</span>`) {
 		t.Errorf("IPSec edit form:\n%s", body)
 	}
 	// A copy of a built-in profile is a new one without a name; a built-in
 	// one cannot be opened for editing.
 	body = b.do("GET", "/objects/ike-crypto/edit?clone=p1-builtin", nil, "").Body.String()
-	if !strings.Contains(body, "A copy of p1-builtin") || !strings.Contains(body, `name="name" type="text" value=""`) || !strings.Contains(body, `name="additional_ke" value="mlkem768" checked`) ||
+	if !strings.Contains(body, "This is a copy of p1-builtin") || !strings.Contains(body, `name="name" type="text" value=""`) || !strings.Contains(body, `name="additional_ke" value="mlkem768" checked`) ||
 		strings.Contains(body, `value="delete"`) || !strings.Contains(body, `<option value="0" selected>`) {
 		t.Errorf("copy form:\n%s", body)
 	}
@@ -2540,7 +2591,7 @@ func TestCryptoProfilePages(t *testing.T) {
 	}
 	// A name that is taken, also by a built-in profile, is refused before anything is sent.
 	api.gone = ""
-	if body := post("/objects/ike-crypto/edit", url.Values{"new": {"1"}, "action": {"save"}, "name": {"p1-builtin"}}).Body.String(); !strings.Contains(body, "There is a profile named p1-builtin already") || api.gone != "" {
+	if body := post("/objects/ike-crypto/edit", url.Values{"new": {"1"}, "action": {"save"}, "name": {"p1-builtin"}}).Body.String(); !strings.Contains(body, "A profile with the name p1-builtin exists already") || api.gone != "" {
 		t.Errorf("a taken name: %s", api.gone)
 	}
 	w = post("/objects/ipsec-crypto/edit", url.Values{"action": {"save"}, "name": {"p2-own"}, "encryption": {"aes256gcm16"}, "pfs_dh": {"ecp384"}, "lifetime": {"30m"}, "anti_replay": {"1"}, "replay_window": {"256"}, "copy_tos": {"1"}})
@@ -2576,7 +2627,7 @@ func TestAddressAndTagPages(t *testing.T) {
 	}
 	// Narrowed to a tag.
 	body = b.do("GET", "/objects/addresses?tag=prod", nil, "").Body.String()
-	if !strings.Contains(body, "<strong>site-b-gw</strong>") || strings.Contains(body, "<strong>branch-lan</strong>") || !strings.Contains(body, "Showing only the addresses tagged") {
+	if !strings.Contains(body, "<strong>site-b-gw</strong>") || strings.Contains(body, "<strong>branch-lan</strong>") || !strings.Contains(body, "The list shows only the addresses with the tag") {
 		t.Error("the list is not narrowed to the tag")
 	}
 	// Editing: the form is open with the object in it, its name fixed.
@@ -2595,7 +2646,7 @@ func TestAddressAndTagPages(t *testing.T) {
 		t.Errorf("save: %d %s", w.Code, api.gone)
 	}
 	api.gone = ""
-	if body := post("/objects/addresses", url.Values{"new": {"1"}, "action": {"save"}, "name": {"branch-lan"}, "value": {"10.0.0.0/8"}}).Body.String(); !strings.Contains(body, "The name branch-lan is taken already") || api.gone != "" {
+	if body := post("/objects/addresses", url.Values{"new": {"1"}, "action": {"save"}, "name": {"branch-lan"}, "value": {"10.0.0.0/8"}}).Body.String(); !strings.Contains(body, "The name branch-lan is in use already") || api.gone != "" {
 		t.Errorf("a taken name: %s", api.gone)
 	}
 	if w := post("/objects/addresses", url.Values{"action": {"delete"}, "name": {"branch-lan"}}); w.Code != http.StatusSeeOther || !strings.HasPrefix(api.gone, "DELETE /api/v1/addresses/branch-lan") {
@@ -2604,9 +2655,9 @@ func TestAddressAndTagPages(t *testing.T) {
 
 	// What went with it, such as a pre-shared key, is said on the page that
 	// follows, whose form is for a new one (D365).
-	api.problems = []string{"VPN Connection site-b: its peer is at another address now, so its pre-shared key is taken out"}
-	if w := post("/objects/addresses", url.Values{"action": {"delete"}, "name": {"site-b-gw"}, "value": {"192.0.2.3"}}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "pre-shared key is taken out") ||
-		!strings.Contains(w.Body.String(), "Removed from the candidate.") || !strings.Contains(w.Body.String(), "<summary>Add an address</summary>") || strings.Contains(w.Body.String(), `name="value" type="text" value="192.0.2.3"`) {
+	api.problems = []string{"VPN Connection site-b: the peer has a different address now, thus the gateway removed its pre-shared key"}
+	if w := post("/objects/addresses", url.Values{"action": {"delete"}, "name": {"site-b-gw"}, "value": {"192.0.2.3"}}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "the gateway removed its pre-shared key") ||
+		!strings.Contains(w.Body.String(), "The object is removed from the candidate configuration.") || !strings.Contains(w.Body.String(), "<summary>Add an address</summary>") || strings.Contains(w.Body.String(), `name="value" type="text" value="192.0.2.3"`) {
 		t.Errorf("delete, with a key taken out: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	api.problems = nil
@@ -2618,7 +2669,7 @@ func TestAddressAndTagPages(t *testing.T) {
 			t.Errorf("the Tags page lacks %q", want)
 		}
 	}
-	if body := b.do("GET", "/objects/tags?edit=prod", nil, "").Body.String(); !strings.Contains(body, `name="color" value="red" checked`) || !strings.Contains(body, "Deleting a tag takes it off everything") {
+	if body := b.do("GET", "/objects/tags?edit=prod", nil, "").Body.String(); !strings.Contains(body, `name="color" value="red" checked`) || !strings.Contains(body, "When you delete a tag, the gateway removes it from all items that have it") {
 		t.Error("the tag form does not hold the tag")
 	}
 	w = post("/objects/tags", url.Values{"new": {"1"}, "action": {"save"}, "name": {"dmz"}, "color": {"cyan"}})
@@ -2796,7 +2847,7 @@ func TestBGPStatusPages(t *testing.T) {
 		t.Error("the reset is offered without being asked about")
 	}
 	has("the question", b.do("GET", at+"&ask=reset", nil, "").Body.String(), "<strong>Reset the session with 169.254.1.2?</strong>", `<button class="danger" type="submit" name="action" value="session">Reset Session</button>`)
-	for what, note := range map[string]string{"in": "Asked 169.254.1.2 for its routes again.", "out": "Sent the routes to 169.254.1.2 again.", "session": "The session with 169.254.1.2 was reset."} {
+	for what, note := range map[string]string{"in": "The gateway asked 169.254.1.2 to send its routes again.", "out": "The gateway sent its routes to 169.254.1.2 again.", "session": "The session with 169.254.1.2 was reset."} {
 		w := b.do("POST", "/routing/bgp/status", url.Values{"csrf": {csrf}, "vr": {"VR-01"}, "neighbor": {"169.254.1.2"}, "action": {what}}, own)
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != at+"&done="+what || fake.gone != `POST /api/v1/bgp-clear {"neighbor":"169.254.1.2","vr":"VR-01","what":"`+what+`"}` {
 			t.Errorf("%s: %d %s, sent %s", what, w.Code, w.Header().Get("Location"), fake.gone)
@@ -2868,7 +2919,7 @@ func TestRouteMapPages(t *testing.T) {
 		t.Errorf("sent %s", api.gone)
 	}
 	api.gone = ""
-	if body := rule(url.Values{"action": {"save"}, "new": {"1"}, "name": {"NEW"}, "origin_as": {"sixty"}}); !strings.Contains(body, "An AS number is a number") || api.gone != "" {
+	if body := rule(url.Values{"action": {"save"}, "new": {"1"}, "name": {"NEW"}, "origin_as": {"sixty"}}); !strings.Contains(body, "An AS number must be a number") || api.gone != "" {
 		t.Error("an AS number that is no number passed")
 	}
 	// A rule is moved by its position, and the others keep their order.
@@ -2878,7 +2929,7 @@ func TestRouteMapPages(t *testing.T) {
 		t.Errorf("a moved rule: %s", api.gone)
 	}
 	api.gone = ""
-	if body := rule(url.Values{"action": {"save"}, "name": {"BY-MARK"}, "index": {"2"}, "place": {"9"}}); !strings.Contains(body, "The position is a number from 1 to 3.") || api.gone != "" {
+	if body := rule(url.Values{"action": {"save"}, "name": {"BY-MARK"}, "index": {"2"}, "place": {"9"}}); !strings.Contains(body, "The position must be a number from 1 to 3.") || api.gone != "" {
 		t.Error("a position beyond the rules passed")
 	}
 	rule(url.Values{"action": {"delete"}, "name": {"BY-MARK"}, "index": {"0"}})
@@ -2887,7 +2938,7 @@ func TestRouteMapPages(t *testing.T) {
 	}
 	// The last rule is not deleted: the route map is.
 	api.gone = ""
-	if body := rule(url.Values{"action": {"delete"}, "name": {"TO-PEER"}, "index": {"0"}}); !strings.Contains(body, "A route map needs a rule. Delete the route map instead.") || api.gone != "" {
+	if body := rule(url.Values{"action": {"delete"}, "name": {"TO-PEER"}, "index": {"0"}}); !strings.Contains(body, "A route map must have at least one rule. To remove the last rule, delete the route map.") || api.gone != "" {
 		t.Error("the last rule of a route map was deleted")
 	}
 	// The comment is saved with the rules kept; the route map is deleted whole.
@@ -2931,7 +2982,7 @@ func TestPrefixListPages(t *testing.T) {
 	}
 	// A line that cannot be read is said in words, and what was typed stays.
 	api.gone = ""
-	for line, want := range map[string]string{"10.0.0.0/8 upto 24": "after the network comes ge or le, not upto.", "10.0.0.0/8 le": "write a network, then ge or le with a length", "10.0.0.0/8 le many": "many is not a prefix length."} {
+	for line, want := range map[string]string{"10.0.0.0/8 upto 24": "after the network, type ge or le, not upto.", "10.0.0.0/8 le": "type a network, then ge or le and a length", "10.0.0.0/8 le many": "many is not a prefix length."} {
 		body = post(url.Values{"action": {"save"}, "new": {"1"}, "name": {"SITES"}, "entries": {"10.1.0.0/16", line}})
 		if !strings.Contains(body, want) || !strings.Contains(body, `name="entries" value="`+line+`"`) || !strings.Contains(body, `name="entries" value="10.1.0.0/16"`) || api.gone != "" {
 			t.Errorf("%q: no %q, the lines are gone, or sent %q", line, want, api.gone)
@@ -3012,8 +3063,8 @@ func TestClusterPage(t *testing.T) {
 	// By itself: the two steps of forming a cluster, and why the last join failed.
 	api.cluster = map[string]any{"mode": "disabled", "me": me, "last_error": "the one-time password does <not> match"}
 	body := b.do("GET", "/cluster", nil, "").Body.String()
-	for _, want := range []string{`<a href="/cluster" aria-current="page">Cluster</a>`, "<h1>Management</h1>", `<nav class="tabs"`, "Disabled: by itself", "<strong>gw1</strong>", "<code>fd00::11</code>",
-		"the one-time password does &lt;not&gt; match", "Allow new member", `name="address"`, `minlength="8" maxlength="32"`, "8 to 32 characters", "Joining replaces this gateway's configuration"} {
+	for _, want := range []string{`<a href="/cluster" aria-current="page">Cluster</a>`, "<h1>Management</h1>", `<nav class="tabs"`, "Disabled: not in a cluster", "<strong>gw1</strong>", "<code>fd00::11</code>",
+		"the one-time password does &lt;not&gt; match", "Allow new member", `name="address"`, `minlength="8" maxlength="32"`, "8 to 32 characters", "The join replaces the configuration, the certificates and the admin accounts of this gateway"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("by itself: the page lacks %q", want)
 		}
@@ -3033,7 +3084,7 @@ func TestClusterPage(t *testing.T) {
 	}
 	// What the gateway refuses is shown, with the address still in the form and no password.
 	w := post(url.Values{"action": {"join"}, "password": {"correct horse battery"}, "address": {"192.0.2.1"}})
-	if body := w.Body.String(); !strings.Contains(body, "is not another address in this gateway") || !strings.Contains(body, `value="192.0.2.1"`) || strings.Contains(body, "correct horse") {
+	if body := w.Body.String(); !strings.Contains(body, "is not a different address in the management network of this gateway") || !strings.Contains(body, `value="192.0.2.1"`) || strings.Contains(body, "correct horse") {
 		t.Error("a refused join is not shown as it should be")
 	}
 	api.gone = ""
@@ -3042,13 +3093,13 @@ func TestClusterPage(t *testing.T) {
 	}
 	// Awaiting the new member.
 	api.cluster = map[string]any{"mode": "establish", "me": me, "until": time.Now().Add(10 * time.Minute).Unix()}
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "Awaiting the new member until") || !strings.Contains(body, "<code>172.30.103.11</code> or <code>fd00::11</code>") ||
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "This gateway waits for the new member until") || !strings.Contains(body, "<code>172.30.103.11</code> or <code>fd00::11</code>") ||
 		!strings.Contains(body, `value="leave">Cancel</button>`) || strings.Contains(body, "Form a cluster") {
 		t.Error("the page of a gateway that awaits a member")
 	}
 	// Joining: the page reloads by itself.
 	api.cluster = map[string]any{"mode": "new-member", "me": me, "join_address": "172.30.103.12"}
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "Joining 172.30.103.12") || !strings.Contains(body, `http-equiv="refresh"`) {
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "This gateway joins the cluster of 172.30.103.12") || !strings.Contains(body, `http-equiv="refresh"`) {
 		t.Error("the page of a gateway that is joining")
 	}
 	if strings.Contains(body, "cf61d42d") || strings.Contains(body, "UUID") {
@@ -3080,7 +3131,7 @@ func TestClusterPage(t *testing.T) {
 	}
 	api.cluster["peer_revision"], api.cluster["sync_action"], api.cluster["sync_result"] = 13, "conflict", ""
 	body = b.do("GET", "/cluster", nil, "").Body.String()
-	for _, want := range []string{`<span class="state down">both changed</span>`, "Nothing is merged", `value="keep-mine">Keep gw1's configuration<`, `value="keep-theirs">Keep gw2's configuration<`} {
+	for _, want := range []string{`<span class="state down">both changed</span>`, "The gateway does not merge the changes", `value="keep-mine">Keep gw1's configuration<`, `value="keep-theirs">Keep gw2's configuration<`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("conflict: the page lacks %q", want)
 		}
@@ -3089,7 +3140,7 @@ func TestClusterPage(t *testing.T) {
 		api.gone != `POST /api/v1/cluster {"action":"resolve","address":"","fingerprint":"","keep":"theirs","password":""}` {
 		t.Errorf("keep theirs: %d %s", w.Code, api.gone)
 	}
-	if body := b.do("GET", "/cluster?done=mine", nil, "").Body.String(); !strings.Contains(body, "It is sent to the other member now") {
+	if body := b.do("GET", "/cluster?done=mine", nil, "").Body.String(); !strings.Contains(body, "This gateway sends it to the other member now") {
 		t.Error("no notice after the choice")
 	}
 	// The certificates, in the same terms; with the configuration in
@@ -3104,11 +3155,11 @@ func TestClusterPage(t *testing.T) {
 		t.Error("certificates in conflict: the choice is not offered")
 	}
 	api.cluster["pki_action"], api.cluster["pki_result"] = "push", "the other gateway refused: the PKI was not taken: no"
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "did not take this gateway's certificates") {
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "did not accept the certificates of this gateway") {
 		t.Error("certificates the other member refused are not shown")
 	}
 	api.cluster["pki_result"] = "taken on gw2"
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); strings.Contains(body, "Last sent") || strings.Contains(body, "did not take") {
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); strings.Contains(body, "Last sent") || strings.Contains(body, "did not accept") {
 		t.Error("certificates that were sent are not shown")
 	}
 	// The admin accounts: not compared until both know theirs, then in the same terms.
@@ -3123,7 +3174,7 @@ func TestClusterPage(t *testing.T) {
 	api.cluster["sync_action"], api.cluster["pki_action"], api.cluster["pki_result"] = "conflict", "in-step", ""
 	// An admin who is no superuser sees the conflict and cannot choose.
 	api.role = "admin"
-	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "both changed") || strings.Contains(body, "keep-mine") || !strings.Contains(body, "A superuser chooses") {
+	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, "both changed") || strings.Contains(body, "keep-mine") || !strings.Contains(body, "A superuser must select") {
 		t.Error("the choice is offered to an admin who may not make it")
 	}
 	api.role = "superuser"
@@ -3159,7 +3210,7 @@ func TestGatewaySwitch(t *testing.T) {
 		t.Fatalf("%d %s %s", w.Code, w.Header().Get("Location"), api.editing)
 	}
 	body = b.do("GET", "/vpn", nil, "").Body.String()
-	for _, want := range []string{`<form class="gwbar other"`, "are those of <strong>gw&lt;2&gt;</strong>", "are those of gw1, the gateway you are logged in to", `value="uuid-2" aria-pressed="true"`} {
+	for _, want := range []string{`<form class="gwbar other"`, "are those of <strong>gw&lt;2&gt;</strong>", "are those of gw1. You are logged in to gw1.", `value="uuid-2" aria-pressed="true"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("editing the other member: the page lacks %q", want)
 		}
@@ -3169,7 +3220,7 @@ func TestGatewaySwitch(t *testing.T) {
 	if body := b.do("GET", "/status", nil, "").Body.String(); !strings.Contains(body, "This is the status of gw&lt;2&gt;</strong>") || !strings.Contains(body, "7 seconds ago") {
 		t.Error("the other member's status is not marked as such")
 	}
-	if body := b.do("GET", "/interfaces", nil, "").Body.String(); strings.Contains(body, "<h2>Interfaces and VLANs</h2>") || strings.Contains(body, "enX1") || !strings.Contains(body, "are set on gw&lt;2&gt; itself") || !strings.Contains(body, "on gw&lt;2&gt;</span>") {
+	if body := b.do("GET", "/interfaces", nil, "").Body.String(); strings.Contains(body, "<h2>Interfaces and VLANs</h2>") || strings.Contains(body, "enX1") || !strings.Contains(body, "labels on gw&lt;2&gt; itself") || !strings.Contains(body, "on gw&lt;2&gt;</span>") {
 		t.Error("the other member's addresses are shown beside this gateway's ports")
 	}
 	// It never sends the browser to another site, and needs the form token.
@@ -3238,7 +3289,7 @@ func TestManagementPages(t *testing.T) {
 	}
 	// Saving sends that interface alone: address with mask, and the services ticked.
 	w = b.do("POST", "/management/address/edit", url.Values{"csrf": {csrf}, "if": {"Mgmt-02"}, "addresses": {" 10.31.5.12/255.255.255.0 ", "fd00:31:5::12/64", ""}, "service": {"https"}}, own)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "you are then asked to confirm") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "the gateway asks you to confirm that you can still reach it") {
 		t.Fatalf("%d", w.Code)
 	}
 	if want := `PUT /api/v1/system {"addresses":["10.31.5.12/24","fd00:31:5::12/64"],"allow":["https"],"label":"Mgmt-02","part":"interface"}`; strings.TrimSpace(api.gone) != want {
@@ -3345,7 +3396,7 @@ func TestVLANInterfaces(t *testing.T) {
 		t.Fatalf("%d %s, sent %s", w.Code, w.Header().Get("Location"), api.gone)
 	}
 	body = b.do("GET", "/interfaces/edit?port=enX1.2011&type=out", nil, "").Body.String()
-	for _, want := range []string{"<h1>Interface enX1.2011</h1>", "VLAN 2011 on <code>enX1</code>", `<option value="OUT-0001">Outside (OUT-0001), configured, on no interface</option>`, `value="delete-vlan"`, `<input type="hidden" name="type" value="out">`} {
+	for _, want := range []string{"<h1>Interface enX1.2011</h1>", "VLAN 2011 on <code>enX1</code>", `<option value="OUT-0001">Outside (OUT-0001), configured, not on an interface</option>`, `value="delete-vlan"`, `<input type="hidden" name="type" value="out">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page of the new VLAN lacks %q", want)
 		}
@@ -3399,13 +3450,13 @@ func TestTunnelInterfacesPage(t *testing.T) {
 	if edit := b.do("GET", "/interfaces/tunnel/edit?id=2&tab=tags", nil, "").Body.String(); !strings.Contains(edit, `data-tab="tags" formnovalidate aria-current="page">Tags`) || !strings.Contains(edit, `<div class="panel" data-panel="ip" hidden>`) || !strings.Contains(edit, `data-tab="ip"`) {
 		t.Error("the Tunnel Interface's page has no Tags tab, or it does not open")
 	}
-	if list := b.do("GET", "/interfaces/tunnel?tag=prod", nil, "").Body.String(); !strings.Contains(list, "Showing only the Tunnel Interfaces tagged") || strings.Contains(list, "TUN-0001") {
+	if list := b.do("GET", "/interfaces/tunnel?tag=prod", nil, "").Body.String(); !strings.Contains(list, "The list shows only the Tunnel Interfaces with the tag") || strings.Contains(list, "TUN-0001") {
 		t.Error("the list of Tunnel Interfaces is not narrowed to the tag")
 	}
 	if vr := b.do("GET", "/routing/vr?name=VR-01&tab=tags", nil, "").Body.String(); !strings.Contains(vr, `value="vr-tags">Save</button>`) {
 		t.Error("the Virtual Router's page has no Tags tab")
 	}
-	if list := b.do("GET", "/routing?tag=prod", nil, "").Body.String(); !strings.Contains(list, "Showing only the Virtual Routers tagged") || !strings.Contains(list, "No Virtual Router carries that tag") {
+	if list := b.do("GET", "/routing?tag=prod", nil, "").Body.String(); !strings.Contains(list, "The list shows only the Virtual Routers with the tag") || !strings.Contains(list, "No Virtual Router has that tag") {
 		t.Error("the list of Virtual Routers is not narrowed to the tag")
 	}
 	// A VPN Connection has its tags on a Tags tab too, whether or not a tag exists yet.
@@ -3479,7 +3530,7 @@ func TestOverviewExpiry(t *testing.T) {
 	}
 	body = b.do("GET", "/status", nil, "").Body.String()
 	for _, want := range []string{
-		"<strong>The web certificate of roswell-gw2 has expired</strong> (on 2026-11-29).",
+		"<strong>The web certificate of roswell-gw2 is expired</strong> (on 2026-11-29).",
 		"<strong>Certificate cp-gw1 expires in 10 days</strong> (on " + soon.Local().Format("2006-01-02") + ").",
 	} {
 		if !strings.Contains(body, want) {
@@ -3507,7 +3558,7 @@ func TestHistoryPage(t *testing.T) {
 		t.Errorf("the comparison lacks the revision's lines:\n%s", body)
 	}
 	body = b.do("POST", "/changes/history/20261130T110000.000000000Z/load", url.Values{"csrf": {csrf}}, own).Body.String()
-	if f.loaded != "20261130T110000.000000000Z" || !strings.Contains(body, "is the candidate now") || !strings.Contains(body, "<h2>Pending changes</h2>") {
+	if f.loaded != "20261130T110000.000000000Z" || !strings.Contains(body, "is now the candidate configuration") || !strings.Contains(body, "<h2>Pending changes</h2>") {
 		t.Errorf("loading: %q\n%s", f.loaded, body)
 	}
 	f.role = "read-only"
@@ -3565,7 +3616,7 @@ func TestSyslogPage(t *testing.T) {
 	if string(got) != `{"enabled":true,"servers":[{"address":"logs.lab.test","transport":"tls","trusted_ca":"lab-ca"}]}` {
 		t.Errorf("saved %s", got)
 	}
-	if w := b.do("POST", "/management/syslog", url.Values{"csrf": {csrf}, "enabled": {"1"}, "address1": {"a.test"}, "transport1": {"tcp"}, "port1": {"many"}}, own); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "The port is a number") {
+	if w := b.do("POST", "/management/syslog", url.Values{"csrf": {csrf}, "enabled": {"1"}, "address1": {"a.test"}, "transport1": {"tcp"}, "port1": {"many"}}, own); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "The port must be a number") {
 		t.Errorf("a port that is no number: %d", w.Code)
 	}
 }
@@ -3800,7 +3851,7 @@ func TestGatewayBundlePage(t *testing.T) {
 	}
 	// A wrong password of the account is said, and nothing of what was typed comes back.
 	v.Set("password", "wrong")
-	if body = b.do("POST", "/system/bundle", v, own).Body.String(); !strings.Contains(body, "Not done: the password of your account is not right.") || strings.Contains(body, "a long passphrase") {
+	if body = b.do("POST", "/system/bundle", v, own).Body.String(); !strings.Contains(body, "The action was not done: the password of your account is not correct.") || strings.Contains(body, "a long passphrase") {
 		t.Error("a wrong password")
 	}
 	// A bundle that is uploaded: shown, or imported.
@@ -3829,22 +3880,22 @@ func TestGatewayBundlePage(t *testing.T) {
 		return rec.Body.String()
 	}
 	body = upload("show", "right", false, "sealed bytes")
-	if !strings.Contains(body, "It is a bundle of this gateway.") || !strings.Contains(body, "Nothing was changed.") || api.gone != `POST /api/v1/bundle/show password=right passphrase=the passphrase data="sealed bytes"` {
+	if !strings.Contains(body, "It is a bundle of this gateway.") || !strings.Contains(body, "No change was made.") || api.gone != `POST /api/v1/bundle/show password=right passphrase=the passphrase data="sealed bytes"` {
 		t.Errorf("show: sent %q", api.gone)
 	}
 	api.gone = ""
-	if body = upload("show", "right", false, ""); !strings.Contains(body, "Choose the bundle file first.") || api.gone != "" {
+	if body = upload("show", "right", false, ""); !strings.Contains(body, "Select the bundle file first. The maximum size is 8 MB.") || api.gone != "" {
 		t.Error("a show without a file")
 	}
-	if body = upload("import", "right", false, "sealed bytes"); !strings.Contains(body, "To import, say Yes to replacing this gateway.") || api.gone != "" {
+	if body = upload("import", "right", false, "sealed bytes"); !strings.Contains(body, "To import, set Replace This Gateway with the Bundle to Yes.") || api.gone != "" {
 		t.Error("an import that was not confirmed")
 	}
-	if body = upload("import", "right", true, "sealed bytes"); !strings.Contains(body, "Not done: this gateway is a member of a cluster.") || !strings.HasPrefix(api.gone, "POST /api/v1/bundle/import") {
+	if body = upload("import", "right", true, "sealed bytes"); !strings.Contains(body, "The action was not done: this gateway is a member of a cluster.") || !strings.HasPrefix(api.gone, "POST /api/v1/bundle/import") {
 		t.Errorf("a refused import: sent %q", api.gone)
 	}
 	// Only a superuser sees the forms, and a post of another role sends nothing.
 	api.role, api.gone = "admin", ""
-	if body = b.do("GET", "/system/bundle", nil, "").Body.String(); !strings.Contains(body, "Only a superuser may export or import a gateway bundle.") || strings.Contains(body, `value="export"`) {
+	if body = b.do("GET", "/system/bundle", nil, "").Body.String(); !strings.Contains(body, "Only a superuser can export or import a gateway bundle.") || strings.Contains(body, `value="export"`) {
 		t.Error("an admin sees the forms")
 	}
 	v.Set("password", "right")
@@ -3861,7 +3912,7 @@ func TestConfigurationMismatchPage(t *testing.T) {
 	if strings.Contains(body, "Configuration mismatch.") || strings.Contains(body, `href="/system/mismatch"`) {
 		t.Error("a mismatch is shown where there is none")
 	}
-	if body = b.do("GET", "/system/mismatch", nil, "").Body.String(); !strings.Contains(body, "There is no mismatch: the configuration belongs to this gateway.") || strings.Contains(body, "Take Over") {
+	if body = b.do("GET", "/system/mismatch", nil, "").Body.String(); !strings.Contains(body, "There is no mismatch. The configuration is for this gateway.") || strings.Contains(body, "Take Over") {
 		t.Error("the page without a mismatch")
 	}
 	// With one: a banner on every page, the menu entry, and the page.
@@ -3873,7 +3924,7 @@ func TestConfigurationMismatchPage(t *testing.T) {
 		}
 	}
 	body = b.do("GET", "/system/mismatch", nil, "").Body.String()
-	for _, want := range []string{"<h1>Configuration Mismatch</h1>", "Say which gateway of the configuration this machine is.", "<code>new-9</code>", "<td>gw-new</td>", "MAC address",
+	for _, want := range []string{"<h1>Configuration Mismatch</h1>", "Select the gateway of the configuration that this machine is.", "<code>new-9</code>", "<td>gw-new</td>", "MAC address",
 		"Gateway gw-old</legend>", "<code>old-1</code>", "OUT-0001: 192.0.2.11/24", "VR-01: BGP AS 65001 with 1 neighbors", "site-b from 192.0.2.11 (OUT-0001)",
 		`<input type="radio" name="uuid" value="old-1">`, `name="sure" value="1" data-seg-yes`, ">Take Over</button>"} {
 		if !strings.Contains(body, want) {
@@ -3886,19 +3937,19 @@ func TestConfigurationMismatchPage(t *testing.T) {
 	}
 	// A choice and a Yes are asked for, in words; then it is done.
 	api.gone = ""
-	if body = post(url.Values{"sure": {"1"}}); !strings.Contains(body, "Choose the gateway of the configuration that this machine is.") || api.gone != "" {
+	if body = post(url.Values{"sure": {"1"}}); !strings.Contains(body, `role="alert">Select the gateway of the configuration that this machine is.`) || api.gone != "" {
 		t.Error("without a choice")
 	}
-	if body = post(url.Values{"uuid": {"old-1"}}); !strings.Contains(body, "To go on, say Yes") || api.gone != "" {
+	if body = post(url.Values{"uuid": {"old-1"}}); !strings.Contains(body, "To continue, set Take Over the Chosen Gateway&#39;s Configuration to Yes.") || api.gone != "" {
 		t.Error("without a Yes")
 	}
 	body = post(url.Values{"uuid": {"old-1"}, "sure": {"1"}})
-	if api.gone != `POST /api/v1/mismatch {"uuid":"old-1"}` || !strings.Contains(body, "This gateway took over that configuration.") || !strings.Contains(body, "This gateway now owns what belonged to gateway old-1.") {
+	if api.gone != `POST /api/v1/mismatch {"uuid":"old-1"}` || !strings.Contains(body, "This gateway took over that configuration.") || !strings.Contains(body, "This gateway now has the values that gateway old-1 had before.") {
 		t.Errorf("the choice: sent %q", api.gone)
 	}
 	// Only a superuser chooses.
 	api.mismatch, api.role, api.gone = true, "admin", ""
-	if body = b.do("GET", "/system/mismatch", nil, "").Body.String(); strings.Contains(body, `name="uuid"`) || !strings.Contains(body, "Only a superuser may say which gateway this one is.") {
+	if body = b.do("GET", "/system/mismatch", nil, "").Body.String(); strings.Contains(body, `name="uuid"`) || !strings.Contains(body, "Only a superuser can select which gateway this machine is.") {
 		t.Error("an admin may choose")
 	}
 	if post(url.Values{"uuid": {"old-1"}, "sure": {"1"}}); api.gone != "" {
@@ -3914,7 +3965,7 @@ func TestClusterRehomeOnThePage(t *testing.T) {
 	api.cluster = map[string]any{"mode": "clustered", "me": me, "rehome": true, "peer": map[string]any{"uuid": "cf61d42d-0000-4000-8000-000000000002", "name": "gw2", "addresses": []string{"172.30.103.12"}}}
 	body := b.do("GET", "/cluster", nil, "").Body.String()
 	for _, want := range []string{"The management addresses changed", `name="action" value="rehome">Use This Address</button>`, `value="rehome-open">Accept from the Management Network</button>`,
-		"The cluster port is open to the whole management network, until the other member is reached again."} {
+		"The cluster port is open to all of the management network until this gateway connects to the other member again."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -3932,13 +3983,13 @@ func TestClusterRehomeOnThePage(t *testing.T) {
 		t.Errorf("open: sent %s", api.gone)
 	}
 	api.gone = ""
-	if w := post(url.Values{"action": {"rehome"}}); !strings.Contains(w.Body.String(), "or choose Accept from the Management Network.") || api.gone != "" {
+	if w := post(url.Values{"action": {"rehome"}}); !strings.Contains(w.Body.String(), "or select Accept from the Management Network.") || api.gone != "" {
 		t.Errorf("no address: sent %q", api.gone)
 	}
-	if w := post(url.Values{"action": {"rehome"}, "address": {"192.0.2.1"}}); !strings.Contains(w.Body.String(), "192.0.2.1 is not another address in this gateway&#39;s management network") {
+	if w := post(url.Values{"action": {"rehome"}, "address": {"192.0.2.1"}}); !strings.Contains(w.Body.String(), "192.0.2.1 is not a different address in the management network of this gateway") {
 		t.Error("a refusal is not shown")
 	}
-	if body = b.do("GET", "/cluster?done=rehome", nil, "").Body.String(); !strings.Contains(body, "The members find each other again within a few seconds") {
+	if body = b.do("GET", "/cluster?done=rehome", nil, "").Body.String(); !strings.Contains(body, "the members find each other again in a few seconds") {
 		t.Error("no word after it")
 	}
 }
@@ -3955,7 +4006,7 @@ func TestSNMPPages(t *testing.T) {
 		}
 	}
 	body := b.do("GET", "/management/snmp", nil, "").Body.String()
-	has("the page", body, `<a href="/management/snmp" aria-current="page">SNMP</a>`, "<h1>Management</h1>", "SNMP version 3 only", `<a href="/cluster">Cluster</a>`, `name="enabled" value="1" checked`, `name="contact" type="text" maxlength="120" value="noc@example.com"`,
+	has("the page", body, `<a href="/management/snmp" aria-current="page">SNMP</a>`, "<h1>Management</h1>", "The gateway uses only SNMP version 3", `<a href="/cluster">Cluster</a>`, `name="enabled" value="1" checked`, `name="contact" type="text" maxlength="120" value="noc@example.com"`,
 		`name="managers" value="172.30.10.5"`, `<a href="/management/snmp/user?name=nms"><strong>nms</strong></a>`, "<td>SHA-512</td><td>AES-256</td><td>the NMS</td>", ">Add User</a>")
 	if strings.Contains(body, "********") {
 		t.Error("the page shows a passphrase's placeholder")
@@ -3970,7 +4021,7 @@ func TestSNMPPages(t *testing.T) {
 	}
 	// A user is a page; nothing of its passphrases is in it.
 	body = b.do("GET", "/management/snmp/user?name=nms", nil, "").Body.String()
-	has("the user", body, "<h1>SNMP user nms</h1>", `<option value="sha512" selected>SHA-512</option>`, `<option value="aes256" selected>AES-256</option>`, `name="auth_password" type="password"`, "unchanged; type to replace")
+	has("the user", body, "<h1>SNMP user nms</h1>", `<option value="sha512" selected>SHA-512</option>`, `<option value="aes256" selected>AES-256</option>`, `name="auth_password" type="password"`, "unchanged. Type a new one to replace it.")
 	if strings.Contains(body, "********") {
 		t.Error("the user's page shows a placeholder")
 	}
@@ -3982,7 +4033,7 @@ func TestSNMPPages(t *testing.T) {
 	// A new user needs both, and a free name.
 	api.gone = ""
 	for form, want := range map[*url.Values]string{
-		{"action": {"save"}, "new": {"1"}, "name": {"x"}, "auth_password": {"authpass-1"}}:                                       "A new user needs an authentication passphrase and a privacy passphrase.",
+		{"action": {"save"}, "new": {"1"}, "name": {"x"}, "auth_password": {"authpass-1"}}:                                       "A new user must have an authentication passphrase and a privacy passphrase.",
 		{"action": {"save"}, "new": {"1"}, "name": {"nms"}, "auth_password": {"authpass-1"}, "privacy_password": {"privpass-1"}}: "There is an SNMP user of that name already.",
 		{"action": {"save"}, "new": {"1"}, "auth_password": {"authpass-1"}, "privacy_password": {"privpass-1"}}:                  "Give the user a name.",
 	} {
@@ -4020,7 +4071,7 @@ func TestTACACSPage(t *testing.T) {
 	csrf := b.in()
 	body := b.do("GET", "/authentication/tacacs", nil, "").Body.String()
 	for _, want := range []string{`href="/authentication/tacacs" aria-current="page"`, `name="accounting"`, `value="shell"`, `value="priv-lvl"`,
-		`name="value-superuser" type="text" value="15"`, "A key is set", "Not available in FIPS mode"} {
+		`name="value-superuser" type="text" value="15"`, "A key is set", "TACACS+ is not available in FIPS mode"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}

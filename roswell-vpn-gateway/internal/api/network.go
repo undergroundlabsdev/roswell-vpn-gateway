@@ -389,7 +389,7 @@ func (s *Server) asPathListPut(w http.ResponseWriter, r *http.Request, sess *ses
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -420,7 +420,7 @@ func (s *Server) asPathListDelete(w http.ResponseWriter, r *http.Request, sess *
 		}
 	}
 	if len(kept) == len(c.ASPathLists) {
-		fail(w, http.StatusNotFound, "not_found", "no AS path list of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no AS path list with that name")
 		return
 	}
 	c.ASPathLists = kept
@@ -437,7 +437,7 @@ func (s *Server) communityListPut(w http.ResponseWriter, r *http.Request, sess *
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -471,7 +471,7 @@ func (s *Server) communityListDelete(w http.ResponseWriter, r *http.Request, ses
 		}
 	}
 	if len(kept) == len(c.CommunityLists) {
-		fail(w, http.StatusNotFound, "not_found", "no community list of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no community list with that name")
 		return
 	}
 	c.CommunityLists = kept
@@ -594,7 +594,7 @@ func (s *Server) prefixListPut(w http.ResponseWriter, r *http.Request, sess *ses
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -632,7 +632,7 @@ func (s *Server) prefixListDelete(w http.ResponseWriter, r *http.Request, sess *
 		}
 	}
 	if len(kept) == len(c.PrefixLists) {
-		fail(w, http.StatusNotFound, "not_found", "no prefix list of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no prefix list with that name")
 		return
 	}
 	c.PrefixLists = kept
@@ -649,7 +649,7 @@ func (s *Server) routeMapPut(w http.ResponseWriter, r *http.Request, sess *sessi
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -695,7 +695,7 @@ func (s *Server) routeMapDelete(w http.ResponseWriter, r *http.Request, sess *se
 		}
 	}
 	if len(kept) == len(c.RouteMaps) {
-		fail(w, http.StatusNotFound, "not_found", "no route map of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no route map with that name")
 		return
 	}
 	c.RouteMaps = kept
@@ -872,7 +872,7 @@ func (s *Server) ifacePut(w http.ResponseWriter, r *http.Request, sess *session)
 		return
 	}
 	if in.Label != r.PathValue("label") {
-		fail(w, http.StatusBadRequest, "bad_request", "the label in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the label in the address and the label in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -922,7 +922,7 @@ func (s *Server) ifaceDelete(w http.ResponseWriter, r *http.Request, sess *sessi
 	// the deletion in force (D194).
 	if r.URL.Query().Get("clear_label") == "1" {
 		if resp, err := s.Backend(control.Request{Op: control.OpLabel, Sub: "after-commit", Label: label}); err != nil || resp.Error != "" {
-			fail(w, http.StatusBadGateway, "backend", "the gateway's apply daemon does not answer")
+			fail(w, http.StatusBadGateway, "backend", "the apply daemon of the gateway does not answer")
 			return
 		}
 	}
@@ -940,7 +940,7 @@ func (s *Server) vrPut(w http.ResponseWriter, r *http.Request, sess *session) {
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -1034,7 +1034,7 @@ func (s *Server) vrDelete(w http.ResponseWriter, r *http.Request, sess *session)
 		}
 	}
 	if len(kept) == len(c.VirtualRouters) {
-		fail(w, http.StatusNotFound, "not_found", "no Virtual Router of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no Virtual Router with that name")
 		return
 	}
 	c.VirtualRouters = kept
@@ -1047,7 +1047,7 @@ func (s *Server) loopPut(w http.ResponseWriter, r *http.Request, sess *session) 
 	}
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	if err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the loopback ID is a number")
+		fail(w, http.StatusBadRequest, "bad_request", "the loopback ID must be a number")
 		return
 	}
 	var in Loop
@@ -1080,7 +1080,7 @@ func (s *Server) loopDelete(w http.ResponseWriter, r *http.Request, sess *sessio
 	}
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	if err != nil {
-		fail(w, http.StatusBadRequest, "bad_request", "the loopback ID is a number")
+		fail(w, http.StatusBadRequest, "bad_request", "the loopback ID must be a number")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -1094,7 +1094,7 @@ func (s *Server) loopDelete(w http.ResponseWriter, r *http.Request, sess *sessio
 		}
 	}
 	if len(kept) == len(c.Loopbacks) {
-		fail(w, http.StatusNotFound, "not_found", "no loopback with that ID")
+		fail(w, http.StatusNotFound, "not_found", "there is no loopback with that ID")
 		return
 	}
 	c.Loopbacks = kept
@@ -1144,7 +1144,7 @@ func (s *Server) peerProfilePut(w http.ResponseWriter, r *http.Request, sess *se
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -1192,7 +1192,7 @@ func (s *Server) peerProfileDelete(w http.ResponseWriter, r *http.Request, sess 
 		}
 	}
 	if len(kept) == len(c.BGPPeerProfiles) {
-		fail(w, http.StatusNotFound, "not_found", "no BGP peer profile of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no BGP peer profile with that name")
 		return
 	}
 	c.BGPPeerProfiles = kept
@@ -1208,7 +1208,7 @@ func (s *Server) bfdProfilePut(w http.ResponseWriter, r *http.Request, sess *ses
 		return
 	}
 	if in.Name != r.PathValue("name") {
-		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and in the body differ")
+		fail(w, http.StatusBadRequest, "bad_request", "the name in the address and the name in the body are different")
 		return
 	}
 	c, _, ok := s.load(w, sess, "candidate")
@@ -1216,7 +1216,7 @@ func (s *Server) bfdProfilePut(w http.ResponseWriter, r *http.Request, sess *ses
 		return
 	}
 	if config.IsBuiltinBFD(in.Name) {
-		fail(w, http.StatusBadRequest, "bad_request", "a built-in BFD profile cannot be changed; copy it to a profile of another name")
+		fail(w, http.StatusBadRequest, "bad_request", "you cannot change a built-in BFD profile. Copy it to a profile with a different name")
 		return
 	}
 	cl := &cleaner{}
@@ -1252,7 +1252,7 @@ func (s *Server) bfdProfileDelete(w http.ResponseWriter, r *http.Request, sess *
 		}
 	}
 	if len(kept) == len(c.BFDProfiles) {
-		fail(w, http.StatusNotFound, "not_found", "no BFD profile of that name")
+		fail(w, http.StatusNotFound, "not_found", "there is no BFD profile with that name")
 		return
 	}
 	c.BFDProfiles = kept
