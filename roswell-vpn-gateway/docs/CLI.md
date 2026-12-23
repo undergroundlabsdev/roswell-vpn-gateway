@@ -2299,8 +2299,8 @@ vgw-init check
 ```
 # vgw-init check
 [ok  ] Run as root            necessary to change the settings of the system
-[ok  ] Operating system       found debian 13. Debian 13 is necessary
-[ok  ] Architecture           found amd64, supported: amd64
+[ok  ] Operating system       found Debian 13
+[ok  ] Architecture           found amd64
 [ok  ] Memory                 found 1.9 GB usable. 2 GB of installed memory is necessary, which shows as 1.8 GB usable or more
 [ok  ] Disk space             found 7.2 GB free. 2 GB is necessary
 [ok  ] SSH server             its settings are correct. The setup configures it to accept only keys
@@ -2468,14 +2468,14 @@ It must run as root and in a terminal. Only one person can run it at a time. A s
 
 | Step | Screen | What you enter |
 |---|---|---|
-| 1 | Checking this machine | Nothing. The examinations of [`vgw-init check`](#vgw-init-check). |
+| 1 | Examine this machine | Nothing. The examinations of [`vgw-init check`](#vgw-init-check). |
 | 2 | Management port | The port through which you control the gateway. "Blink" makes its light flash. With SSH, the wizard keeps the port that you came in through. |
 | 3 | Management address | A fixed address or DHCP, gateway, up to three DNS servers, IPv6. With SSH, the wizard keeps the current settings. |
 | 4 | Gateway name | The host name and, if you want, the domain. |
-| 5 | Date and time | The time zone and up to two time servers. The clock must be correct, because certificates get their dates from it. |
+| 5 | Date and time | The time zone and the time servers: ntp.org (`pool.ntp.org`), which is the default, up to three time servers that you type, or Off. The gateway uses only the time servers that you select. It does not use the time servers that DHCP gives. The clock must be correct, because certificates get their dates from it. If a time server answers, the wizard sets the clock from it. |
 | 6 | Administrator | The password of `admin` (at least 12 characters) and, if you use SSH, your public key. The key can stay empty. The web interface and the console work without it, and you can add a key later. |
 | 7 | Summary | Nothing. Read it, then select Apply. |
-| 8 | Applying | Nothing. |
+| 8 | Apply the settings | Nothing. |
 | 9 | Ready | Nothing. It shows the web address and the fingerprint of the certificate, and waits for your confirmation. |
 
 Use Tab and the arrow keys to move, Enter to select and Esc to go back.
@@ -2996,3 +2996,48 @@ At her next login, she sets up a new second factor. If the gateway refuses login
 5. Make the lost changes again.
 
 **A configuration mismatch is a different problem.** It means that the configuration has values for another machine and no values for this machine. For example, this occurs after an admin replaced a network card or a full machine. Then `vgw show status` starts with `CONFIGURATION MISMATCH`. You can correct this only in the web interface, on System, Configuration Mismatch. There, you tell which gateway of the configuration this machine is.
+
+### 17.10 Set the time servers
+
+Each gateway has its own time servers, also in a cluster. The gateway uses only these time servers. It does not use the time servers that DHCP gives. There are three choices:
+
+| Choice | In the section of the gateway | What the gateway uses |
+|---|---|---|
+| ntp.org (the default) | no time setting | The public time servers of the NTP Pool Project, `pool.ntp.org`. The gateway must have access to the internet. |
+| These time servers | `time_servers`, with one to three servers | Only these servers, and not ntp.org. Each server is an IP address or a full host name in lower case. |
+| Off | `no_time_servers: true` | No time server. The clock can then become incorrect. |
+
+In the web interface, use Management, Time Servers. That page also shows the time server that the clock follows now.
+
+With the command line, do these steps:
+
+1. Open the candidate:
+
+   ```
+   vgw edit
+   ```
+
+2. Find the section of the gateway (`gateways:`, the entry with its `name`). In its `management:` part, add the time servers. For example:
+
+   ```yaml
+   gateways:
+     - uuid: cf61d42d-5d44-4c47-9bd8-63845817669d
+       name: gw1
+       management:
+         time_servers: [ntp1.example.com, 192.0.2.123]
+   ```
+
+   To turn the time servers off, write `no_time_servers: true` in place of `time_servers`. To use ntp.org again, remove the two keys. Do not use the two keys together.
+
+3. Commit, as in [17.2](#172-commit-a-configuration-safely).
+
+**Errors:** `vgw validate` and `vgw commit` show these problems:
+
+| Message | Cause |
+|---|---|
+| `the gateway uses a maximum of three time servers` | The list has more than three servers. |
+| `time server "..." is not an IP address or a full host name in lower case` | The value is not an address, or it is a name without a domain or with capital letters. |
+| `time server ... is in the list two times` | Remove the second one. |
+| `time_servers and no_time_servers cannot be set together` | Remove one of the two keys. |
+
+**After an upgrade from a release before 1.12.3:** if the setup wizard of that release had time servers, the gateway keeps them. At its first start after the upgrade, the gateway writes them into its section as `time_servers`. In a cluster, the gateway does not change the configuration. It uses the servers until you set the time servers of that gateway. The page Management, Time Servers then shows them. A gateway without such servers uses ntp.org after the upgrade.

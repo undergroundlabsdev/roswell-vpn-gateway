@@ -159,7 +159,7 @@ def issue(path, lines):
             l += ("\x1b[0;4%dm" % bg if bg else "\x1b[0m") + text
         out.append(l + "\x1b[0m")
     out += ["", "  \x1b[1mRoswell VPN Gateway\x1b[0m  \\n  (\\l)",
-            "  Log in as admin; the system's own tasks with sudo.", "", ""]
+            "  Log in as admin. To do tasks of the system, use sudo.", "", ""]
     with open(path, "w") as f:
         f.write("\n".join(out))
 

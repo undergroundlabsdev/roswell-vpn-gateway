@@ -37,6 +37,7 @@ type Platform interface {
 	platform.Routing
 	platform.Filter
 	platform.Management
+	platform.Time
 	platform.Diag
 }
 
@@ -242,6 +243,28 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 		if err != nil {
 			return report, fmt.Errorf("management settings: %w", err)
 		}
+	}
+
+	// 0b. The time servers (D372), at every apply: none set is the
+	// ntp.org pool. Only values that validation accepts reach chrony,
+	// since the running configuration is not checked again at a start.
+	// A failure is said and the apply goes on: the tunnels do not depend
+	// on it.
+	var ts platform.TimeSync
+	if s := c.System; s != nil {
+		ts.Off = s.NoTimeServers
+		for _, t := range s.TimeServers {
+			if config.ValidTimeServer(t) {
+				ts.Servers = append(ts.Servers, t)
+			}
+		}
+	}
+	notes, err := e.P.ApplyTime(ctx, ts)
+	for _, n := range notes {
+		say("time: %s", n)
+	}
+	if err != nil {
+		say("the time servers could not be given to chrony: %v", err)
 	}
 
 	// 1. Routing instances.

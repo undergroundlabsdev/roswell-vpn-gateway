@@ -191,6 +191,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /management/routes", s.mgmtRoutesPost)
 	mux.HandleFunc("GET /management/names", s.mgmtNamesPage)
 	mux.HandleFunc("POST /management/names", s.mgmtNamesPost)
+	mux.HandleFunc("GET /management/time", s.mgmtTimePage)
+	mux.HandleFunc("POST /management/time", s.mgmtTimePost)
 	mux.HandleFunc("POST /cluster", s.clusterPost)
 	mux.HandleFunc("GET /routing/vr", s.vrPage)
 	// The routing table was a page of its own before it became a tab of

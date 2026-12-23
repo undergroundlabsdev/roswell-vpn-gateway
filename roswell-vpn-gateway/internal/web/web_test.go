@@ -42,6 +42,9 @@ type fakeAPI struct {
 	put          map[string]any
 	gone         string
 	sshProblem   string
+	// The time servers as set, and those of an earlier setup in use (D372).
+	timeServers, timeFromSetup []string
+	noTime                     bool
 	// The revision of the candidate, 0 for none: what a change asked with
 	// (seen), and the one until which nobody else changed it.
 	rev, seen, others int
@@ -448,7 +451,12 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			f.gone = "PUT /api/v1/system " + string(sent)
 			return set(200, map[string]any{"saved": true, "problems": f.problems})
 		}
+		ts := f.timeServers
+		if ts == nil {
+			ts = []string{}
+		}
 		return set(200, map[string]any{"configured": map[string]any{"hostname": "", "addresses": []string{}, "gateways": []string{}, "static_routes": []any{}, "dns_servers": []string{}, "dns_search": []string{},
+			"time_servers": ts, "no_time_servers": f.noTime,
 			"ports": []map[string]any{{"label": "Mgmt-02", "addresses": []string{"10.31.5.12/24"}}}},
 			"interfaces": []map[string]any{
 				{"device": "enX0", "mac": "02:00:00:00:00:01", "link": true, "label": "Mgmt", "instance": "default", "addresses": []string{"172.30.10.111/24"}, "primary": true, "management": true},
@@ -457,7 +465,8 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 				{"device": "enX9", "mac": "02:00:00:00:00:0a", "label": "", "instance": "VR-HOLD", "addresses": []string{}, "free": true}},
 			"set": false, "gateway": "gw1", "other": false, "clustered": f.cluster["mode"] == "clustered",
 			"now": map[string]any{"hostname": "gw1", "device": "enX0", "addresses": []string{"172.30.10.111/24"}, "gateways": []string{"172.30.10.1"},
-				"routes": []map[string]any{{"destination": "10.99.0.0/16", "gateway": "172.30.10.9"}}, "dns": []string{"172.31.10.31"}, "search": []string{"lab.example"}}})
+				"routes": []map[string]any{{"destination": "10.99.0.0/16", "gateway": "172.30.10.9"}}, "dns": []string{"172.31.10.31"}, "search": []string{"lab.example"},
+				"time_known": true, "time_follows": "192.0.2.123", "time_sources": 1, "time_from_setup": f.timeFromSetup}})
 	case "/api/v1/status":
 		return set(200, map[string]any{"pending": true,
 			"tunnels": []map[string]any{{"name": "site-b", "state": "up", "peer": "192.0.2.3", "outside": "OUT-0001", "tunnel_interface": "TUN-0001",

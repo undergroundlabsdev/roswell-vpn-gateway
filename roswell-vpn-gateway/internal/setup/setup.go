@@ -29,6 +29,26 @@ import (
 // password is never kept.
 const FileName = "setup-answers.json"
 
+// The choices of time servers (D372).
+const (
+	TimeDefault = "default" // ntp.org, pool.ntp.org
+	TimeServers = "servers" // the servers typed, in place of ntp.org
+	TimeOff     = "off"     // no time server
+)
+
+// Time is the choice of time servers, as the platform layer applies it.
+// The answers of an earlier release have servers and no choice: those
+// servers were the choice.
+func (a Answers) Time() platform.TimeSync {
+	switch {
+	case a.TimeMode == TimeOff:
+		return platform.TimeSync{Off: true}
+	case a.TimeMode == TimeServers || (a.TimeMode == "" && len(a.Servers) > 0):
+		return platform.TimeSync{Servers: append([]string(nil), a.Servers...)}
+	}
+	return platform.TimeSync{}
+}
+
 // IPv6 modes.
 const (
 	V6Off    = "off"
@@ -51,6 +71,9 @@ type Answers struct {
 	Host     string   `json:"host,omitempty"`
 	Domain   string   `json:"domain,omitempty"`
 	TimeZone string   `json:"time_zone,omitempty"`
+	// TimeMode is the choice of time servers (D372): TimeDefault (or
+	// empty), TimeServers or TimeOff. Servers are those typed.
+	TimeMode string   `json:"time_mode,omitempty"`
 	Servers  []string `json:"time_servers,omitempty"`
 	// SSHKey is the administrator's public key, or empty (D362).
 	SSHKey string `json:"ssh_key,omitempty"`

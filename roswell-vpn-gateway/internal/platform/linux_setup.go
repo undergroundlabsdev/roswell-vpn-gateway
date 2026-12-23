@@ -260,37 +260,19 @@ func (l *Linux) SetClock(ctx context.Context, t time.Time) error {
 	return nil
 }
 
-// chronySources is the setup's file of time servers for chrony; Debian's
-// chrony.conf reads the directory.
-const chronySources = "etc/chrony/sources.d/roswell-setup.sources"
-
-// UseTimeServers hands the time servers to chrony and waits up to wait for
-// one of them to answer; when one does, the clock is set from it at once.
-// No server leaves chrony as the system had it.
-func (l *Linux) UseTimeServers(ctx context.Context, servers []string, wait time.Duration) (synced bool, notes []string, err error) {
-	path := l.path(chronySources)
-	var b strings.Builder
-	b.WriteString("# Written by the Roswell VPN Gateway setup (vgw-setup).\n")
-	for _, s := range servers {
-		fmt.Fprintf(&b, "server %s iburst\n", s)
-	}
-	if len(servers) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, nil, err
-		}
-		return false, nil, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+// UseTime gives chrony the setup wizard's choice of time servers (D372),
+// keeps the choice for vgwd, which puts it into the gateway's section at
+// its first start, and waits up to wait for a time server to answer. When
+// one does, the clock is set from it at once. Off waits for nothing.
+func (l *Linux) UseTime(ctx context.Context, t TimeSync, wait time.Duration) (synced bool, notes []string, err error) {
+	if err := l.SaveSetupTimeChoice(t); err != nil {
 		return false, nil, err
 	}
-	if err := writeFileAtomic(path, []byte(b.String()), 0o644); err != nil {
-		return false, nil, err
+	if notes, err = l.ApplyTime(ctx, t); err != nil {
+		return false, notes, err
 	}
-	notes = append(notes, "the time servers are given to chrony: "+strings.Join(servers, ", "))
-	if _, err := l.run(ctx, "chronyc", "reload", "sources"); err != nil {
-		if _, err := l.run(ctx, "systemctl", "restart", "chrony"); err != nil {
-			return false, notes, fmt.Errorf("chrony: %w", err)
-		}
+	if t.Off {
+		return false, append(notes, "the clock is not set from a time server"), nil
 	}
 	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {

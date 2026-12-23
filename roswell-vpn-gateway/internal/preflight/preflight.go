@@ -96,11 +96,21 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 	case err != nil:
 		r.add("Operating system", false, "cannot read the release information: %v", err)
 	default:
-		r.add("Operating system", id == "debian" && ver == "13", "found %s %s. Debian 13 is necessary", id, ver)
+		ok := id == "debian" && ver == "13"
+		// The name as people write it ("Debian", not os-release's "debian").
+		found := fmt.Sprintf("found %s %s", osName(id), ver)
+		if !ok {
+			found += ". Debian 13 is necessary"
+		}
+		r.add("Operating system", ok, "%s", found)
 	}
 	arch := h.Arch()
 	// amd64 alone (D310): ARM boards have too few Ethernet ports.
-	r.add("Architecture", arch == "amd64", "found %s, supported: amd64", arch)
+	if arch == "amd64" {
+		r.add("Architecture", true, "found %s", arch)
+	} else {
+		r.add("Architecture", false, "found %s. The gateway runs only on amd64", arch)
+	}
 
 	if mem, err := h.MemoryBytes(); err != nil {
 		r.add("Memory", false, "cannot read: %v", err)
@@ -186,4 +196,13 @@ func Run(ctx context.Context, h platform.Host, n platform.Net) (*Report, error) 
 		}
 	}
 	return r, nil
+}
+
+// osName is the ID of /etc/os-release as people write the name: its first
+// letter in upper case ("debian" is Debian, "ubuntu" Ubuntu).
+func osName(id string) string {
+	if id == "" {
+		return "an unknown system"
+	}
+	return strings.ToUpper(id[:1]) + id[1:]
 }

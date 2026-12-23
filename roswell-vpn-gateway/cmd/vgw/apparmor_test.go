@@ -31,3 +31,19 @@ func TestAChildProfileTakesItsParentsSignals(t *testing.T) {
 		}
 	}
 }
+
+// The web server's Go library looks up the type of a file it serves in
+// /usr/share/mime and, where a minimal Debian has none (no shared-mime-info),
+// in /etc/mime.types (package media-types). Without the rule the kernel
+// logs a refusal on every gateway (D373, seen on install-test).
+func TestTheWebServerMayReadTheTypesOfFiles(t *testing.T) {
+	b, err := os.ReadFile("../../packaging/apparmor/roswell-vgw-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{"\n  /usr/share/mime/** r,\n", "\n  /etc/mime.types r,\n"} {
+		if !strings.Contains(string(b), rule) {
+			t.Errorf("roswell-vgw-web lacks %q", strings.TrimSpace(rule))
+		}
+	}
+}

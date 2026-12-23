@@ -70,14 +70,24 @@ func TestReleasesGiveTheSameOutput(t *testing.T) {
 				}
 			}
 			for _, g := range shared.Gateways {
-				got := releaseOutput(t, shared, g, dir, peers)
+				got, gotTime := releaseOutput(t, shared, g, dir, peers)
 				file := filepath.Join(dir, "expected-"+g.Name+".txt")
+				// What chrony is given (D372) is in a file of its own, from
+				// 1.12.3 on: before, a commit gave chrony nothing.
+				timeFile := filepath.Join(dir, "expected-time-"+g.Name+".txt")
 				if record == rel {
 					if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
 						t.Fatal(err)
 					}
-					t.Logf("recorded %s", file)
+					if err := os.WriteFile(timeFile, []byte(gotTime), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					t.Logf("recorded %s and %s", file, timeFile)
 					continue
+				}
+				if want, err := os.ReadFile(timeFile); err == nil && gotTime != string(want) {
+					t.Errorf("gateway %s: an upgrade from release %s would change the time servers:\n%s",
+						g.Name, rel, firstDifference(string(want), gotTime))
 				}
 				want, err := os.ReadFile(file)
 				if err != nil {
@@ -94,7 +104,7 @@ func TestReleasesGiveTheSameOutput(t *testing.T) {
 
 // releaseOutput commits one gateway's view of the configuration on a
 // machine that has nothing yet, and returns everything it was given.
-func releaseOutput(t *testing.T, shared *config.Shared, g config.Gateway, dir string, peers map[string]string) string {
+func releaseOutput(t *testing.T, shared *config.Shared, g config.Gateway, dir string, peers map[string]string) (string, string) {
 	t.Helper()
 	c := shared.View(g.UUID, g.Name)
 	var ps []config.Problem
@@ -111,17 +121,17 @@ func releaseOutput(t *testing.T, shared *config.Shared, g config.Gateway, dir st
 	if len(ps) != 0 {
 		t.Fatalf("gateway %s: this program refuses the configuration: %v", g.Name, ps)
 	}
-	out, err := commitOutput(t, c, g.Name, dir, peers)
+	out, timeText, err := commitOutput(t, c, g.Name, dir, peers)
 	if err != nil {
 		t.Fatalf("gateway %s: %v", g.Name, err)
 	}
-	return out
+	return out, timeText
 }
 
 // commitOutput commits a configuration that validation accepted, as the
 // gateway named, on a machine that has nothing yet, and returns everything
-// it was given.
-func commitOutput(t *testing.T, c *config.Config, name, dir string, peers map[string]string) (string, error) {
+// it was given, and chrony's sources file (D372) by itself.
+func commitOutput(t *testing.T, c *config.Config, name, dir string, peers map[string]string) (string, string, error) {
 	t.Helper()
 	var st localstate.State
 	b, err := os.ReadFile(filepath.Join(dir, "local-"+name+".json"))
@@ -165,7 +175,7 @@ func commitOutput(t *testing.T, c *config.Config, name, dir string, peers map[st
 	}
 	ctx := context.Background()
 	if _, err := e.Apply(ctx, c, &st); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	var out strings.Builder
@@ -211,7 +221,7 @@ func commitOutput(t *testing.T, c *config.Config, name, dir string, peers map[st
 		ike[in.Label()] = "\n" + conf
 	}
 	section("IKE configuration", sortedMap(ike))
-	return out.String(), nil
+	return out.String(), "==== time servers (chrony) ====\n" + platform.ChronySources(f.Time), nil
 }
 
 func sortedMap(m map[string]string) string {

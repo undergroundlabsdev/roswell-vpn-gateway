@@ -9,5 +9,5 @@
   [0m [0;44m           [0m
 
   [1mRoswell VPN Gateway[0m  \n  (\l)
-  Log in as admin; the system's own tasks with sudo.
+  Log in as admin. To do tasks of the system, use sudo.
 

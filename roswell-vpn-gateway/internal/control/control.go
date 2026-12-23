@@ -942,6 +942,14 @@ type SystemNow struct {
 	Routes    []SystemRoute `json:"routes"`
 	DNS       []string      `json:"dns"`
 	Search    []string      `json:"search"`
+	// What chrony does now (D372): whether it answered, the address of the
+	// time server the clock follows (empty: none), and how many time
+	// servers it has. TimeFromSetup are the time servers that the setup
+	// wizard of an earlier release set, while they stay in use.
+	TimeKnown     bool     `json:"time_known"`
+	TimeFollows   string   `json:"time_follows"`
+	TimeSources   int      `json:"time_sources"`
+	TimeFromSetup []string `json:"time_from_setup,omitempty"`
 }
 
 // SystemRoute is a static route of the management side.

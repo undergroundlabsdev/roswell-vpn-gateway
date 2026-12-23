@@ -30,6 +30,7 @@ import (
 	"roswell-vpn-gateway/internal/assetstore"
 	"roswell-vpn-gateway/internal/backup"
 	"roswell-vpn-gateway/internal/cfgstore"
+	"roswell-vpn-gateway/internal/cluster"
 	"roswell-vpn-gateway/internal/complete"
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/confirm"
@@ -343,9 +344,11 @@ func Main() {
 	if err := identity.Recover(lx.StateDir); err != nil {
 		log.Printf("gateway identity: the new %s could not be put in place: %v", identity.CAName, err)
 	}
+	haveID := false
 	if id, ierr := identity.Load(lx.StateDir); ierr != nil {
 		log.Printf("gateway identity: %v; the configuration is read as it is", ierr)
 	} else {
+		haveID = true
 		host, _ := os.Hostname()
 		store.SetGateway(id.UUID, host)
 		done, merr := store.Migrate(time.Now())
@@ -396,6 +399,12 @@ func Main() {
 	// A commit that was on trial when vgwd or the machine stopped was
 	// never confirmed: the configuration before it is the one to run.
 	d.undoTrialAtStart()
+	// The time servers that a setup wizard chose go into this gateway's
+	// section before the first apply gives chrony the default (D372).
+	if haveID {
+		cst, cerr := cluster.LoadState(lx.StateDir)
+		adoptSetupTime(store, lx, cerr != nil || cst.Mode == cluster.ModeClustered, time.Now())
+	}
 	running, err := store.Running()
 	if err != nil {
 		log.Fatalf("running configuration: %v", err)
@@ -1288,6 +1297,9 @@ func (d *daemon) opSystem(req control.Request, st *localstate.State) control.Res
 	if out.Search == nil {
 		out.Search = []string{}
 	}
+	tn := d.lx.TimeNow(d.ctx)
+	out.TimeKnown, out.TimeFollows, out.TimeSources = tn.Known, tn.Follows, tn.Sources
+	out.TimeFromSetup = d.lx.SetupSourcesOfEarlierRelease()
 	return control.Response{OK: true, System: out}
 
 }

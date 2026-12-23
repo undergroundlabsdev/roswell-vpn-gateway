@@ -15,7 +15,10 @@ profile roswell-vgw-web /usr/sbin/vgw-web {
   /run/roswell/api.sock rw,
   # The certificate and key vgwd opens for it, root's alone (D297).
   /var/lib/roswell/identity/web.{crt,key} r,
+  # The types of the files it serves: Go reads /usr/share/mime, and where a
+  # minimal Debian has none, /etc/mime.types (D373).
   /usr/share/mime/** r,
+  /etc/mime.types r,
 
   # What the Go runtime reads: the time zone, the process's own state,
   # the size of huge pages and the control group's processor limit.

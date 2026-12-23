@@ -88,6 +88,17 @@ contents:
     dst: /etc/profile.d/roswell-path.sh
     type: config
     file_info: {mode: 0644}
+  # chrony with the gateway's time servers and no others (D372): its
+  # configuration, and the drop-in that starts chronyd with it. vgwd
+  # writes the sources into /etc/chrony/roswell.d; the postinst writes the
+  # default there first.
+  - src: packaging/chrony/roswell.conf
+    dst: /etc/chrony/roswell.conf
+    type: config
+    file_info: {mode: 0644}
+  - src: packaging/chrony/chrony-roswell.conf
+    dst: /usr/lib/systemd/system/chrony.service.d/roswell.conf
+    file_info: {mode: 0644}
   - src: packaging/roswell-ufo.png
     dst: /usr/share/roswell-vpn-gateway/ufo.png
     file_info: {mode: 0644}

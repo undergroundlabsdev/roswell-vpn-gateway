@@ -85,6 +85,14 @@ profile roswell-vgwd /usr/sbin/vgwd flags=(attach_disconnected) {
   /etc/.resolv.conf.tmp-* rw,
   /etc/hosts rw,
   /etc/.hosts.tmp-* rw,
+  # The time servers (D372): chrony's sources of the gateway, the file of
+  # the setup wizard of a release before D372 (deleted once replaced), and
+  # chronyc, which asks chronyd through its socket.
+  /etc/chrony/roswell.d/ rw,
+  /etc/chrony/roswell.d/** rw,
+  /etc/chrony/sources.d/roswell-setup.sources w,
+  /run/chrony/ r,
+  /run/chrony/** rw,
 
   # The rest of the system's settings, read only. Never the password
   # database (vtysh asks PAM, whose helper has a profile of its own).
@@ -182,6 +190,7 @@ profile roswell-vgwd /usr/sbin/vgwd flags=(attach_disconnected) {
   /usr/bin/systemctl mrix,
   /usr/bin/journalctl mrix,
   /usr/bin/hostnamectl mrix,
+  /usr/bin/chronyc mrix,
   /usr/sbin/lldpcli mrix,
   /usr/bin/id mrix,
   /usr/bin/env mrix,

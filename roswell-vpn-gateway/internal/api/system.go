@@ -41,15 +41,20 @@ type systemJSON struct {
 	StaticRoutes []systemRouteJSON   `json:"static_routes"`
 	DNSServers   []string            `json:"dns_servers"`
 	DNSSearch    []string            `json:"dns_search"`
+	// TimeServers and NoTimeServers (D372): none and false is the ntp.org
+	// pool.
+	TimeServers   []string `json:"time_servers"`
+	NoTimeServers bool     `json:"no_time_servers"`
 }
 
 func systemOut(s *config.System) systemJSON {
-	out := systemJSON{Addresses: []string{}, Gateways: []string{}, StaticRoutes: []systemRouteJSON{}, DNSServers: []string{}, DNSSearch: []string{}, Ports: []systemPortJSON{}}
+	out := systemJSON{Addresses: []string{}, Gateways: []string{}, StaticRoutes: []systemRouteJSON{}, DNSServers: []string{}, DNSSearch: []string{}, TimeServers: []string{}, Ports: []systemPortJSON{}}
 	if s == nil {
 		return out
 	}
 	out.Hostname, out.Addresses, out.Gateways = s.Hostname, list(s.Addresses), list(s.Gateways)
 	out.DNSServers, out.DNSSearch = list(s.DNSServers), list(s.DNSSearch)
+	out.TimeServers, out.NoTimeServers = list(s.TimeServers), s.NoTimeServers
 	for _, r := range s.StaticRoutes {
 		out.StaticRoutes = append(out.StaticRoutes, systemRouteJSON{Destination: r.Destination, Gateway: r.Gateway, Comment: r.Comment})
 	}
@@ -169,8 +174,8 @@ func (s *Server) systemPorts(w http.ResponseWriter, r *http.Request, sess *sessi
 // systemPut replaces the settings in the candidate. Part says which part
 // of them the request carries, so that each page saves only its own:
 // "address" (addresses and default gateways, also of further management
-// interfaces), "routes" (static routes) or "names" (host name, name
-// servers, search domains).
+// interfaces), "routes" (static routes), "names" (host name, name
+// servers, search domains) or "time" (time servers, D372).
 func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if !s.need(w, sess, canWrite) {
 		return
@@ -262,8 +267,17 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 		for i := range sys.DNSSearch {
 			sys.DNSSearch[i] = strings.ToLower(sys.DNSSearch[i])
 		}
+	case "time":
+		// None and not off is the default, the ntp.org pool. Off keeps no
+		// server.
+		sys.NoTimeServers, sys.TimeServers = in.NoTimeServers, nil
+		if !in.NoTimeServers {
+			for _, v := range trimAll(in.TimeServers) {
+				sys.TimeServers = append(sys.TimeServers, strings.ToLower(v))
+			}
+		}
 	default:
-		fail(w, http.StatusBadRequest, "bad_request", "give the part to set: interface, routes or names")
+		fail(w, http.StatusBadRequest, "bad_request", "give the part to set: interface, routes, names or time")
 		return
 	}
 	// Where the gateway's requests go is a superuser's to change while

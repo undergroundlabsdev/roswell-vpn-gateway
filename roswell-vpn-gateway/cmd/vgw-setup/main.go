@@ -400,7 +400,7 @@ func (w *wizard) waiting() string {
 }
 
 func (w *wizard) check() string {
-	f := &tui.Form{Title: "Checking this machine", Step: stepOf(1)}
+	f := &tui.Form{Title: "Examine this machine", Step: stepOf(1)}
 	w.busy(f, "Setup examines this machine. Please wait.")
 	rep, err := preflight.Run(w.ctx, w.lx, w.lx)
 	if err != nil {
@@ -761,21 +761,41 @@ func (w *wizard) clock() string {
 	if w.setClock {
 		dateWas, timeWas = w.clockAt.In(loc).Format("2006-01-02"), w.clockAt.In(loc).Format("15:04")
 	}
-	s1 := &tui.Field{Label: "Primary time server", Width: 30, Hint: "optional"}
-	s2 := &tui.Field{Label: "Secondary time server", Width: 30, Hint: "optional"}
-	if len(w.a.Servers) > 0 {
-		s1.Value = w.a.Servers[0]
+	// The time servers (D372): ntp.org by default, those typed in place
+	// of it, or none.
+	how := &tui.Choice{Label: "Time servers", Options: []string{"ntp.org (pool.ntp.org)", "These time servers", "Off"}}
+	switch t := w.a.Time(); {
+	case t.Off:
+		how.Sel = 2
+	case len(t.Servers) > 0:
+		how.Sel = 1
 	}
-	if len(w.a.Servers) > 1 {
-		s2.Value = w.a.Servers[1]
+	servers := []*tui.Field{
+		{Label: "Primary time server", Width: 39, Max: 253},
+		{Label: "Secondary time server", Width: 39, Max: 253, Hint: "optional"},
+		{Label: "Third time server", Width: 39, Max: 253, Hint: "optional"},
 	}
+	for i := range servers {
+		if i < len(w.a.Servers) {
+			servers[i].Value = w.a.Servers[i]
+		}
+	}
+	about := para("")
+	sync := func() {
+		for _, s := range servers {
+			s.Hidden = how.Sel != 1
+		}
+		about.Text = timeIntro(how.Sel)
+	}
+	how.Changed = sync
+	sync()
 	df := &tui.Field{Label: "Date", Value: dateWas, Width: 10, Max: 10, Hint: "year-month-day"}
 	tf := &tui.Field{Label: "Time", Value: timeWas, Width: 5, Max: 5, Hint: "hours:minutes, 24-hour clock"}
 	f := &tui.Form{Title: "Date and time", Step: stepOf(5), Widgets: []tui.Widget{
 		para("The gateway uses its clock to put dates on its certificates. Thus, the clock must be correct. Select " +
-			"the time zone. To find a time zone, type a part of the name of a city. If the gateway can reach a time " +
-			"server, the time server keeps the clock correct."),
-		blank(), list, blank(), s1, s2, blank(),
+			"the time zone. To find a time zone, type a part of the name of a city."),
+		blank(), list, blank(), how, servers[0], servers[1], servers[2], about,
+		blank(),
 		para("If the date and time below are not correct, correct them. If a time server answers, the gateway uses the time from the time server and not these values."),
 		df, tf, blank(), buttons("Back", "Next"),
 	}}
@@ -785,14 +805,21 @@ func (w *wizard) clock() string {
 			return true
 		}
 		bad := false
-		var servers []string
-		for _, s := range []*tui.Field{s1, s2} {
+		var typed []string
+		for _, s := range servers {
+			s.Err = ""
+			if how.Sel != 1 {
+				continue
+			}
 			v, err := setup.TimeServer(s.Value)
 			if err != nil {
 				s.Err, bad = err.Error(), true
 			} else if v != "" {
-				servers = append(servers, v)
+				typed = append(typed, v)
 			}
+		}
+		if how.Sel == 1 && len(typed) == 0 && !bad {
+			servers[0].Err, bad = "type at least one time server, or select ntp.org or Off", true
 		}
 		zone := w.zones[list.Sel]
 		loc, err := time.LoadLocation(zone)
@@ -810,12 +837,43 @@ func (w *wizard) clock() string {
 			f.Message, f.Alert = "Some values are not correct. Look at the values with the mark !", true
 			return false
 		}
-		w.a.TimeZone, w.a.Servers = zone, servers
+		w.a.TimeZone = zone
+		w.a.TimeMode = []string{setup.TimeDefault, setup.TimeServers, setup.TimeOff}[how.Sel]
+		if how.Sel == 1 {
+			w.a.Servers = typed
+		}
 		if changed {
 			w.setClock, w.clockAt = true, at
 		}
 		return true
 	}, nil))
+}
+
+// timeIntro says what a choice of time servers does (D372): 0 ntp.org,
+// 1 the servers typed, 2 off.
+func timeIntro(sel int) string {
+	switch sel {
+	case 1:
+		return "The gateway uses only the time servers that you type, and not ntp.org. Type an address or a full name " +
+			"(for example, ntp.example.com). For a name, the gateway must have a DNS server."
+	case 2:
+		return "The gateway uses no time server. The clock can then become incorrect. You can set time servers later " +
+			"in the web interface, on the Management page."
+	}
+	return "The gateway uses the public time servers of the NTP Pool Project, pool.ntp.org. The gateway must have " +
+		"access to the internet. You can change the time servers later in the web interface."
+}
+
+// timeSummary is the line of the summary for the time servers (D372).
+func timeSummary(a setup.Answers) string {
+	t := a.Time()
+	switch {
+	case t.Off:
+		return "off. The gateway uses no time server"
+	case len(t.Servers) > 0:
+		return strings.Join(t.Servers, ", ")
+	}
+	return "ntp.org (pool.ntp.org)"
 }
 
 func (w *wizard) admin() string {
@@ -919,11 +977,7 @@ func (w *wizard) summary() string {
 		name += "." + a.Domain
 	}
 	entered = append(entered, line("Gateway name", name), line("Time zone", a.TimeZone))
-	servers := strings.Join(a.Servers, ", ")
-	if servers == "" {
-		servers = "none"
-	}
-	entered = append(entered, line("Time servers", servers))
+	entered = append(entered, line("Time servers", timeSummary(a)))
 	if w.setClock {
 		entered = append(entered, line("Clock", "set to "+w.clockAt.In(locOf(a.TimeZone)).Format("2006-01-02 15:04")))
 	}
@@ -1003,7 +1057,7 @@ func locOf(zone string) *time.Location {
 	return time.UTC
 }
 
-// step is one line of the Applying screen.
+// step is one line of the screen "Apply the settings".
 type step struct {
 	name  string
 	run   func(context.Context) ([]string, error)
@@ -1058,7 +1112,7 @@ func (w *wizard) apply() string {
 					return nil, err
 				}
 			}
-			synced, notes, err := w.lx.UseTimeServers(ctx, w.a.Servers, 20*time.Second)
+			synced, notes, err := w.lx.UseTime(ctx, w.a.Time(), 20*time.Second)
 			w.synced = synced
 			return notes, err
 		}},
@@ -1097,7 +1151,7 @@ func (w *wizard) apply() string {
 		list = append(list, &step{name: s.Name})
 	}
 
-	f := &tui.Form{Title: "Applying", Step: stepOf(8), Footer: "Please wait until setup is complete"}
+	f := &tui.Form{Title: "Apply the settings", Step: stepOf(8), Footer: "Please wait until setup is complete"}
 	lines := make([]*tui.Para, len(list))
 	errLine := &tui.Para{Style: tui.Bold}
 	bt := &tui.Buttons{Names: []string{"Leave setup", "Back to the summary"}, Sel: 1, Hide: tui.Hide{Hidden: true}}
@@ -1223,7 +1277,7 @@ func (w *wizard) ready() string {
 		f.Widgets = append(f.Widgets, para("The default gateway "+w.a.Gateway+" does not answer a ping. It is possible that it does not "+
 			"answer pings. If it usually answers pings, examine the cable and the address."))
 	}
-	if len(w.a.Servers) > 0 {
+	if !w.a.Time().Off {
 		if w.synced {
 			f.Widgets = append(f.Widgets, para("The clock was set from a time server."))
 		} else {

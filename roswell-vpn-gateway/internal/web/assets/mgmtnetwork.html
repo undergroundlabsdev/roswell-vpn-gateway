@@ -5,6 +5,7 @@
 {{with .System}}
 <nav class="tabs" aria-label="Parts of Management">
   <a href="/management/names"{{if eq $.Tab "names"}} aria-current="page"{{end}}>Host Name and DNS</a>
+  <a href="/management/time"{{if eq $.Tab "time"}} aria-current="page"{{end}}>Time Servers</a>
   <a href="/management/interface"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Ifaces}} <span class="count">{{len .Ifaces}}</span>{{end}}</a>
   <a href="/management/address"{{if eq $.Tab "address"}} aria-current="page"{{end}}>IP Address</a>
   <a href="/management/routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes{{if .HasRoutes}} <span class="count">{{.RouteCount}}</span>{{end}}</a>

@@ -1,0 +1,4 @@
+==== time servers (chrony) ====
+# Written by the Roswell VPN Gateway (vgwd) from the configuration: Management, Time Servers.
+# Do not change this file. vgwd writes it again at each commit (D372).
+pool pool.ntp.org iburst

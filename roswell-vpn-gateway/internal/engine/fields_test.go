@@ -69,14 +69,14 @@ func TestNoTextFieldBreaksOutOfItsLine(t *testing.T) {
 			accepted = true
 			// The machine's own state is found by the member's name as
 			// recorded.
-			out, err := commitOutput(t, c, base.Gateways[i].Name, dir, peers)
+			out, timeText, err := commitOutput(t, c, base.Gateways[i].Name, dir, peers)
 			if err != nil {
 				// Safe, but late: validation is where a value is refused,
 				// with words the admin can act on.
 				leaks = append(leaks, fmt.Sprintf("%s (gateway %s): accepted by validation, refused when applied: %v", p, g.Name, err))
 				continue
 			}
-			for _, l := range strings.Split(out, "\n") {
+			for _, l := range strings.Split(out+"\n"+timeText, "\n") {
 				if strings.HasPrefix(strings.TrimSpace(l), marker) {
 					leaks = append(leaks, fmt.Sprintf("%s (gateway %s): %q", p, g.Name, l))
 					break

@@ -124,6 +124,30 @@ if [ "$1" = "configure" ]; then
     done
 fi
 
+# --- chrony (D372) ---
+# chrony uses the gateway's time servers and no others: the drop-in of the
+# package starts chronyd with /etc/chrony/roswell.conf, which reads its
+# sources from /etc/chrony/roswell.d. vgwd writes them there from the
+# configuration. Until vgwd does (a first install, and the upgrade from a
+# release before D372), the sources are the default, the ntp.org pool, the
+# same text that vgwd writes for it. A file that is there is kept. chrony
+# starts again with the drop-in, also in the installer's chroot at the
+# first boot.
+if [ "$1" = "configure" ]; then
+    mkdir -p "$DPKG_ROOT/etc/chrony/roswell.d"
+    if [ ! -e "$DPKG_ROOT/etc/chrony/roswell.d/gateway.sources" ]; then
+        cat > "$DPKG_ROOT/etc/chrony/roswell.d/gateway.sources" <<'SOURCES'
+# Written by the Roswell VPN Gateway (vgwd) from the configuration: Management, Time Servers.
+# Do not change this file. vgwd writes it again at each commit (D372).
+pool pool.ntp.org iburst
+SOURCES
+    fi
+    if [ -d "$DPKG_ROOT/run/systemd/system" ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl try-restart chrony.service >/dev/null 2>&1 || true
+    fi
+fi
+# --- end of chrony ---
 # "configure" with a second argument is an upgrade; without one, a first install.
 if [ "$1" = "configure" ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
     # vgwd's service as this release writes it (D297), before the restart

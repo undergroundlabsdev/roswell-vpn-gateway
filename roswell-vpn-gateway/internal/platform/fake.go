@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -100,7 +101,11 @@ type Fake struct {
 	// Mgmt is what ApplyManagement was last given; MgmtNow what
 	// ManagementNow answers.
 	Mgmt, MgmtNow MgmtSettings
-	HostInfo      FakeHost
+	// Time is what ApplyTime was last given; TimeSet says that it was
+	// given at all (D372).
+	Time     TimeSync
+	TimeSet  bool
+	HostInfo FakeHost
 }
 
 // NewFake returns an empty fake.
@@ -877,6 +882,22 @@ func (f *Fake) ApplyManagement(_ context.Context, port string, s MgmtSettings) (
 	}
 	f.Mgmt = s
 	return []string{"management settings applied"}, nil
+}
+
+// ApplyTime implements Time.
+func (f *Fake) ApplyTime(_ context.Context, t TimeSync) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.FailOn == "time" {
+		return nil, fmt.Errorf("fake: time failed")
+	}
+	// As on Linux: the same again changes nothing.
+	if f.TimeSet && f.Time.Off == t.Off && slices.Equal(f.Time.Servers, t.Servers) {
+		return nil, nil
+	}
+	f.Log = append(f.Log, "time")
+	f.Time, f.TimeSet = t, true
+	return []string{"time servers applied"}, nil
 }
 
 // ManagementNow implements Management.

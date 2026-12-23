@@ -1,0 +1,31 @@
+{{template "top" .}}
+{{template "mgmttabs" .}}
+{{with .System}}
+<p class="lead">The gateway uses time servers to keep its clock correct. The clock must be correct, because certificates, logs and the codes of the second factor use it. The gateway asks the time servers through its management network.</p>
+{{if .Other}}<p class="note">These are the settings of <strong>{{.Gateway}}</strong>, the other member of the cluster. This page does not show the time server that its clock follows now.</p>
+{{else if .Now}}{{with .Now}}<p class="note">Now: {{if not .TimeKnown}}chrony, the time service, does not answer. The page cannot show the time server that the clock follows.{{else if .TimeFollows}}The clock follows the time server {{.TimeFollows}}.{{else if .TimeSources}}The clock follows no time server yet. The gateway continues to ask.{{else}}The gateway has no time server.{{end}}</p>{{end}}{{end}}
+{{if .TimeFromSetup}}<p class="note">The setup wizard of an earlier release set the time servers {{range $i, $s := .TimeFromSetup}}{{if $i}}, {{end}}{{$s}}{{end}}. The gateway uses them until you save a choice on this page. To keep them, click Save.</p>{{end}}
+<form method="post" action="/management/time" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{if .TimeFromSetup}}<input type="hidden" name="from_setup" value="1">{{end}}
+  <fieldset class="bare"><legend>Time servers</legend>
+    <div class="checks">
+      <label class="check"><input type="radio" name="time" value="default"{{if eq .TimeChoice "default"}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>ntp.org (pool.ntp.org)</strong><br><span class="muted small">The gateway uses the public time servers of the NTP Pool Project. This is the default. The gateway must have access to the internet.</span></span></label>
+      <label class="check"><input type="radio" name="time" value="servers"{{if eq .TimeChoice "servers"}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>These time servers</strong><br><span class="muted small">The gateway uses only the time servers that you type below, and not ntp.org. For example, type the time servers of your network.</span></span></label>
+      <label class="check"><input type="radio" name="time" value="off"{{if eq .TimeChoice "off"}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Off</strong><br><span class="muted small">The gateway uses no time server. The clock can then become incorrect. Select Off only if the gateway cannot reach a time server.</span></span></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>These time servers</legend>
+    <label for="time1">Primary time server</label>
+    <input id="time1" name="time_server" type="text" value="{{index .TimeFields 0}}" spellcheck="false" autocapitalize="none" maxlength="253"{{if not $.CanWrite}} readonly{{end}}>
+    <label for="time2">Secondary time server</label>
+    <input id="time2" name="time_server" type="text" value="{{index .TimeFields 1}}" spellcheck="false" autocapitalize="none" maxlength="253"{{if not $.CanWrite}} readonly{{end}}>
+    <label for="time3">Third time server</label>
+    <input id="time3" name="time_server" type="text" value="{{index .TimeFields 2}}" spellcheck="false" autocapitalize="none" maxlength="253"{{if not $.CanWrite}} readonly{{end}}>
+    <p class="hint">For each server, type an IP address or a full host name, for example <code>ntp.example.com</code>. The gateway uses these fields only if you select These time servers. To use a host name, the gateway must have a DNS server.</p>
+  </fieldset>
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit. In a cluster, each gateway has its own time servers.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

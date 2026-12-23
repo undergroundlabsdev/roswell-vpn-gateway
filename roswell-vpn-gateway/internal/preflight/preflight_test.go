@@ -74,9 +74,9 @@ func TestFailures(t *testing.T) {
 		"SSH":            {func(f *platform.Fake) { f.HostInfo.SSH = "/etc/pam.d/sshd is not as Debian has it" }, "SSH server: /etc/pam.d/sshd"},
 		"not root":       {func(f *platform.Fake) { f.HostInfo.Root = false }, "Run as root"},
 		"debian 12":      {func(f *platform.Fake) { f.HostInfo.Version = "12" }, "Debian 13 is necessary"},
-		"ubuntu":         {func(f *platform.Fake) { f.HostInfo.ID = "ubuntu" }, "Debian 13 is necessary"},
-		"32 bit":         {func(f *platform.Fake) { f.HostInfo.Architecture = "386" }, "supported: amd64"},
-		"arm64":          {func(f *platform.Fake) { f.HostInfo.Architecture = "arm64" }, "supported: amd64"},
+		"ubuntu":         {func(f *platform.Fake) { f.HostInfo.ID = "ubuntu" }, "found Ubuntu 13. Debian 13 is necessary"},
+		"32 bit":         {func(f *platform.Fake) { f.HostInfo.Architecture = "386" }, "found 386. The gateway runs only on amd64"},
+		"arm64":          {func(f *platform.Fake) { f.HostInfo.Architecture = "arm64" }, "found arm64. The gateway runs only on amd64"},
 		"1 GB":           {func(f *platform.Fake) { f.HostInfo.Memory = 1 << 30 }, "2 GB of installed memory is necessary"},
 		"full disk":      {func(f *platform.Fake) { f.HostInfo.Disk = 1 << 20 }, "Disk space"},
 		"two ports":      {func(f *platform.Fake) { f.PortList = f.PortList[:2] }, "at least 3 are necessary"},
@@ -145,5 +145,28 @@ func TestMachineOKWithoutNetwork(t *testing.T) {
 	f.HostInfo.Memory = 1 << 30
 	if r, _ := Run(context.Background(), f.HostInfo, f); r.MachineOK() {
 		t.Fatal("too little memory passed the machine's checks")
+	}
+}
+
+// A check that passes says what it found, with the name of the system as
+// people write it, and not what it requires: "found debian 13. Debian 13
+// is necessary" read like a failure next to [ok].
+func TestPassedChecksSayWhatTheyFound(t *testing.T) {
+	f := good()
+	r, err := Run(context.Background(), f.HostInfo, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"Operating system": "found Debian 13", "Architecture": "found amd64"}
+	for _, x := range r.Findings {
+		if w, ok := want[x.Check]; ok {
+			if !x.OK || x.Detail != w {
+				t.Errorf("%s: ok %v, %q, want %q", x.Check, x.OK, x.Detail, w)
+			}
+			delete(want, x.Check)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no finding for %v", want)
 	}
 }

@@ -10,6 +10,9 @@ release:
 - `expected-<gateway>.txt`: everything a commit gives the operating system on
   that gateway: addresses, routes, the routing daemon's configuration, each
   IKE daemon's, the packet filter, failover, LLDP, SNMP.
+- `expected-time-<gateway>.txt`: the time servers that a commit gives chrony
+  on that gateway (D372). Only from 1.12.3: before, a commit gave chrony
+  nothing. The test compares it where the file exists.
 
 The test fails when this program cannot read a `shared.yaml`, refuses it, or
 gives the operating system anything else than `expected-<gateway>.txt`. Such a
@@ -30,6 +33,14 @@ negotiated again). Record the release's directory again in the same commit.
 
 ## What is here
 
+- `1.12.3`: the configuration of `1.12.2`, with time servers on
+  `roswell-gw1` (`time_servers`, D372); `roswell-gw2` has none set and
+  gets the ntp.org pool. `expected-roswell-gw*.txt` is 1.12.2's to the
+  letter. The time servers are in `expected-time-<gateway>.txt`, new with
+  this release. 1.12.3 gives chrony the gateway's time servers at each
+  commit, and at the start after the upgrade: a gateway with none set
+  changes from Debian's pool and the time servers of DHCP to the ntp.org
+  pool. No IKE daemon and no routing daemon restarts.
 - `1.12.0`: the configuration of `1.11.3` again, and its output is 1.11.3's
   to the letter. 1.12.0 carries D361 to D365 (the rest of the security
   scan's fixes and what two reviews found in them) and D366: logins, SSH by

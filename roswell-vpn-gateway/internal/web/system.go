@@ -38,6 +38,9 @@ type systemSet struct {
 	StaticRoutes []systemRoute       `json:"static_routes"`
 	DNSServers   []string            `json:"dns_servers"`
 	DNSSearch    []string            `json:"dns_search"`
+	// None and not off is the default: the ntp.org pool (D372).
+	TimeServers   []string `json:"time_servers"`
+	NoTimeServers bool     `json:"no_time_servers"`
 }
 
 type systemData struct {
@@ -55,6 +58,11 @@ type systemData struct {
 		Routes    []systemRoute `json:"routes"`
 		DNS       []string      `json:"dns"`
 		Search    []string      `json:"search"`
+		// What chrony does now (D372).
+		TimeKnown     bool     `json:"time_known"`
+		TimeFollows   string   `json:"time_follows"`
+		TimeSources   int      `json:"time_sources"`
+		TimeFromSetup []string `json:"time_from_setup"`
 	} `json:"now"`
 	// Interfaces are the gateway's Ethernet interfaces (D177).
 	Interfaces []struct {
@@ -85,6 +93,12 @@ type systemData struct {
 	Masks                          []maskOption
 	NetFromSystem, NamesFromSystem bool
 	Client                         string
+	// The Time Servers tab (D372): the choice (default, servers or off),
+	// the three fields, and the servers of the setup wizard of an earlier
+	// release while they stay in use.
+	TimeChoice    string
+	TimeFields    []string
+	TimeFromSetup []string
 }
 
 // mgmtIface is a management interface as the IP Address tab lists it and
@@ -187,6 +201,21 @@ func (s *Server) loadSystem(tok string, p *page, r *http.Request) {
 		d.Routes = append(d.Routes, routeRow{N: len(d.Routes), Prefix: 24})
 	}
 	d.DNSList, d.SearchList = dns, search
+	d.TimeChoice, d.TimeFields = timeDefault, c.TimeServers
+	switch {
+	case c.NoTimeServers:
+		d.TimeChoice = timeOff
+	case len(c.TimeServers) > 0:
+		d.TimeChoice = timeServers
+	case d.Now != nil && len(d.Now.TimeFromSetup) > 0:
+		// Nothing set, and the earlier setup's servers are in use: shown
+		// as they are, so that Save keeps them.
+		d.TimeChoice, d.TimeFields, d.TimeFromSetup = timeServers, d.Now.TimeFromSetup, d.Now.TimeFromSetup
+	}
+	d.TimeFields = append([]string(nil), d.TimeFields...)
+	for len(d.TimeFields) < maxTimeServers {
+		d.TimeFields = append(d.TimeFields, "")
+	}
 	allows := func(label, svc string) bool {
 		list, named := c.Services[label]
 		if !named {
@@ -301,8 +330,11 @@ func (s *Server) mgmtSave(w http.ResponseWriter, r *http.Request, title, section
 		return
 	}
 	tmpl := "mgmtnetwork.html"
-	if tab == "names" {
+	switch tab {
+	case "names":
 		tmpl = "mgmtnames.html"
+	case "time":
+		tmpl = "mgmttime.html"
 	}
 	p.Tab = tab
 	var ans configResult
@@ -424,5 +456,56 @@ func (s *Server) mgmtNamesPost(w http.ResponseWriter, r *http.Request) {
 	dns, search := listField(r, "dns_servers", false), listField(r, "dns_search", false)
 	s.mgmtSave(w, r, "Management", "mgmt-network", "names",
 		map[string]any{"part": "names", "hostname": f("hostname"), "dns_servers": dns, "dns_search": search},
+		"The change is saved. It takes effect when you commit.")
+}
+
+// The choices of the Time Servers tab (D372).
+const (
+	timeDefault    = "default"
+	timeServers    = "servers"
+	timeOff        = "off"
+	maxTimeServers = 3
+)
+
+func (s *Server) mgmtTimePage(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.authed(w, r, "Management", "mgmt-network")
+	if !ok {
+		return
+	}
+	p.Tab = "time"
+	s.loadSystem(tok, &p, r)
+	s.render(w, http.StatusOK, "mgmttime.html", p)
+}
+
+// mgmtTimePost saves the time servers: ntp.org, the servers typed, or off.
+func (s *Server) mgmtTimePost(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	servers := []string{}
+	off := false
+	switch r.PostFormValue("time") {
+	case timeServers:
+		servers = listField(r, "time_server", false)
+		if len(servers) == 0 {
+			tok, p, ok := s.action(w, r, "Management", "mgmt-network")
+			if !ok {
+				return
+			}
+			p.Tab = "time"
+			p.Error = "Type at least one time server, or select ntp.org or Off."
+			s.loadSystem(tok, &p, r)
+			s.render(w, http.StatusOK, "mgmttime.html", p)
+			return
+		}
+	case timeOff:
+		off = true
+	default:
+		// ntp.org. Where the servers of an earlier setup are in use, the
+		// pool is named: nothing set keeps those servers (D372).
+		if r.PostFormValue("from_setup") == "1" {
+			servers = []string{"pool.ntp.org"}
+		}
+	}
+	s.mgmtSave(w, r, "Management", "mgmt-network", "time",
+		map[string]any{"part": "time", "time_servers": servers, "no_time_servers": off},
 		"The change is saved. It takes effect when you commit.")
 }

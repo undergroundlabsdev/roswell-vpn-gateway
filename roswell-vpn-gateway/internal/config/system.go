@@ -26,6 +26,13 @@ type System struct {
 	StaticRoutes []SystemRoute `yaml:"static_routes,omitempty"`
 	DNSServers   []string      `yaml:"dns_servers,omitempty"`
 	DNSSearch    []string      `yaml:"dns_search,omitempty"`
+	// TimeServers are the gateway's time servers (D372): host names or
+	// addresses, at most three, in place of the default. With none and
+	// NoTimeServers false, the gateway uses the ntp.org pool
+	// (DefaultTimePool).
+	TimeServers []string `yaml:"time_servers,omitempty"`
+	// NoTimeServers: the gateway uses no time server at all (D372).
+	NoTimeServers bool `yaml:"no_time_servers,omitempty"`
 	// Ports are the addresses of further management interfaces, by their
 	// label (Mgmt-02, …; D177).
 	Ports []SystemPort `yaml:"ports,omitempty"`
@@ -83,7 +90,8 @@ type SystemRoute struct {
 
 // Empty reports whether nothing is set.
 func (s *System) Empty() bool {
-	return s == nil || s.Hostname == "" && len(s.Addresses)+len(s.Gateways)+len(s.StaticRoutes)+len(s.DNSServers)+len(s.DNSSearch)+len(s.Ports)+len(s.Services) == 0
+	return s == nil || s.Hostname == "" && !s.NoTimeServers &&
+		len(s.Addresses)+len(s.Gateways)+len(s.StaticRoutes)+len(s.DNSServers)+len(s.DNSSearch)+len(s.TimeServers)+len(s.Ports)+len(s.Services) == 0
 }
 
 // Steering is what of the settings decides which host an address or a name
@@ -292,6 +300,22 @@ func (c *Config) validateSystem(ps *problems) {
 			ps.add(where, "name server %q is not an IP address", d)
 		}
 	}
+	if len(s.TimeServers) > 3 {
+		ps.add(where, "the gateway uses a maximum of three time servers")
+	}
+	if len(s.TimeServers) > 0 && s.NoTimeServers {
+		ps.add(where, "time_servers and no_time_servers cannot be set together. Remove one of them")
+	}
+	seenTime := map[string]bool{}
+	for _, t := range s.TimeServers {
+		if !ValidTimeServer(t) {
+			ps.add(where, "time server %q is not an IP address or a full host name in lower case (for example, ntp.example.com)", t)
+		}
+		if seenTime[t] {
+			ps.add(where, "time server %s is in the list two times", t)
+		}
+		seenTime[t] = true
+	}
 	if len(s.DNSSearch) > 6 {
 		ps.add(where, "the gateway uses a maximum of six search domains")
 	}
@@ -300,6 +324,19 @@ func (c *Config) validateSystem(ps *problems) {
 			ps.add(where, "search domain %q is not a domain name", d)
 		}
 	}
+}
+
+// DefaultTimePool is the time servers of a gateway that has none set
+// (D372): the pool of the NTP Pool Project.
+const DefaultTimePool = "pool.ntp.org"
+
+// ValidTimeServer reports whether a time server is an IP address that can
+// be a server, or a full host name in lower case.
+func ValidTimeServer(t string) bool {
+	if a, err := netip.ParseAddr(t); err == nil {
+		return a.Zone() == "" && !a.IsUnspecified() && !a.IsMulticast()
+	}
+	return strings.Contains(t, ".") && validHostName(t, false)
 }
 
 func isBroadcast(p netip.Prefix) bool {

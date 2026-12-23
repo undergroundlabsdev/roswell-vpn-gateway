@@ -20,6 +20,20 @@ if [ "$1" = "upgrade" ] && [ -n "$2" ] && dpkg --compare-versions "$2" lt "1.12.
     ssh_as_before
 fi
 
+# --- chrony (D372) ---
+# chrony is Debian's again: dpkg has removed the drop-in, so chronyd starts
+# with Debian's chrony.conf. The gateway's sources, which vgwd wrote, go.
+# /etc/chrony/roswell.conf is a conffile: dpkg removes it at the purge.
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -f "$DPKG_ROOT/etc/chrony/roswell.d/gateway.sources" "$DPKG_ROOT"/etc/chrony/roswell.d/.gateway.sources.tmp-*
+    rmdir "$DPKG_ROOT/etc/chrony/roswell.d" 2>/dev/null || true
+    if [ -d "$DPKG_ROOT/run/systemd/system" ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl try-restart chrony.service >/dev/null 2>&1 || true
+    fi
+fi
+# --- end of chrony ---
+
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     rm -f /etc/systemd/system/getty.target.wants/roswell-setup.service
     # The distribution's SNMP and LLDP services are its own again (D315).

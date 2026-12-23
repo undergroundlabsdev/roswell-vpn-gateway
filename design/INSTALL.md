@@ -25,7 +25,7 @@ Thus, if a function of the gateway has no other setting, it uses only the defaul
 - At the first boot, the setup wizard, `vgw-setup`, starts on each console. It asks for these items:
   - the management port and its address
   - the host name
-  - the date and time
+  - the date, the time and the time servers: ntp.org by default, other time servers, or none (D372)
   - the password of the administrator, and an SSH key if there is one (D362).
 - The wizard makes the account `admin` (with sudo; root cannot log in). Then it does §2 and the steps after it through `vgw-init` (SPEC §3, §3.1).
 - With the piped command, `install.sh` starts the same wizard in its terminal.
