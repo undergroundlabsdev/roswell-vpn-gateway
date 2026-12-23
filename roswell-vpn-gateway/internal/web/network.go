@@ -723,6 +723,15 @@ func (s *Server) routing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Net = s.loadNet(tok, &p)
+	// Two tabs (D370): the Virtual Routers, and the routing tables of the
+	// Outside interfaces, which belong to no Virtual Router.
+	if r.URL.Query().Get("tab") == "outside" {
+		p.Tab = "outside"
+		s.loadRoutes(tok, &p, "", func(inst string) bool { return strings.HasPrefix(inst, "OUT-") })
+		s.render(w, http.StatusOK, "routing.html", p)
+		return
+	}
+	p.Tab = "vrs"
 	s.neighborStates(tok, p.Net)
 	// Narrowed to a tag (D203).
 	if only := r.URL.Query().Get("tag"); only != "" {
@@ -745,7 +754,6 @@ func (s *Server) routing(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Net.VRs = kept
 	}
-	s.loadRoutes(tok, &p, "", func(inst string) bool { return strings.HasPrefix(inst, "OUT-") })
 	s.render(w, http.StatusOK, "routing.html", p)
 }
 
@@ -943,6 +951,6 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 	if tab != "" && s.showVR(w, tok, &p, strings.ToUpper(f("vr")), tab, "") {
 		return
 	}
-	s.loadRoutes(tok, &p, "", func(inst string) bool { return strings.HasPrefix(inst, "OUT-") })
+	p.Tab, p.FilterPath = "vrs", "/routing"
 	s.render(w, http.StatusOK, "routing.html", p)
 }

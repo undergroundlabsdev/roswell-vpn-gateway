@@ -5,7 +5,7 @@
   <p class="lead">Settings that BGP neighbors in all Virtual Routers can share. If a neighbor names the profile, the neighbor gets from the profile each setting that it does not set itself.</p>
   {{else}}<p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> › <a href="/routing/bgp?vr={{$vr}}">BGP</a> ›</p>
   <h1>{{if .New}}Add BGP neighbor{{else}}BGP neighbor {{.ID}}{{end}}</h1>
-  <p class="lead">{{if .Profile}}This neighbor uses peer profile <a href="/routing-profiles/bgp-peer-profile?name={{.Profile}}">{{.Profile}}</a>. Each empty setting comes from that profile.{{else if .New}}The router at the other end of a tunnel, or on a network of this Virtual Router.{{else if .Description}}{{.Description}}{{else}}A BGP neighbor of {{$vr}}.{{end}}{{if and (not .IsProfile) (not .New)}} <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{.Address}}">Status and routes</a>{{end}}</p>{{end}}</div></div>
+  <p class="lead">{{if .Profile}}This neighbor uses peer profile <a class="name" href="/routing-profiles/bgp-peer-profile?name={{.Profile}}">{{.Profile}}</a>. Each empty setting comes from that profile.{{else if .New}}The router at the other end of a tunnel, or on a network of this Virtual Router.{{else if .Description}}{{.Description}}{{else}}A BGP neighbor of {{$vr}}.{{end}}{{if and (not .IsProfile) (not .New)}} <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{.Address}}">Status and routes</a>{{end}}</p>{{end}}</div></div>
 {{template "notes" $}}
 <form method="post" action="{{if .IsProfile}}/routing-profiles/bgp-peer-profile{{else}}/routing/bgp/neighbor{{end}}" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">

@@ -2,7 +2,8 @@
 <div class="card flush">
   <div class="cardhead"><h2>{{.Name}}</h2>
     <span class="muted small">{{if .Outside}}Outside interface: the routes to the peers{{else}}Virtual Router{{end}} · {{len .Routes}} {{if .Lookup}}to {{.Lookup}}{{else if eq (len .Routes) 1}}route{{else}}routes{{end}}</span></div>
-  <div class="scroll"><table>
+  <div class="scroll"><table class="routes">
+    <colgroup><col class="dest"><col class="hop"><col class="from"><col class="dist"><col class="metric"><col class="age"></colgroup>
     <thead><tr><th>Destination</th><th>Next hop</th><th>From</th><th class="num">Distance</th><th class="num">Metric</th><th>Age</th></tr></thead>
     <tbody>{{range .Routes}}
       <tr{{if not .Used}} class="off"{{end}}><td><code>{{.Destination}}</code>{{if .Taken}} <span class="chip">taken</span>{{end}}</td>

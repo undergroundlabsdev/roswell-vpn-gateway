@@ -304,6 +304,25 @@ td .check { margin-top: 0; }
 .card.fixed, fieldset.fixed { max-width: 36rem; }
 /* A label is never broken over two lines. */
 .chip { white-space: nowrap; }
+/* A name is never broken over two lines either: a browser can break a line
+   after a hyphen, and a narrow column showed "VR-" over "01". This covers a
+   link or a bold name directly in a table cell, the names in the crumb line,
+   tags, and a link with the class "name" in a sentence. */
+td > a,
+td > strong,
+.crumb a,
+.tag,
+a.name { white-space: nowrap; }
+/* Routing tables have the same fixed columns (D370), so that the tables of
+   the Outside interfaces line up one under the other. Below 48rem the table
+   scrolls sideways; a long address wraps in its own cell. */
+table.routes { table-layout: fixed; min-width: 48rem; }
+table.routes col.dest { width: 24%; }
+table.routes col.hop { width: 30%; }
+table.routes col.from { width: 20%; }
+table.routes col.dist, table.routes col.metric { width: 8%; }
+table.routes col.age { width: 10%; }
+table.routes td code { overflow-wrap: anywhere; }
 /* Interface labels by type (D196). Each type has a colour and a shape of
    its own before the label, so the type is not told by colour alone; the
    colours are ones that stay apart for the common kinds of colour blindness

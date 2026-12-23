@@ -9,7 +9,7 @@
   {{if and (eq .Role "active") $.CanWrite (not .PreferredHere)}}<form method="post" action="/interfaces/cluster"><input type="hidden" name="csrf" value="{{$.CSRF}}">
     <div class="actions"><button class="quiet" type="submit" name="action" value="release">Hand over to the other member</button></div>
     <p class="hint">This occurs immediately, not through a commit. The other member negotiates the Failover tunnels again. Traffic stops for one or two seconds.</p></form>{{end}}
-  {{if .Tunnels}}<p class="muted small">Failover VPN Connections: {{range $i, $t := .Tunnels}}{{if $i}}, {{end}}<a href="/vpn/edit?name={{$t}}">{{$t}}</a>{{end}}</p>{{end}}
+  {{if .Tunnels}}<p class="muted small">Failover VPN Connections: {{range $i, $t := .Tunnels}}{{if $i}}, {{end}}<a class="name" href="/vpn/edit?name={{$t}}">{{$t}}</a>{{end}}</p>{{end}}
 </div>{{end}}
 <form method="post" action="/interfaces/cluster" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">

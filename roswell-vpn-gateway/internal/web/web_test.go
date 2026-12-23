@@ -1354,17 +1354,33 @@ func TestInterfaceAndRoutingForms(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, api.gone)
 	}
 
-	// The list of Virtual Routers: one line each, with a way in, and the
-	// Outside interfaces' routes below it.
+	// The page has two tabs (D370): the Virtual Routers, one line each with
+	// a way in, and the Outside interfaces' routing tables.
 	page = b.do("GET", "/routing", nil, "").Body.String()
-	for _, want := range []string{`<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`, "AS 65001 · 1 of 2 neighbors up", "2 interfaces", "Add a Virtual Router",
-		"Outside interfaces</h2>", "<h2>OUT-0001</h2>", "Outside interface: the routes to the peers · 1 route<"} {
+	for _, want := range []string{`<nav class="tabs" aria-label="Parts of the routing">`,
+		`<a href="/routing" aria-current="page">Virtual Routers <span class="count">`, `<a href="/routing?tab=outside">Outside Interfaces</a>`,
+		`<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`, "AS 65001 · 1 of 2 neighbors up", "2 interfaces", "Add a Virtual Router"} {
 		if !strings.Contains(page, want) {
-			t.Errorf("the list lacks %q", want)
+			t.Errorf("the Virtual Routers tab lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "10.9.0.0/16") || strings.Contains(page, "<h2>VR-01</h2>") || strings.Contains(page, `href="/routes"`) {
-		t.Error("the list shows a Virtual Router's routes, or the menu still has the routing table")
+	if strings.Contains(page, "10.9.0.0/16") || strings.Contains(page, "<h2>VR-01</h2>") || strings.Contains(page, `href="/routes"`) || strings.Contains(page, "<h2>OUT-0001</h2>") {
+		t.Error("the Virtual Routers tab shows a routing table, or the menu still has the routing table")
+	}
+	page = b.do("GET", "/routing?tab=outside", nil, "").Body.String()
+	for _, want := range []string{`<a href="/routing">Virtual Routers <span class="count">`, `<a href="/routing?tab=outside" aria-current="page">Outside Interfaces</a>`,
+		"<h2>OUT-0001</h2>", "Outside interface: the routes to the peers · 1 route<"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Outside Interfaces tab lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "Add a Virtual Router") || strings.Contains(page, `<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`) || strings.Contains(page, "<h2>VR-01</h2>") {
+		t.Error("the Outside Interfaces tab shows the Virtual Routers")
+	}
+	// The tables of the Outside interfaces line up: each has the same fixed
+	// column widths, whatever its content.
+	if n, cols := strings.Count(page, `<table class="routes">`), strings.Count(page, routeCols); n == 0 || n != cols {
+		t.Errorf("%d route tables, %d with the fixed columns", n, cols)
 	}
 	// One Virtual Router: tabs, General first.
 	page = b.do("GET", "/routing/vr?name=vr-01", nil, "").Body.String()

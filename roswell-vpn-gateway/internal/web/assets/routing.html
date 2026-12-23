@@ -1,8 +1,16 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Virtual Routers</h1>
-  <p class="lead">A Virtual Router is a separate routing table. It contains Inside interfaces, Tunnel Interfaces and loopbacks. To see and set its routes, BGP, OSPF and NAT, click its name.</p></div></div>
+  {{if eq .Tab "outside"}}<p class="lead">Each Outside interface has its own routing table. This table contains only the routes to the VPN peers. The tables show the routes as they are now.</p>
+  {{else}}<p class="lead">A Virtual Router is a separate routing table. It contains Inside interfaces, Tunnel Interfaces and loopbacks. To see and set its routes, BGP, OSPF and NAT, click its name.</p>{{end}}</div></div>
 {{template "notes" .}}
+<nav class="tabs" aria-label="Parts of the routing">
+  <a href="/routing"{{if ne .Tab "outside"}} aria-current="page"{{end}}>Virtual Routers <span class="count">{{len .Net.VRs}}</span></a>
+  <a href="/routing?tab=outside"{{if eq .Tab "outside"}} aria-current="page"{{end}}>Outside Interfaces</a>
+</nav>
 
+{{if eq .Tab "outside"}}
+{{range .Tables}}{{template "routetable" .}}{{else}}<div class="card flush"><div class="empty"><strong>No Outside interface has routes now.</strong>Give an Outside interface an address and a default gateway on the Interfaces page.</div></div>{{end}}
+{{else}}
 {{tagNote .Net.Tags .Net.Only "Virtual Routers" "/routing"}}
 {{template "filterbox" .}}
 <div class="card flush">
@@ -31,8 +39,5 @@
     <div class="actions"><button type="submit" name="action" value="vr-add">Add</button></div>
   </form>
 </details>{{end}}
-
-{{if .Tables}}<h2 class="section">Outside interfaces</h2>
-<p class="muted">Each Outside interface has its own routing table. This table contains only the routes to the VPN peers. The tables show the routes as they are now.</p>{{end}}
-{{range .Tables}}{{template "routetable" .}}{{end}}
+{{end}}
 {{template "bottom" .}}
