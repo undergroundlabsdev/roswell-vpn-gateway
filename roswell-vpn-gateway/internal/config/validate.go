@@ -560,7 +560,9 @@ func (vd *validation) prefixLists() {
 	}
 	c.validateSNMP(ps)
 	c.validateSyslog(ps)
+	c.validateAlerts(ps)
 	c.validateBackups(ps)
+	c.validateUpdates(ps)
 	c.validateAdminAuth(ps)
 	c.validateRADIUS(ps)
 	c.validateTACACS(ps)

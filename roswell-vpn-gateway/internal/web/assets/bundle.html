@@ -1,8 +1,7 @@
 {{template "top" .}}
 {{with .Bundle}}
-<div class="pagehead"><div class="titles"><h1>Gateway Bundle</h1>
-  <p class="lead">One encrypted file that contains all the data of this gateway: its identity, the configuration, the admin accounts, and all certificates and keys. Use it as a backup and to move the gateway to other hardware.</p></div></div>
-{{template "notes" $}}
+{{template "mainttabs" $}}
+<p class="lead">One encrypted file that contains all the data of this gateway: its identity, the configuration, the admin accounts, and all certificates and keys. Use it as a backup and to move the gateway to other hardware.</p>
 {{if .Report}}<div class="card flush">
   <h2>{{if .Imported}}Imported{{else}}The bundle{{end}}</h2>
   <table class="facts"><tbody>{{range .Report}}<tr><td>{{.}}</td></tr>{{end}}</tbody></table>

@@ -1,0 +1,111 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/users">Users</a> ›</p>
+  <h1>{{.Title}}</h1>
+  <p class="lead">An admin account of the gateway: its role, its password, its two-step login and its SSH keys.</p></div></div>
+{{template "notes" .}}
+{{with .Person}}{{$me := eq .Name $.User}}
+{{with $.Again}}{{if .Action}}<form method="post" action="/users/edit?name={{.Name}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="role" value="{{.Role}}">
+  <h2>{{.What}}</h2>
+  <label for="again-password">Your password</label>
+  <input class="narrow" id="again-password" name="own_password" type="password" autocomplete="current-password" required autofocus>
+  <p class="hint">Type the password of your account again. Only a password can change who can log in. A session alone cannot.</p>
+  <div class="actions"><button type="submit" name="action" value="{{.Action}}">{{if eq .Action "role"}}Set the role{{else}}Reset two-step login{{end}}</button> <a class="button quiet" href="/users/edit?name={{.Name}}">Cancel</a></div>
+</form>{{end}}{{end}}
+
+{{$sub := $.Sub}}{{if ne $sub "keys"}}{{$sub = "general"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of the user" data-default="general" data-subtabs>
+  <a href="/users/edit?name={{.Name}}" data-sub="general"{{if eq $sub "general"}} aria-current="page"{{end}}>General</a>
+  <a href="/users/edit?name={{.Name}}&amp;sub=keys" data-sub="keys"{{if eq $sub "keys"}} aria-current="page"{{end}}>SSH Keys</a>
+</nav>
+
+<div data-subpanel="general"{{if ne $sub "general"}} hidden{{end}}>
+<div class="card">
+  <table class="facts">
+    <tr><th scope="row">Name</th><td><strong>{{.Name}}</strong>{{if $me}} <span class="muted small">(you)</span>{{end}}</td></tr>
+    <tr><th scope="row">Source</th><td>{{.SourceName}}</td></tr>
+    <tr><th scope="row">Role</th><td>{{.Role}}</td></tr>
+    <tr><th scope="row">Two-step login</th><td>{{if .MFA}}<span class="state up">set up</span>{{else}}<span class="muted">set up at the next login</span>{{end}}</td></tr>
+    <tr><th scope="row">State</th><td>{{template "accountstate" .}}</td></tr>
+  </table>
+</div>
+
+{{if .Source}}<fieldset><legend>Role</legend>
+  <p class="muted">The {{.SourceName}} server gives the role of this account. Change the role on that server.</p></fieldset>
+{{else}}<form method="post" action="/users/edit?name={{.Name}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Role</legend>
+    <div class="row"><select name="role" aria-label="Role of {{.Name}}">{{$r := .Role}}{{range $.Roles}}<option{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
+      <button type="submit" name="action" value="role">Set the role</button></div>
+    <p class="hint">superuser: all tasks, accounts included · admin: configure and commit · operator and read-only: see, but not change · auditor: logs only.
+      When the role changes, the sessions of the account stop. The gateway then asks for your password.</p>
+  </fieldset></form>{{end}}
+
+{{if .Source}}<fieldset><legend>Password</legend>
+  <p class="muted">The gateway does not keep the password of this account. Change the password on the {{.SourceName}} server.</p></fieldset>
+{{else if $me}}<fieldset><legend>Password</legend>
+  <p class="muted">To change your own password, use <a href="/settings">Your Settings</a>. There you must type your present password.</p></fieldset>
+{{else}}<form method="post" action="/users/edit?name={{.Name}}" autocomplete="off"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Password</legend>
+    <div class="grid">
+      <div><label>New password of the account<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
+      <div><label>Your own password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
+    </div>
+    <p class="hint">The password must have at least 12 characters. When you set a password, the refused logins of the account stop and the sessions of the account stop.
+      After five failed logins to an account from one address, the gateway refuses more logins to that account from that address for 15 minutes. If failed logins come from more than one address, logins from addresses that the account did not use in the last 30 days must also wait. The maximum wait is 30 minutes. No account is locked for all persons.</p>
+    <div class="actions"><button type="submit" name="action" value="password">Set password</button></div>
+  </fieldset></form>{{end}}
+
+<form method="post" action="/users/edit?name={{.Name}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Two-step login</legend>
+    <p class="hint">Reset two-step login if the person does not have the second factor any more. At the next login, the account sets up a new second factor. The gateway then asks for your password.
+      The gateway identifies an LDAP admin by the entry in the directory. Another name of the same entry uses the same account. If the directory was replaced, reset two-step login. Then the account belongs to the entry that logs in next.</p>
+    <div class="actions"><button class="quiet" type="submit" name="action" value="reset-mfa">Reset two-step login</button></div>
+  </fieldset></form>
+
+{{if $me}}<fieldset><legend>Delete</legend>
+  <p class="muted">You cannot delete the account that you are logged in with.</p></fieldset>
+{{else}}<form method="post" action="/users/edit?name={{.Name}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset><legend>Delete</legend>
+    <p class="hint">The account and its SSH keys are removed. Its sessions and its open SSH sessions stop.</p>
+    <div class="actions"><button class="danger" type="submit" name="action" value="delete">Delete the account</button></div>
+  </fieldset></form>{{end}}
+</div>
+
+<div data-subpanel="keys"{{if ne $sub "keys"}} hidden{{end}}>
+{{if $.SSHProblem}}<p class="note bad" role="alert">At this time, nobody can log in over SSH with these keys: {{$.SSHProblem}}. Run that command as root (with sudo) on the console of the gateway.</p>{{end}}
+{{if .SSH}}{{$name := .Name}}
+<div class="card flush">
+  <h2>SSH keys</h2>
+  <p class="muted pad">SSH gives a command line on the gateway from another computer. A superuser can log in over SSH with a key file. SSH never accepts a password. SSH is not necessary for the web interface and the console of the gateway.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Key</th><th>Kind</th><th>Fingerprint</th><th>Added</th><th></th></tr></thead>
+    <tbody>
+    {{range .SSHKeys}}
+      <tr><td>{{if .Name}}{{.Name}}{{else}}<span class="muted">no name</span>{{end}}</td><td>{{.Kind}}</td><td class="mono small">{{.Fingerprint}}</td><td>{{.Added.Local.Format "2006-01-02"}}</td>
+        <td class="act"><form class="inline" method="post" action="/users/keys?name={{$name}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+          <button class="quiet small" type="submit" name="action" value="delete">Remove</button></form></td></tr>
+    {{else}}
+      <tr><td colspan="5" class="muted">no key, so no login over SSH</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+<details{{if $.NewKey.Account}} open{{end}}><summary>Add an SSH key</summary>
+<form method="post" action="/users/keys?name={{.Name}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label>Name of the key (optional)<input class="narrow" name="key_name" type="text" maxlength="100" value="{{$.NewKey.Name}}" placeholder="my laptop"></label>
+  <label>Public key<textarea name="key" rows="4" spellcheck="false" autocapitalize="none" required>{{$.NewKey.Key}}</textarea></label>
+  <p class="hint">Paste one line: the content of the file with a name that ends in .pub (for example, id_ed25519.pub in the folder .ssh of your home folder). If you do not have a key, run <code>ssh-keygen -t ed25519</code> on your own computer to make the key pair. The other file, without .pub, is the private key. Keep it on your computer. The gateway accepts these keys: Ed25519, ECDSA, RSA of 3072 bits or more, and keys on a security key.</p>
+  <label for="key-password">Your password</label>
+  <input class="narrow" id="key-password" name="password" type="password" autocomplete="current-password" required>
+  <p class="hint">Type the password of your account again. A key gives access that continues after this session stops.</p>
+  <div class="actions"><button type="submit" name="action" value="add">Add key</button></div>
+</form></details>
+<p class="hint">When you remove a key, the open SSH sessions of the account stop. If the account is deleted or is not a superuser after a change, it loses its keys. The gateway does not use keys in the home folder of a superuser on the gateway (~/.ssh).</p>
+{{else}}
+<div class="card"><div class="empty"><strong>No login over SSH.</strong>
+  {{if ne .Role "superuser"}}Only a superuser can log in over SSH. The role of this account is {{.Role}}.{{else}}SSH cannot use this name: a Linux account cannot have this name.{{end}}</div></div>
+{{end}}
+</div>
+{{else}}
+<p><a class="button quiet" href="/users">All users</a></p>
+{{end}}
+{{template "bottom" .}}

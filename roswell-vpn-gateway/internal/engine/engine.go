@@ -214,6 +214,14 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 			m.More = append(m.More, mp)
 		}
 		m.Hostname, m.Search = s.Hostname, s.DNSSearch
+		// The domain (D376): only a value that validation accepts reaches
+		// /etc/hosts, since the running configuration is not checked
+		// again at a start.
+		if config.ValidDomain(s.Domain) {
+			m.Domain = s.Domain
+		} else if s.Domain == "" {
+			m.NoDomain = s.NoDomain
+		}
 		for _, a := range s.Addresses {
 			if p, err := netip.ParsePrefix(a); err == nil {
 				m.Addrs = append(m.Addrs, p)

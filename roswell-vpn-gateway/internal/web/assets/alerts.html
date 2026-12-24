@@ -1,0 +1,113 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Alerts</h1>
+  <p class="lead">The gateway can send an alert by email, to a webhook, or both, when an event needs an admin. Each member of a cluster sends the alerts of its own events, with the same settings. The gateway sends the alerts from its management interface. It sends one alert for each event and object at most in a set time, and it tries each alert three times.</p></div></div>
+{{template "notes" .}}
+{{with .Alerts}}
+{{$sub := $.Sub}}{{if not (or (eq $sub "webhook") (eq $sub "events") (eq $sub "sent"))}}{{$sub = "email"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of Alerts" data-default="email" data-subtabs>
+  <a href="/management/alerts" data-sub="email"{{if eq $sub "email"}} aria-current="page"{{end}}>Email</a>
+  <a href="/management/alerts?sub=webhook" data-sub="webhook"{{if eq $sub "webhook"}} aria-current="page"{{end}}>Webhook</a>
+  <a href="/management/alerts?sub=events" data-sub="events"{{if eq $sub "events"}} aria-current="page"{{end}}>Events</a>
+  <a href="/management/alerts?sub=sent" data-sub="sent"{{if eq $sub "sent"}} aria-current="page"{{end}}>Sent Alerts</a>
+</nav>
+<form method="post" action="/management/alerts{{if ne $sub "email"}}?sub={{$sub}}{{end}}" autocomplete="off" data-subform data-subhide="sent"{{if eq $sub "sent"}} hidden{{end}}>
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <fieldset>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Alerts.Enabled}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Administrative State</strong>{{if .Running}} <span class="state up">sending</span>{{end}}</span></label>
+  </fieldset>
+  {{$cas := .TrustedCAs}}
+  <div data-subpanel="email"{{if ne $sub "email"}} hidden{{end}}>
+  {{with .Email}}
+  <div class="card">
+    <h2>Email</h2>
+    <label for="email_server">SMTP Server</label>
+    <input class="narrow" id="email_server" name="email_server" type="text" spellcheck="false" autocapitalize="none" value="{{.Server}}"{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">Type an IP address or a host name. If the field is empty, the gateway sends no email.</p>
+    <label for="email_security">Security</label>
+    <div class="row narrow"><select id="email_security" name="email_security" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$s := or .Security "starttls"}}
+      <option value="starttls"{{if eq $s "starttls"}} selected{{end}}>STARTTLS (recommended)</option><option value="tls"{{if eq $s "tls"}} selected{{end}}>TLS</option><option value="none"{{if eq $s "none"}} selected{{end}}>None, in clear text</option></select></div>
+    <p class="hint">With STARTTLS or TLS, the gateway makes sure that the certificate of the server is correct. It sends nothing if the server offers no TLS. Without TLS, the gateway sends no login.</p>
+    <label for="email_port">Port</label>
+    <input class="narrow" id="email_port" name="email_port" type="text" inputmode="numeric" placeholder="587 for STARTTLS, 465 for TLS, 25 otherwise" value="{{if .Port}}{{.Port}}{{end}}"{{if not $.CanWrite}} disabled{{end}}>
+    <label for="email_trusted_ca">Trusted CA</label>
+    <div class="row narrow"><select id="email_trusted_ca" name="email_trusted_ca" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">The public CAs</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <p class="hint">Select the CA that issued the certificate of the server. For a public mail service, keep "The public CAs". To add a CA, go to Certificates, Trusted CAs.</p>
+    <label for="email_user">Login Name</label>
+    <input class="narrow" id="email_user" name="email_user" type="text" spellcheck="false" autocapitalize="none" value="{{.User}}"{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">Optional. If the server asks for a login, type the name of the mail account.</p>
+    <label for="email_password">Password</label>
+    <input class="narrow" id="email_password" name="email_password" type="password" autocomplete="new-password" value=""{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">{{if $.Alerts.HasPassword}}A password is stored. Leave the field empty to keep it. Type a new one to replace it.{{else}}The password of the mail account.{{end}}</p>
+    <label for="email_from">Sender Address</label>
+    <input class="narrow" id="email_from" name="email_from" type="email" spellcheck="false" autocapitalize="none" placeholder="gateway@example.com" value="{{.From}}"{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">The address that the email comes from. Many servers accept only an address of the mail account.</p>
+  </div>
+  {{end}}
+  <div class="card">
+    <h2>Email Recipients</h2>
+    {{range .Recipients}}
+    <label for="recipient{{.N}}">Recipient {{.N}}</label>
+    <input class="narrow" id="recipient{{.N}}" name="recipient" type="email" spellcheck="false" autocapitalize="none" value="{{.Addr}}"{{if not $.CanWrite}} disabled{{end}}>
+    {{end}}
+    <p class="hint">Type one email address in each field, up to five.</p>
+  </div>
+  </div>
+  <div data-subpanel="webhook"{{if ne $sub "webhook"}} hidden{{end}}>
+  {{with .Webhook}}
+  <div class="card">
+    <h2>Webhook</h2>
+    <label for="webhook_url">URL</label>
+    <input id="webhook_url" name="webhook_url" type="url" spellcheck="false" autocapitalize="none" placeholder="https://hooks.example.com/roswell" value="{{.URL}}"{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">The gateway sends each alert as JSON in an HTTPS POST to this URL. The JSON has the fields event, gateway, object, state, time and text. If the field is empty, the gateway sends no webhook.</p>
+    <label for="webhook_trusted_ca">Trusted CA</label>
+    <div class="row narrow"><select id="webhook_trusted_ca" name="webhook_trusted_ca" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">The public CAs</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <label for="webhook_secret">Secret</label>
+    <input class="narrow" id="webhook_secret" name="webhook_secret" type="password" autocomplete="new-password" value=""{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">Optional, at least 16 characters. With a secret, each request has the header <code>X-Roswell-Signature-256: sha256=</code> and the HMAC-SHA256 of the body with the secret, in hexadecimal. The receiver can then make sure that the gateway sent it.{{if $.Alerts.HasSecret}} A secret is stored. Leave the field empty to keep it.{{end}}</p>
+    {{if $.Alerts.HasSecret}}<label class="check"><input type="checkbox" name="webhook_remove_secret" value="1"{{if not $.CanWrite}} disabled{{end}}><span>Remove the Secret</span></label>{{end}}
+  </div>
+  {{end}}
+  </div>
+  <div data-subpanel="events"{{if ne $sub "events"}} hidden{{end}}>
+  <div class="card">
+    <h2>Events</h2>
+    <p class="hint">Select the events that send an alert.</p>
+    {{range .EventBoxes}}
+    <label class="check"><input type="checkbox" name="event" value="{{.Name}}"{{if .On}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>{{.Label}}</strong>: {{.Hint}}</span></label>
+    {{end}}
+    <label class="check"><input type="checkbox" name="all_updates" value="1"{{if .Alerts.AllUpdates}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>All Updates</strong>: an alert also when no security update waits. If this box is clear, only security updates send an alert.</span></label>
+    <p class="hint">{{if .Monitored}}Monitored VPN Connections: {{range $i, $m := .Monitored}}{{if $i}}, {{end}}{{$m}}{{end}}.{{else}}No VPN Connection is monitored.{{end}} To monitor a VPN Connection, select Monitored on its Alerting tab.</p>
+  </div>
+  </div>
+  {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="hint">To send a test alert, save the settings. Then go to Sent Alerts.</p>{{end}}
+</form>
+<div data-subpanel="sent"{{if ne $sub "sent"}} hidden{{end}}>
+{{if $.CanWrite}}<form method="post" action="/management/alerts?sub=sent" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="actions"><button class="quiet" type="submit" name="action" value="test">Send a Test Alert</button></div>
+  <p class="hint">Send a Test Alert uses the settings of the candidate configuration. Save the settings first. You do not have to commit them or enable the alerts.</p>
+</form>{{end}}
+{{with .Tested}}
+<div class="card flush"><h2>Test Alert</h2><table class="facts"><tbody>
+  {{range .}}<tr><th>{{or .Channel "–"}}</th><td>{{if .Error}}<span class="state down">{{.Error}}</span>{{else}}<span class="state up">sent</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{end}}
+<div class="card flush">
+  <h2>Sent Alerts</h2>
+  {{if .Sent}}<div class="scroll"><table>
+    <thead><tr><th>Time</th><th>Event</th><th>Object</th><th>State</th><th>Result</th><th>Text</th></tr></thead>
+    <tbody>
+    {{range .Sent}}<tr>
+      <td>{{.When}}</td><td>{{.Event}}</td><td>{{.Object}}</td><td>{{.State}}</td>
+      <td>{{if not .Results}}<span class="muted">being sent</span>{{end}}{{range .Results}}<div>{{.Channel}}: {{if .Error}}<span class="state down">{{.Error}}</span>{{else}}<span class="state up">sent</span>{{end}}{{if gt .Tries 1}} <span class="muted small">({{.Tries}} tries)</span>{{end}}</div>{{end}}</td>
+      <td class="wrap60">{{.Text}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  <p class="muted small pad">The list shows the last 50 alerts of this gateway, the newest first. The other member of a cluster has its own list.</p>
+  {{else}}<div class="empty">This gateway sent no alert yet.</div>{{end}}
+</div>
+</div>
+{{end}}
+{{template "bottom" .}}

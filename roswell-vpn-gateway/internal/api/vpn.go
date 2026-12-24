@@ -50,6 +50,10 @@ type VPNConn struct {
 	// NAT rules on this VPN's Tunnel Interface (D164).
 	NAT         []NAT  `json:"nat"`
 	Negotiation string `json:"negotiation"`
+	// Monitored: alerts when it goes down and up (D375). Left out of a
+	// request it stays as it is, so that a client of before it cannot drop
+	// it unseen.
+	Monitored *bool `json:"monitored,omitempty"`
 }
 
 func fromConfig(v *config.VPNConnection) VPNConn {
@@ -66,7 +70,9 @@ func fromConfig(v *config.VPNConnection) VPNConn {
 		PeerAuth: v.Auth.Peer.Method, PeerCA: v.Auth.Peer.CA, PeerCert: v.Auth.Peer.Cert,
 		IKEProfile: v.IKEProfile, IPsecProfile: v.IPsecProfile, TunnelInterface: v.TunnelInterface,
 		ProxyIDFamily: v.Family(), ProxyIDLocal: v.ProxyIDLocal, ProxyIDRemote: v.ProxyIDRemote, Negotiation: neg,
+		Monitored: new(bool),
 	}
+	*out.Monitored = v.Monitored
 	if v.Auth.PSK != "" {
 		out.PSK = config.Redacted
 	}
@@ -98,6 +104,9 @@ func (c VPNConn) toConfig() config.VPNConnection {
 		IKEProfile: c.IKEProfile, IPsecProfile: c.IPsecProfile, TunnelInterface: c.TunnelInterface,
 		ProxyIDFamily: c.ProxyIDFamily, ProxyIDLocal: c.ProxyIDLocal, ProxyIDRemote: c.ProxyIDRemote,
 		Negotiation: c.Negotiation, Tags: c.Tags,
+	}
+	if c.Monitored != nil {
+		v.Monitored = *c.Monitored
 	}
 	for _, r := range c.NAT {
 		side := r.Side
@@ -315,6 +324,14 @@ func (s *Server) vpnPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if same := (&config.Config{VPNConnections: []config.VPNConnection{v}}).SameTypedSecrets(); len(same) > 0 {
 		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": same})
 		return
+	}
+	// No word about Monitored: it stays as it is (D375).
+	if in.Monitored == nil {
+		for i := range c.VPNConnections {
+			if c.VPNConnections[i].Name == v.Name {
+				v.Monitored = c.VPNConnections[i].Monitored
+			}
+		}
 	}
 	// No word about the peer's key: it stays as it is (D301).
 	if in.PeerPSK == nil {

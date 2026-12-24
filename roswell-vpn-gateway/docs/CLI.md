@@ -206,8 +206,14 @@ The column "Takes effect" has three values:
 | [`vgw show bfd`](#vgw-show-bfd) | BFD sessions | reads |
 | [`vgw show routes`](#vgw-show-routes) | The routing tables | reads |
 | [`vgw show filter`](#vgw-show-filter) | The packet filter | reads |
+| [`vgw alerts status`](#vgw-alerts-status) | The last alerts that this gateway sent | reads |
+| [`vgw alerts test`](#vgw-alerts-test) | Send a test alert | immediately |
 | [`vgw show watchdog`](#vgw-show-watchdog) | What the watchdog restarted | reads |
 | [`vgw show updates`](#vgw-show-updates) | Updates of the operating system | reads |
+| [`vgw update`](#vgw-update) | Install all waiting updates now | immediately |
+| [`vgw update check`](#vgw-update-check) | Refresh the package lists now | immediately |
+| [`vgw system restart`](#vgw-system-restart) | Restart the gateway | immediately |
+| [`vgw system shutdown`](#vgw-system-shutdown) | Shut down the gateway | immediately |
 | [`vgw restart ike`](#vgw-restart-ike) | Restart IKE daemons | immediately |
 | [`vgw ping`](#vgw-ping) | Ping | reads |
 | [`vgw traceroute`](#vgw-traceroute) | Trace the path to an address | reads |
@@ -223,6 +229,7 @@ The column "Takes effect" has three values:
 | [`vgw-init apply`](#vgw-init-apply) | Convert it | immediately |
 | [`vgw-init confirm`](#vgw-init-confirm) | Keep the setup | immediately |
 | [`vgw-init unit`](#vgw-init-unit) | Write the service files again (used by upgrades) | immediately |
+| [`vgw-init update`](#vgw-init-update) | Install the updates that vgwd asked for (used by the update service) | immediately |
 | [`vgw-init version`](#vgw-init-version) | Release | reads |
 | [`vgw-setup`](#15-vgw-setup-the-setup-wizard) | The setup wizard | when you select Apply |
 
@@ -1283,7 +1290,7 @@ The key is added. alice can log in over SSH with it (Ed25519, SHA256:a96xwy/1mxC
 
 Then alice logs in with `ssh alice@192.0.2.11`. She gets a command line as a usual user. `sudo` asks for her gateway password.
 
-The gateway accepts Ed25519, ECDSA, RSA of at least 3072 bits, and keys on a security key (FIDO). An account has a maximum of 20 keys. The web interface has the same function on the Accounts page (your own name at the bottom of the menu). To add a key there, superusers must type their own password again.
+The gateway accepts Ed25519, ECDSA, RSA of at least 3072 bits, and keys on a security key (FIDO). An account has a maximum of 20 keys. The web interface has the same function on the page of each user: go to *System › Users*, select the name, then select the tab *SSH Keys*. To add a key there, superusers must type their own password again.
 
 **Which keys count.** For the superusers of the gateway, only the keys in this list count. The gateway does not use a file `~/.ssh/authorized_keys` in the home directory of such an account. This is also true for the account `admin` that the wizard made. Other users of the machine, and root where it can log in, keep their own keys in their own files. The gateway does not control these keys.
 
@@ -1335,7 +1342,7 @@ SSH accepts a public key and no password. These superusers have no key, so they 
   The web interface, the console and sudo accept the same password as before.
 ```
 
-**Errors:** `Nobody can log in over SSH with a key of the gateway's accounts now: sshd does not use keys from /etc/ssh/roswell-keys, because users other than root can write to / (its mode is 0775). Use: chmod go-w /`. For safety, the SSH server ignores all keys if a person other than root can replace them. This occurs if `/`, `/etc`, `/etc/ssh`, `/etc/ssh/roswell-keys` or a file in it belongs to another user, or if other users can write to it. Run the command at the end of the message, as root. SSH works again immediately. The Accounts page and the log of the gateway service show the same message. The exit status is 1.
+**Errors:** `Nobody can log in over SSH with a key of the gateway's accounts now: sshd does not use keys from /etc/ssh/roswell-keys, because users other than root can write to / (its mode is 0775). Use: chmod go-w /`. For safety, the SSH server ignores all keys if a person other than root can replace them. This occurs if `/`, `/etc`, `/etc/ssh`, `/etc/ssh/roswell-keys` or a file in it belongs to another user, or if other users can write to it. Run the command at the end of the message, as root. SSH works again immediately. The *Users* page, the tab *SSH Keys* of each user and the log of the gateway service show the same message. The exit status is 1.
 
 ### `vgw admin allow`
 
@@ -1604,7 +1611,7 @@ The cluster addresses are released. The other member takes them and starts the F
 
 A **gateway bundle** is one encrypted file with all the data that makes this gateway: configuration, admin accounts, certificates with their private keys, and the identity of the gateway. A backup is a bundle. To restore a backup, you import a bundle.
 
-You can make a bundle in two ways: manually with `vgw bundle export`, or on a schedule. The schedule uploads a bundle to your server with SFTP. You set up the schedule in the web interface on System, Backups, or in the `backups:` part of the configuration. Each member of a cluster makes its own bundle.
+You can make a bundle in two ways: manually with `vgw bundle export`, or on a schedule. The schedule uploads a bundle to your server with SFTP. You set up the schedule in the web interface on System, Maintenance, Backups, or in the `backups:` part of the configuration. Each member of a cluster makes its own bundle.
 
 Without its passphrase, no person can read a bundle. This is also true for you. Do not keep the passphrase at the same location as the bundle.
 
@@ -1938,6 +1945,41 @@ The gateway writes the filter itself from the configuration:
 
 Do not change the filter. If a counter on a `drop` rule increases, the filter refuses some traffic. The web interface shows the same data for each rule, on System, Packet filter.
 
+### `vgw alerts status`
+
+Shows the last alerts that this gateway sent, the newest first, and what each way (email, webhook) did with each alert. To set up the alerts, see [17.12](#1712-set-up-alerts).
+
+```
+vgw alerts status
+```
+
+```
+# vgw alerts status
+Alerts that this gateway sent, the newest first:
+  2026-01-15 14:05  vpn site-b down: email sent; webhook failed after 3 tries: the server answered 503 Service Unavailable
+                    VPN Connection site-b is down on gw1. It has no IKE SA with its peer. It is down since 2026-01-15 14:04:02 EST. Look at Status, VPN Tunnels.
+```
+
+The gateway keeps the last 50 alerts. Each member of a cluster shows only its own alerts. `being sent` means that the gateway still tries to send the alert. If no alert was sent, the command shows `This gateway sent no alert yet.`
+
+### `vgw alerts test`
+
+Sends a test alert now, by email and to the webhook, with the settings of the **candidate**. Thus you can test the settings before you commit them. The alerts do not have to be enabled.
+
+```
+vgw alerts test
+```
+
+```
+# vgw alerts test
+email:   sent
+webhook: not sent: x509: certificate signed by unknown authority
+```
+
+The gateway tries each way one time. The exit status is 1 if one way failed. The test alert is also in the list of `vgw alerts status`.
+
+**Errors:** `there is no email server and no webhook in the settings`. A problem of the settings, for example `the sender "..." is not one email address (name@example.com)`: correct the candidate, then test again. `x509: certificate signed by unknown authority`: no trusted CA of the settings (or no public CA) issued the certificate of the server. Select the correct trusted CA.
+
 ### `vgw show watchdog`
 
 Shows what the watchdog did. `vgw show watch` is the same command. The watchdog starts or restarts a service of the gateway that stopped or does not respond. It does this a maximum of three times in one hour for each service.
@@ -1960,7 +2002,7 @@ Usually, the two parts show `nothing`. If a service is left to an admin, you mus
 
 ### `vgw show updates`
 
-Shows the updates of the operating system that wait.
+Shows the updates of the operating system that wait, the last update that the gateway installed, the schedule, and in a cluster the order of the members.
 
 ```
 vgw show updates
@@ -1971,12 +2013,74 @@ vgw show updates
 Package lists refreshed: 2026-01-15 03:12
 Not installed:           3 package(s), 2 of them security updates
                          libc6 libssl3t64 tzdata
-To install them, use: apt upgrade
+To install them, use: vgw update
+Last update:             done (security updates, the schedule), 2026-01-14 03:30
+                         started 2026-01-14 03:30, ended 2026-01-14 03:36
+Installed:               2 package(s)
+                         frr 10.7.1-0~~roswell13+3 -> 10.7.1-0~~roswell13+4
+                         tzdata 2026a-0+deb13u1 -> 2026b-0+deb13u1
+Next scheduled update:   2026-01-16 03:30
+In the cluster:          This gateway installs updates first. gw2 installs its updates when this gateway is back and its tunnels are up.
+gw2: 3 update(s) wait, 2 of them security updates. Last update: done (security updates, the schedule), 2026-01-14 03:30.
 ```
 
-The gateway looks for updates one time each day. It does not install updates automatically. The count includes the new packages that an update needs, for example the package of a new kernel. `apt upgrade` installs these packages too. If a restart is necessary, the command shows `Restart the gateway. An installed update makes a restart necessary.` `Problem:` tells why the gateway could not refresh the lists.
+The gateway looks for updates one time each day. The count includes the new packages that an update needs, for example the package of a new kernel. Security updates are the updates from Debian's security repository and from the product's own repository. The releases of the product contain its security fixes.
 
-An upgrade of the IKE software or of OpenSSL restarts the IKE daemons that use it. Thus the gateway negotiates the tunnels again. Do the upgrade at a time with little traffic. Upgrade the members of a cluster one after the other.
+- `Restart the gateway. An installed update makes a restart necessary.`: a package said so, or a new kernel is installed and does not run yet. Restart the gateway with [`vgw system restart`](#vgw-system-restart) at a time of your choice.
+- `Problem:` tells why the gateway could not refresh the lists.
+- `Last update:` the state of the last update: `starts`, `installs now`, `restarts the gateway`, `done`, `done, waits for the tunnels` or `failed`, what it installed and who started it. If it failed, the command shows the error and the last lines of apt.
+- `Not up again yet:` the VPN Connections that were up before the update and are not up again yet.
+- `Scheduled updates: off`, or the next set time of the schedule. Under it, what the schedule did last, or why it waits.
+
+An update of strongSwan, OpenSSL or the routing daemon restarts it: tunnels and routing sessions can stop for a short time. Install updates at a time with little traffic.
+
+### `vgw update`
+
+Installs all waiting updates of the operating system on this gateway now. The gateway refreshes the package lists first.
+
+```
+vgw update [--yes]
+```
+
+| Argument | Meaning |
+|---|---|
+| `--yes`, `-y` | Do not ask a question. |
+
+**Changes:** immediately. The service `roswell-update.service` installs the updates with apt. The command does not wait until the update is done. To see its progress, use [`vgw show updates`](#vgw-show-updates). The gateway does not restart itself after this update. If a restart is necessary, `vgw show updates` and the Overview tell you.
+
+**In a cluster:** this gateway installs its updates first. The other member installs its updates when this gateway is back and the VPN Connections that were up before the update are up again. If this does not occur in 2 hours, or if the update fails, the other member does not install updates. The command is refused while the other member installs updates, or is not back with its tunnels up.
+
+```
+# vgw update
+Install 3 update(s) on this gateway now? The gateway refreshes the package lists first and then installs all waiting updates.
+An update of strongSwan, OpenSSL or the routing daemon restarts them: tunnels and routing sessions can go down for a short time.
+gw2 installs its updates after this gateway is back and its tunnels are up.
+Continue? [y/N] y
+The update started. To see its progress, use "vgw show updates".
+```
+
+If the answer is not `y` or `yes`, the command does not change anything. It shows `Nothing was installed.` and the exit status is 1.
+
+**Errors:** `the gateway installs updates now. Wait until the update is done`. `gw2 installs updates now, or is not back with its tunnels up yet. Wait until it is back. In a cluster, only one member installs updates at a time`. `the update service could not start: ...`: look at `journalctl -u roswell-update.service`.
+
+In the web interface: Maintenance, Updates, Install Updates. A superuser must select the box to confirm and type the password of the account.
+
+### `vgw update check`
+
+Refreshes the package lists now. The gateway does this in the background, and installs nothing.
+
+```
+vgw update check
+```
+
+```
+# vgw update check
+The gateway refreshes the package lists now. This can take a few minutes.
+
+To see the result, use "vgw show updates" in a few minutes.
+```
+
+**Errors:** `the gateway installs updates now. It refreshes the package lists itself`.
 
 ---
 
@@ -2278,6 +2382,43 @@ Shows all commands with a short description. `vgw -h` and `vgw --help` are the s
 vgw help
 ```
 
+### `vgw system restart`
+
+Restarts this gateway.
+
+```
+vgw system restart [--yes]
+```
+
+| Argument | Meaning |
+|---|---|
+| `--yes`, `-y` | Do not ask a question. |
+
+**Changes:** immediately. The gateway restarts 3 seconds after it answers. **Interrupts:** all tunnels and routing sessions of this gateway stop until the gateway is on again. In a cluster, the other member takes the cluster addresses. The command acts only on the gateway where you run it.
+
+```
+# vgw system restart
+Restart this gateway now? All tunnels of this gateway stop. In a cluster, the other member takes the cluster addresses.
+Continue? [y/N] y
+The gateway restarts in a few seconds.
+```
+
+If the answer is not `y` or `yes`, the command does not change anything. It shows `Nothing was done.` and the exit status is 1.
+
+**Errors:** `the gateway installs updates now. Wait until the update is done`.
+
+In the web interface: Maintenance, Restart and Shut Down. A superuser must select the box to confirm and type the password of the account. The audit record gets each restart and shut down.
+
+### `vgw system shutdown`
+
+Shuts down this gateway.
+
+```
+vgw system shutdown [--yes]
+```
+
+The same as [`vgw system restart`](#vgw-system-restart), but the gateway stays off. To start it again, you must have access to its power or to its virtual machine.
+
 ---
 
 ## 14. `vgw-init`: examine and convert a machine
@@ -2433,6 +2574,16 @@ vgw-init unit
 
 Sometimes the command cannot change the settings of SSH. For example, `sshd` does not accept one of your files in `/etc/ssh/sshd_config.d`, or users other than root can write to `/`. Then all the SSH settings stay as they were. After an upgrade from a release before 1.12, superusers then still log in with a password and a code. Correct the problem that the command gives, and run the command again. On a machine that is not a gateway, the command does nothing.
 
+### `vgw-init update`
+
+Installs the updates of the operating system that `vgwd` asked for. The service `roswell-update.service` runs this command when an admin uses [`vgw update`](#vgw-update) or Install Updates, or at the time of the schedule. You do not have to run it. Without a request of `vgwd`, it does nothing. Root only.
+
+```
+vgw-init update
+```
+
+**Changes:** it runs `apt-get update`, then `apt-get upgrade --with-new-pkgs` without questions. It keeps the configuration files that you changed. It removes no package. For security updates only, apt uses only Debian's security repository and the product's own repository, with the preferences in `/usr/share/roswell-vpn-gateway/apt-security`. Packages that you hold with `apt-mark hold` stay as they are. The output of apt is in `/var/lib/roswell/update/output.log`, and in `journalctl -u roswell-update.service`.
+
 ### `vgw-init version`
 
 Shows the release.
@@ -2471,7 +2622,7 @@ It must run as root and in a terminal. Only one person can run it at a time. A s
 | 1 | Examine this machine | Nothing. The examinations of [`vgw-init check`](#vgw-init-check). |
 | 2 | Management port | The port through which you control the gateway. "Blink" makes its light flash. With SSH, the wizard keeps the port that you came in through. |
 | 3 | Management address | A fixed address or DHCP, gateway, up to three DNS servers, IPv6. With SSH, the wizard keeps the current settings. |
-| 4 | Gateway name | The host name and, if you want, the domain. |
+| 4 | Gateway name | The host name and, if you want, the domain. Together they make the full name, for example `vpn1.example.com`. To change them later, see [17.11](#1711-set-the-name-and-the-domain-of-the-gateway). |
 | 5 | Date and time | The time zone and the time servers: ntp.org (`pool.ntp.org`), which is the default, up to three time servers that you type, or Off. The gateway uses only the time servers that you select. It does not use the time servers that DHCP gives. The clock must be correct, because certificates get their dates from it. If a time server answers, the wizard sets the clock from it. |
 | 6 | Administrator | The password of `admin` (at least 12 characters) and, if you use SSH, your public key. The key can stay empty. The web interface and the console work without it, and you can add a key later. |
 | 7 | Summary | Nothing. Read it, then select Apply. |
@@ -3041,3 +3192,177 @@ With the command line, do these steps:
 | `time_servers and no_time_servers cannot be set together` | Remove one of the two keys. |
 
 **After an upgrade from a release before 1.12.3:** if the setup wizard of that release had time servers, the gateway keeps them. At its first start after the upgrade, the gateway writes them into its section as `time_servers`. In a cluster, the gateway does not change the configuration. It uses the servers until you set the time servers of that gateway. The page Management, Time Servers then shows them. A gateway without such servers uses ntp.org after the upgrade.
+
+### 17.11 Set the name and the domain of the gateway
+
+Each gateway has its own host name and domain name, also in a cluster. Together they make the full name of the gateway, for example `vpn1.example.com`. The setup wizard asks for both. The gateway writes the full name into `/etc/hosts`, on the line of `127.0.1.1`, before the host name. Then `hostname -f` shows the full name.
+
+| State | In the `management:` part of the section of the gateway | What the gateway does |
+|---|---|---|
+| As the system has it (the default) | no domain key | The gateway does not change the domain. It keeps the domain of the setup wizard or of `/etc/hosts`. |
+| A domain | `domain: example.com` | The full name is the host name, a dot and `example.com`. |
+| No domain | `no_domain: true` | The full name is the host name alone. |
+
+The domain name does not change the search domains (`dns_search`). To look up names without a domain in this domain, add it to the search domains also.
+
+In the web interface, use Management, Host Name and DNS. The field Domain name is under the field Host name. If no domain is set, the field shows the domain that the gateway uses now. To remove the domain, clear the field and click Save.
+
+With the command line, do these steps:
+
+1. Open the candidate:
+
+   ```
+   vgw edit
+   ```
+
+2. Find the section of the gateway (`gateways:`, the entry with its `name`). In its `management:` part, add the domain. For example:
+
+   ```yaml
+   gateways:
+     - uuid: cf61d42d-5d44-4c47-9bd8-63845817669d
+       name: gw1
+       management:
+         hostname: vpn1
+         domain: example.com
+   ```
+
+   To remove the domain, write `no_domain: true` in place of `domain`. To keep the domain that the system has, remove the two keys. Do not use the two keys together.
+
+3. Commit, as in [17.2](#172-commit-a-configuration-safely).
+
+**The web certificate:** the own certificate of the gateway (made at install) contains the host name and the full name. Not more than one minute after the commit, the gateway makes this certificate again with the same key and the new name. Browsers then ask again if they can trust it. The log of `vgwd` gives the new fingerprint. The gateway does not change a certificate of your CA that you selected on Management, Web Certificate. If that certificate does not contain the new full name, the tabs Host Name and DNS and Web Certificate show a note. Then get a certificate with the new name from your CA, add it on Certificates, and select it on Web Certificate.
+
+**Errors:** `vgw validate` and `vgw commit` show these problems:
+
+| Message | Cause |
+|---|---|
+| `domain name "...": use parts of lower-case letters, digits and dashes, ...` | The value has a capital letter, a character that is not a letter, a digit, a dash or a dot, an empty part, or a dot at the end. |
+| `the full name ... is longer than 253 characters` | Use a shorter domain name. |
+| `domain and no_domain cannot be set together` | Remove one of the two keys. |
+
+**After an upgrade from a release before 1.13.0:** the section of the gateway has no domain key. The gateway keeps the domain that it has. Nothing changes.
+
+### 17.12 Set up alerts
+
+The gateway can send an alert by email, to a webhook, or both, when an event needs an admin. The settings are common to the cluster. Each member sends the alerts of its own events.
+
+In the web interface, use Monitoring, Alerts (in System). With the command line, use `vgw edit` and the `alerts:` part of the configuration, then commit, as in [17.2](#172-commit-a-configuration-safely). For example:
+
+```yaml
+alerts:
+  enabled: true
+  email:
+    server: smtp.example.com
+    user: vpn-alerts
+    password: the-password-of-the-mail-account
+    from: vpn-alerts@example.com
+    to: [noc@example.com, oncall@example.com]
+  webhook:
+    url: https://hooks.example.com/roswell
+    secret: a-long-random-secret
+  events_off: [updates]
+```
+
+| Key | What it does |
+|---|---|
+| `enabled` | `true` sends the alerts. |
+| `email.server`, `email.port` | The SMTP server: an IP address or a host name. The port is 587 for STARTTLS, 465 for TLS and 25 without TLS, if you do not give one. |
+| `email.security` | `starttls` (the default), `tls` or `none`. With STARTTLS and TLS, the gateway makes sure that the certificate of the server is correct. If the server does not offer STARTTLS, the gateway sends nothing. With `none`, the gateway sends no login. |
+| `email.trusted_ca` | A trusted CA of Certificates that issued the certificate of the server. If you do not give one, the gateway uses the public CAs of the operating system. |
+| `email.user`, `email.password` | The login of the mail account, if the server asks for one (AUTH PLAIN, or AUTH LOGIN). The password shows as `********`. |
+| `email.from`, `email.to` | The sender address, and one to five recipients. Each is one address, without a name. |
+| `webhook.url` | An `https://` URL. The gateway sends each alert as JSON in a POST. It does not follow a redirect. An answer other than 2xx is a failure. |
+| `webhook.trusted_ca` | As `email.trusted_ca`, for the webhook server. |
+| `webhook.secret` | Optional, at least 16 characters. It shows as `********`. With a secret, each request has the header `X-Roswell-Signature-256: sha256=<hex>`: the HMAC-SHA256 of the body with the secret. |
+| `events_off` | The events that send no alert. If you do not give the key, all events send an alert. |
+| `all_updates` | `true`: updates that wait send an alert also when no security update waits. |
+
+The events:
+
+| Event | Sends an alert when | How often |
+|---|---|---|
+| `vpn` | A VPN Connection with `monitored: true` is down for more than 60 seconds (no IKE SA, or no CHILD SA installed), and when it comes up again. The member that has the tunnel sends it. | When the state changes, with 5 minutes or more between two alerts of the same VPN Connection. |
+| `cluster` | The other member of the cluster does not answer for more than 60 seconds, and when it answers again. | As `vpn`. |
+| `expiry` | A certificate, a CA or a CRL expires in 30 days or less, or has expired. In a cluster, one member sends the alerts of the shared certificates. | One time each day. |
+| `updates` | Security updates of the operating system wait (all updates with `all_updates`). | One time each day. |
+| `restart` | An installed update makes a restart necessary. | One time each day. |
+| `update_failed` | A scheduled update failed. | One time for each update. |
+| `watchdog` | The watchdog left a task for an admin. | One time for each task. |
+
+In the first 3 minutes after the gateway starts, no tunnel and no member counts as down. The gateway sends a maximum of 20 alerts in 10 minutes. It sends the other alerts later. It tries each alert three times (after 10 seconds, then after 1 minute). Then it writes the failure in its log and in the list of `vgw alerts status`.
+
+To monitor a VPN Connection, select Monitored on its Alerting tab, or add `monitored: true` to the VPN Connection. A VPN Connection that starts on demand (`negotiation: on_demand`) cannot be monitored, because it is down while no traffic goes through it.
+
+The JSON of the webhook has these fields:
+
+```json
+{"event":"vpn","gateway":"gw1","object":"site-b","state":"down","time":"2026-01-15T19:05:00Z","text":"VPN Connection site-b is down on gw1. ..."}
+```
+
+`state` is `down`, `up`, `expires`, `expired`, `waiting`, `necessary`, `failed`, `task` or `test`. The header `X-Roswell-Event` gives the event. To make sure that the gateway sent a request, calculate the HMAC-SHA256 of the body with the secret, and compare it with the header.
+
+The email is plain text. Its subject is `[Roswell <gateway>] <what happened>`.
+
+The gateway sends the alerts from its management interface. Thus the management network must reach the SMTP server and the webhook server.
+
+To test the settings, use Send a Test Alert on the page, or [`vgw alerts test`](#vgw-alerts-test).
+
+**Errors:** `vgw validate` and `vgw commit` show these problems:
+
+| Message | Cause |
+|---|---|
+| `they are enabled, but there is no email server and no webhook to send them to` | Add `email` or `webhook`. |
+| `the gateway does not send a password without TLS` | Use `starttls` or `tls`, or remove the login. |
+| `the sender "..." is not one email address` | Type only the address, for example `vpn@example.com`, without a name. |
+| `the maximum is five recipients` | Remove recipients. |
+| `the webhook URL must start with https://` | The gateway sends alerts only with TLS. |
+| `the webhook secret must have at least 16 characters` | Use a longer secret. |
+| `"..." is not an event` | See the table of events. |
+| `Alerts: trusted CA "..." of the email server is not in the PKI` | Add the CA on Certificates, Trusted CAs, or select another CA. |
+| `a VPN Connection that starts on demand cannot be monitored` | Remove `monitored`, or change the negotiation. |
+
+**After an upgrade from a release before 1.13.0:** the configuration has no `alerts` part, and no VPN Connection is monitored. The gateway sends no alert until you set up the alerts.
+
+### 17.13 Install updates, on a schedule or now
+
+The gateway installs the updates of the operating system with apt. To install all waiting updates now, use Maintenance, Updates, Install Updates in the web interface, or [`vgw update`](#vgw-update).
+
+To install updates on a schedule, use Maintenance, Updates, Schedule. With the command line, use `vgw edit` and the `updates:` part of the configuration, then commit, as in [17.2](#172-commit-a-configuration-safely). For example:
+
+```yaml
+updates:
+  enabled: true
+  schedule: weekly
+  weekday: sunday
+  time: "03:30"
+  install: all
+  restart: when-necessary
+```
+
+| Key | What it does |
+|---|---|
+| `enabled` | `true` installs updates on the schedule. |
+| `schedule`, `weekday`, `time` | `daily`, or `weekly` on a `weekday` (`monday` to `sunday`), at `time` (HH:MM, in the time of the gateway). The update window starts at this time and stops 4 hours later. |
+| `install` | If you do not give it, or with `security`: the security updates only, from Debian's security repository and from the product's own repository. `all`: all waiting updates. |
+| `restart` | If you do not give it, or with `no`: the gateway does not restart. `when-necessary`: after an update that makes a restart necessary (a new kernel, or a library that programs use, for example the C library), the gateway restarts itself in the update window. |
+
+The schedule is common to the cluster. Each member installs its own updates:
+
+1. At the set time, the member with the lower gateway UUID installs its updates. `vgw show updates` tells which member is first.
+2. The other member waits until the first member is back after its update, and the VPN Connections that were up before its update are up again. The members tell each other this on the cluster channel.
+3. Then the other member installs its updates.
+4. If the first member does not tell this in 2 hours, or if its update fails, the other member does not install updates at this set time. `vgw show updates` and the Updates tab tell why.
+
+If the other member runs a release before 1.13.0, this member installs its updates at the set time without the order. A gateway that is off during the whole update window installs nothing until the next set time.
+
+**Errors:** `vgw validate` and `vgw commit` show these problems:
+
+| Message | Cause |
+|---|---|
+| `Updates: the schedule must be daily or weekly` | Correct `schedule`. |
+| `Updates: a weekly update must have a day of the week, monday to sunday` | Add `weekday`. |
+| `Updates: the time must be HH:MM, 00:00 to 23:59` | Correct `time`. |
+| `Updates: install must be security or all` | Correct `install`. |
+| `Updates: restart must be no or when-necessary` | Correct `restart`. |
+
+**After an upgrade from a release before 1.13.0:** the configuration has no `updates` part. The gateway installs no update until you install updates or set a schedule.

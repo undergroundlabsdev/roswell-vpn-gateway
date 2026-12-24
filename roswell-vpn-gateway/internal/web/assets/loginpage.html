@@ -1,7 +1,8 @@
 {{template "top" .}}
-<div class="pagehead"><div class="titles"><h1>Login Page</h1>
+<div class="pagehead"><div class="titles"><h1>Users</h1>
   <p class="lead">What all persons see before they log in: a notice about authorized use, a background picture and a logo.{{if ne .Role "superuser"}} Only a superuser can change them.{{end}}</p></div></div>
 {{template "notes" .}}
+{{template "userstabs" .}}
 {{with .Brand}}
 <form method="post" action="/system/login-page" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">

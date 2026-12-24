@@ -82,6 +82,7 @@ func (l *Linux) mgmtRecord() string { return filepath.Join(l.StateDir, "manageme
 func (l *Linux) ManagementNow(ctx context.Context, port string) (MgmtSettings, error) {
 	var s MgmtSettings
 	s.Hostname, _ = os.Hostname()
+	s.Domain = l.Domain()
 	var err error
 	if s.Addrs, err = l.staticAddrs(ctx, port); err != nil {
 		return s, err
@@ -158,6 +159,16 @@ func (l *Linux) ApplyManagement(ctx context.Context, port string, s MgmtSettings
 			_ = writeFileAtomic(hosts, []byte(strings.Join(lines, "\n")), 0o644)
 		}
 		say("the host name is set to %s (it was %s)", s.Hostname, now)
+	}
+
+	// The domain: the full name on the line of /etc/hosts that names this
+	// machine, as the setup wizard writes it (D376).
+	if s.Domain != "" || s.NoDomain {
+		if note, err := l.applyDomain(s.Domain); err != nil {
+			return notes, fmt.Errorf("domain: %w", err)
+		} else if note != "" {
+			say("%s", note)
+		}
 	}
 
 	// Addresses: the new ones first, then the ones that are no longer

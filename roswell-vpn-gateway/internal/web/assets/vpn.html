@@ -12,7 +12,7 @@
     <tbody>
     {{range .VPN.Connections}}{{if or (not $.VPN.Only) (.Has $.VPN.Only)}}
       <tr data-find="{{find .}} {{index $.VPN.States .Name}}"{{if not .Enabled}} class="off"{{end}}>
-        <td><a href="/vpn/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{if .Comment}}<div class="muted small wrap60">{{.Comment}}</div>{{end}}</td>
+        <td><a href="/vpn/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{if .Monitored}} <span class="muted" role="img" aria-label="Monitored" title="Monitored: an alert goes out when it goes down and when it comes up"><svg class="icon" aria-hidden="true"><use href="#i-pulse"/></svg></span>{{end}}{{if .Comment}}<div class="muted small wrap60">{{.Comment}}</div>{{end}}</td>
         <td><span class="state {{index $.VPN.StateClass .Name}}">{{index $.VPN.States .Name}}</span></td>
         <td>{{range .Peers}}<div>{{with $.VPN.Object .}}<span class="{{chipOf "chip plain" .Name}}">{{.Name}}</span><div class="muted small"><code>{{.Value}}</code></div>{{else}}<code>{{.}}</code>{{end}}</div>{{end}}</td>
         <td>{{.OutsideInterface}}<div class="muted small"><code>{{.LocalAddress}}</code></div></td>

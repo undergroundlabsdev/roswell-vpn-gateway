@@ -71,6 +71,8 @@ func (s *Server) backupsPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The part of the page that is open (D381); the template checks it.
+	p.Sub = r.URL.Query().Get("sub")
 	if r.URL.Query().Get("done") == "saved" {
 		p.Notice = "The change is saved to the candidate configuration. It takes effect when you commit."
 	}
@@ -83,6 +85,7 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	p.Sub = r.URL.Query().Get("sub")
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	in := backupsSettings{Enabled: f("enabled") != "", Server: f("server"), User: f("user"), Directory: f("directory"), HostKey: f("host_key"),
 		Schedule: f("schedule"), Weekday: f("weekday"), Time: f("time"), Passphrase: r.PostFormValue("passphrase"), Password: r.PostFormValue("password")}
@@ -125,13 +128,13 @@ func (s *Server) backupsPost(w http.ResponseWriter, r *http.Request) {
 		switch do {
 		case "save":
 			if save() {
-				http.Redirect(w, r, "/system/backups?done=saved", http.StatusSeeOther)
+				http.Redirect(w, r, withSub("/system/backups?done=saved", r), http.StatusSeeOther)
 				return
 			}
 		case "pin":
 			in.HostKey = f("pin")
 			if save() {
-				http.Redirect(w, r, "/system/backups?done=saved", http.StatusSeeOther)
+				http.Redirect(w, r, withSub("/system/backups?done=saved", r), http.StatusSeeOther)
 				return
 			}
 		case "scan":

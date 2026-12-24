@@ -10,6 +10,14 @@
     <input id="hostname" name="hostname" type="text" value="{{.Hostname}}" spellcheck="false" autocapitalize="none" maxlength="63"{{if not $.CanWrite}} readonly{{end}}>
     <p class="hint">Use only letters, digits and dashes.</p>
   </fieldset>
+  <fieldset class="line">
+    <label for="domain">Domain name</label>
+    <input id="domain" name="domain" type="text" value="{{.Domain}}" spellcheck="false" autocapitalize="none" maxlength="253"{{if not $.CanWrite}} readonly{{end}}>
+    <input type="hidden" name="domain_shown" value="{{.Domain}}">
+    <p class="hint">Optional. The host name and the domain name together make the full name of the gateway, for example <code>vpn1.example.com</code>.{{if .FullName}} The full name of the gateway is <strong>{{.FullName}}</strong>.{{end}} To remove the domain name, clear the field. The domain name does not change the search domains.</p>
+    <p class="hint">When you commit a new host name or domain name, the gateway makes its own web certificate again with the new name. Browsers then ask again if they can trust it.</p>
+  </fieldset>
+  {{range .CertNotes}}<p class="note">{{.}}</p>{{end}}
   <div class="grid">
   <fieldset><legend>DNS servers</legend>
     <p class="muted">The gateway uses these servers to find the IP address of a peer, time server or update server that you give by name.</p>

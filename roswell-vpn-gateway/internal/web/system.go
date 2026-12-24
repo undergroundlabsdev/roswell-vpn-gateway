@@ -33,6 +33,8 @@ type systemSet struct {
 	Services     map[string][]string `json:"services"`
 	Ports        []systemPort        `json:"ports"`
 	Hostname     string              `json:"hostname"`
+	Domain       string              `json:"domain"`
+	NoDomain     bool                `json:"no_domain"`
 	Addresses    []string            `json:"addresses"`
 	Gateways     []string            `json:"gateways"`
 	StaticRoutes []systemRoute       `json:"static_routes"`
@@ -52,6 +54,7 @@ type systemData struct {
 	Clustered  bool      `json:"clustered"`
 	Now        *struct {
 		Hostname  string        `json:"hostname"`
+		Domain    string        `json:"domain"`
 		Device    string        `json:"device"`
 		Addresses []string      `json:"addresses"`
 		Gateways  []string      `json:"gateways"`
@@ -99,6 +102,11 @@ type systemData struct {
 	TimeChoice    string
 	TimeFields    []string
 	TimeFromSetup []string
+	// The domain name field (D376): the domain set, or else the system's.
+	// FullName is what it makes with the host name. CertNotes say which
+	// web certificate of the PKI does not contain the full name.
+	Domain, FullName string
+	CertNotes        []string
 }
 
 // mgmtIface is a management interface as the IP Address tab lists it and
@@ -168,11 +176,12 @@ func (s *Server) loadSystem(tok string, p *page, r *http.Request) {
 		if len(addrs)+len(gws)+len(routes) == 0 {
 			addrs, gws, routes, d.NetFromSystem = n.Addresses, n.Gateways, n.Routes, true
 		}
-		if host == "" && len(dns)+len(search) == 0 {
+		if host == "" && c.Domain == "" && !c.NoDomain && len(dns)+len(search) == 0 {
 			host, dns, search, d.NamesFromSystem = n.Hostname, n.DNS, n.Search, true
 		}
 	}
 	d.Hostname = host
+	d.Domain, d.FullName = fullName(c, d)
 	_ = addrs
 	for _, g := range gws {
 		a, err := netip.ParseAddr(g)
@@ -321,6 +330,7 @@ func (s *Server) mgmtNamesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Tab = "names"
 	s.loadSystem(tok, &p, r)
+	s.certNotes(tok, &p)
 	s.render(w, http.StatusOK, "mgmtnames.html", p)
 }
 
@@ -352,6 +362,9 @@ func (s *Server) mgmtSave(w http.ResponseWriter, r *http.Request, title, section
 	p.Over = s.loadOverview(tok)
 	p.Pending = p.Over.Pending
 	s.loadSystem(tok, &p, r)
+	if tab == "names" {
+		s.certNotes(tok, &p)
+	}
 	s.render(w, http.StatusOK, tmpl, p)
 }
 
@@ -372,7 +385,8 @@ func (s *Server) mgmtAddressEditPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.Tab = "address"
+	// The part of the interface's page that is open (D381).
+	p.Tab, p.Sub = "address", r.URL.Query().Get("sub")
 	s.loadSystem(tok, &p, r)
 	s.mgmtEdit(w, &p, r.URL.Query().Get("if"))
 }
@@ -395,7 +409,7 @@ func (s *Server) mgmtAddressEditPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p.Tab = "address"
+	p.Tab, p.Sub = "address", r.URL.Query().Get("sub")
 	f := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 	label := f("if")
 	addrs := listField(r, "addresses", true)
@@ -454,8 +468,9 @@ func (s *Server) mgmtNamesPost(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	f := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 	dns, search := listField(r, "dns_servers", false), listField(r, "dns_search", false)
-	s.mgmtSave(w, r, "Management", "mgmt-network", "names",
-		map[string]any{"part": "names", "hostname": f("hostname"), "dns_servers": dns, "dns_search": search},
+	body := map[string]any{"part": "names", "hostname": f("hostname"), "dns_servers": dns, "dns_search": search}
+	domainField(body, f("domain"), f("domain_shown"))
+	s.mgmtSave(w, r, "Management", "mgmt-network", "names", body,
 		"The change is saved. It takes effect when you commit.")
 }
 

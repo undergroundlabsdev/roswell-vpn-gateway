@@ -170,3 +170,18 @@ func TestComplete(t *testing.T) {
 		t.Errorf("check: %q", got)
 	}
 }
+
+// "vgw-init update" is the update service's command (D374): root only, and
+// it does only what vgwd asked for.
+func TestUpdateNeedsRoot(t *testing.T) {
+	old := isRoot
+	isRoot = func() bool { return false }
+	defer func() { isRoot = old }()
+	var errw bytes.Buffer
+	if rc := run([]string{"update"}, io.Discard, &errw); rc != 1 || !strings.Contains(errw.String(), "root") {
+		t.Errorf("exit %d: %s", rc, errw.String())
+	}
+	if !strings.Contains(usageText, "\n  update ") {
+		t.Error("the usage text does not name update")
+	}
+}

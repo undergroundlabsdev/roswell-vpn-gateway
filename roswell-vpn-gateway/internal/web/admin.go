@@ -4,6 +4,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -189,10 +190,45 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "pki.html", p)
 }
 
-// fillAccounts lists the accounts for a superuser; for anyone else the
-// page has only the form for their own password.
+// mayManage reports whether a role manages the admin accounts: a
+// superuser, as the API server decides (isSuper). The API server refuses
+// the other roles too; this keeps them from pages that they cannot use
+// (D382).
+func mayManage(role string) bool { return role == "superuser" }
+
+// sourceName names where an account is from: the gateway itself or a
+// server outside it.
+func sourceName(source string) string {
+	switch source {
+	case "":
+		return "Local"
+	case "ldap":
+		return "LDAP"
+	case "radius":
+		return "RADIUS"
+	case "tacacs":
+		return "TACACS+"
+	}
+	return source
+}
+
+// SourceName names where the account is from.
+func (a accountRow) SourceName() string { return sourceName(a.Source) }
+
+// SourceName names where the account of the session is from.
+func (p page) SourceName() string { return sourceName(p.Source) }
+
+// KeyCount says how many SSH keys the account has.
+func (a accountRow) KeyCount() string {
+	if len(a.SSHKeys) == 1 {
+		return "1 key"
+	}
+	return fmt.Sprintf("%d keys", len(a.SSHKeys))
+}
+
+// fillAccounts lists the accounts for a superuser.
 func (s *Server) fillAccounts(tok string, p *page) {
-	if p.Role != "superuser" {
+	if !mayManage(p.Role) {
 		return
 	}
 	var ans struct {
@@ -212,60 +248,138 @@ func (s *Server) fillAccounts(tok string, p *page) {
 	}
 }
 
-func (s *Server) accountsPage(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.authed(w, r, "Accounts", "accounts")
+// noAccess answers a role that does not manage accounts, on every page and
+// form of Users: the page says so and leads to Your Settings.
+func (s *Server) noAccess(w http.ResponseWriter, p page) {
+	p.Title, p.Section, p.NoAccess = "Users", "users", true
+	s.render(w, http.StatusForbidden, "users.html", p)
+}
+
+// usersPage is System › Users (D382): the list of the accounts, Add a
+// user, and Allow a name.
+func (s *Server) usersPage(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.authed(w, r, "Users", "users")
 	if !ok {
 		return
 	}
+	if !mayManage(p.Role) {
+		s.noAccess(w, p)
+		return
+	}
+	if r.URL.Query().Get("done") == "deleted" {
+		p.Notice = "The account is deleted."
+	}
 	s.fillAccounts(tok, &p)
-	s.render(w, http.StatusOK, "accounts.html", p)
+	s.render(w, http.StatusOK, "users.html", p)
 }
 
-func (s *Server) accountsPost(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+// userPage is the page of one account (D382), with the sub-tabs General
+// and SSH Keys.
+func (s *Server) userPage(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.authed(w, r, "User", "users")
 	if !ok {
+		return
+	}
+	if !mayManage(p.Role) {
+		s.noAccess(w, p)
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		http.Redirect(w, r, "/users", http.StatusSeeOther)
+		return
+	}
+	p.Sub = r.URL.Query().Get("sub")
+	s.showUser(w, tok, p, name)
+}
+
+// showUser shows the page of the account name.
+func (s *Server) showUser(w http.ResponseWriter, tok string, p page, name string) {
+	p.Title, p.Section = "User "+name, "users"
+	s.fillAccounts(tok, &p)
+	for i := range p.Accounts {
+		if p.Accounts[i].Name == name {
+			p.Person = &p.Accounts[i]
+		}
+	}
+	status := http.StatusOK
+	if p.Person == nil && p.Accounts != nil {
+		status = http.StatusNotFound
+		if p.Error == "" {
+			p.Error = "There is no account with the name " + name + "."
+		}
+	}
+	s.render(w, status, "user.html", p)
+}
+
+// accountPost is a form that changes the account name: on the list (Add
+// a user, Allow a name), on the page of the account, or on the Accounts
+// page before (D382).
+func (s *Server) accountPost(w http.ResponseWriter, r *http.Request, name string) {
+	tok, p, ok := s.action(w, r, "Users", "users")
+	if !ok {
+		return
+	}
+	if !mayManage(p.Role) {
+		s.noAccess(w, p)
 		return
 	}
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
+	action := f("action")
 	var ans apiError
 	status, err := s.API.Do("POST", "/api/v1/accounts", tok, map[string]string{
-		"action": f("action"), "name": f("name"), "role": f("role"), "password": r.PostFormValue("password"), "own_password": r.PostFormValue("own_password")}, &ans)
+		"action": action, "name": name, "role": f("role"), "password": r.PostFormValue("password"), "own_password": r.PostFormValue("own_password")}, &ans)
 	switch {
 	case err != nil:
 		p.Error = "The gateway did not answer."
-	case status != http.StatusOK && ans.Error == "password" && (f("action") == "role" || f("action") == "reset-mfa"):
-		// Asked in a step of its own for what is a button in the list.
-		p.Again = again{Action: f("action"), Name: f("name"), Role: f("role"), What: "Reset the second factor of " + f("name")}
-		if f("action") == "role" {
-			p.Again.What = "Give " + f("name") + " the role " + f("role")
+	case status != http.StatusOK && ans.Error == "password" && (action == "role" || action == "reset-mfa"):
+		// Asked in a step of its own for what is a button (D363).
+		p.Again = again{Action: action, Name: name, Role: f("role"), What: "Reset the second factor of " + name}
+		if action == "role" {
+			p.Again.What = "Give " + name + " the role " + f("role")
 		}
 		if r.PostForm.Has("own_password") {
 			p.Error = ans.Message
 		}
 	case status != http.StatusOK:
 		p.Error = ans.Message
-	case f("action") == "role" && f("name") == p.User:
+	case action == "role" && name == p.User:
 		// The session had the role of before, and is over.
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	case action == "delete":
+		http.Redirect(w, r, "/users?done=deleted", http.StatusSeeOther)
 		return
 	default:
 		p.Notice = map[string]string{"create": "The account is added. At the first login, the account sets up its second factor.", "password": "The password is set.",
 			"role": "The role is changed. The sessions of the account were stopped.", "reset-mfa": "The second factor is reset. At the next login, the account sets up a new second factor.",
-			"delete": "The account is deleted.", "allow": "The gateway accepts this name now. At the first login, the admin sets up a second factor and gets the role."}[f("action")]
+			"allow": "The gateway accepts this name now. At the first login, the admin sets up a second factor and gets the role."}[action]
 	}
-	s.fillAccounts(tok, &p)
-	s.render(w, http.StatusOK, "accounts.html", p)
+	if action == "create" || action == "allow" || name == "" {
+		p.Title = "Users"
+		s.fillAccounts(tok, &p)
+		s.render(w, http.StatusOK, "users.html", p)
+		return
+	}
+	p.Sub = "general"
+	s.showUser(w, tok, p, name)
 }
 
-// keysPost adds an SSH key to an account or takes one away (D362).
-func (s *Server) keysPost(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+// keysPost adds an SSH key to the account name or takes one away (D362),
+// and shows the SSH Keys of that account (D382).
+func (s *Server) keysPost(w http.ResponseWriter, r *http.Request, name string) {
+	tok, p, ok := s.action(w, r, "Users", "users")
 	if !ok {
 		return
 	}
+	if !mayManage(p.Role) {
+		s.noAccess(w, p)
+		return
+	}
+	p.Sub = "keys"
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	var ans apiError
-	status, err := s.API.Do("POST", "/api/v1/accounts/keys", tok, map[string]string{"action": f("action"), "name": f("name"), "key": f("key"),
+	status, err := s.API.Do("POST", "/api/v1/accounts/keys", tok, map[string]string{"action": f("action"), "name": name, "key": f("key"),
 		"key_name": f("key_name"), "fingerprint": f("fingerprint"), "password": r.PostFormValue("password")}, &ans)
 	switch {
 	case err != nil:
@@ -275,17 +389,62 @@ func (s *Server) keysPost(w http.ResponseWriter, r *http.Request) {
 	case f("action") == "delete":
 		p.Notice = "The key is removed. The open SSH sessions of the account are stopped."
 	default:
-		p.Notice = "The key is added. " + f("name") + " can log in through SSH with this key."
+		p.Notice = "The key is added. " + name + " can log in through SSH with this key."
 	}
 	if p.Error != "" && f("action") != "delete" {
-		p.NewKey = newKey{Account: f("name"), Key: f("key"), Name: f("key_name")}
+		p.NewKey = newKey{Account: name, Key: f("key"), Name: f("key_name")}
 	}
-	s.fillAccounts(tok, &p)
-	s.render(w, http.StatusOK, "accounts.html", p)
+	s.showUser(w, tok, p, name)
+}
+
+// settingsPage is Your Settings (D382), for every role: what the gateway
+// knows of your account, your theme and your password.
+func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.authed(w, r, "Your Settings", "settings")
+	if !ok {
+		return
+	}
+	s.fillSelf(tok, &p)
+	s.render(w, http.StatusOK, "settings.html", p)
+}
+
+// fillSelf finds the account of who is logged in in the list of the
+// accounts, for its two-step login and SSH keys. Only a superuser can
+// read the list; for another role the page has what the session says.
+func (s *Server) fillSelf(tok string, p *page) {
+	if !mayManage(p.Role) {
+		return
+	}
+	var ans struct {
+		Accounts []accountRow `json:"accounts"`
+	}
+	if status, err := s.API.Do("GET", "/api/v1/accounts", tok, nil, &ans); err != nil || status != http.StatusOK {
+		return
+	}
+	for i := range ans.Accounts {
+		if ans.Accounts[i].Name == p.User {
+			p.Person = &ans.Accounts[i]
+		}
+	}
+}
+
+// accountsMoved answers the address of the Accounts page before (D362,
+// D381): Users for who manages the accounts, else Your Settings, which
+// was the part "you" of that page.
+func (s *Server) accountsMoved(w http.ResponseWriter, r *http.Request) {
+	_, who, ok := s.session(w, r)
+	if !ok {
+		return
+	}
+	to := "/settings"
+	if mayManage(who.Role) && r.URL.Query().Get("sub") != "you" {
+		to = "/users"
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 func (s *Server) ownPassword(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+	tok, p, ok := s.action(w, r, "Your Settings", "settings")
 	if !ok {
 		return
 	}
@@ -303,11 +462,11 @@ func (s *Server) ownPassword(w http.ResponseWriter, r *http.Request) {
 			p.Notice = "Your password is changed."
 		}
 	}
-	s.fillAccounts(tok, &p)
-	s.render(w, http.StatusOK, "accounts.html", p)
+	s.fillSelf(tok, &p)
+	s.render(w, http.StatusOK, "settings.html", p)
 }
 
-// themeChoice is one colour theme on the Accounts page.
+// themeChoice is one colour theme on Your Settings.
 type themeChoice struct{ Key, Name, Note string }
 
 // Themes are the colour themes an admin can choose (D219).
@@ -324,7 +483,7 @@ func (p page) Themes() []themeChoice {
 
 // ownTheme stores the colour theme of the admin who is logged in.
 func (s *Server) ownTheme(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.action(w, r, "Accounts", "accounts")
+	tok, p, ok := s.action(w, r, "Your Settings", "settings")
 	if !ok {
 		return
 	}
@@ -337,9 +496,9 @@ func (s *Server) ownTheme(w http.ResponseWriter, r *http.Request) {
 	case status != http.StatusOK:
 		p.Error = ans.Message
 	default:
-		http.Redirect(w, r, "/accounts", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
 	}
-	s.fillAccounts(tok, &p)
-	s.render(w, http.StatusOK, "accounts.html", p)
+	s.fillSelf(tok, &p)
+	s.render(w, http.StatusOK, "settings.html", p)
 }

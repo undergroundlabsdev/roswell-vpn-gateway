@@ -45,6 +45,11 @@ func (u *updates) get() *control.Updates {
 }
 
 func (u *updates) check(d *daemon, refresh bool) (waiting bool) {
+	// While the update service runs, it refreshes the lists itself: two
+	// at once would refuse each other the lock (D374).
+	if refresh && d.updateRuns() {
+		refresh = false
+	}
 	r := d.lx.CheckUpdates(d.ctx, refresh)
 	out := &control.Updates{Total: r.Total, Security: r.Security, Packages: r.Packages, Reboot: r.Reboot, Problem: r.Problem}
 	if !r.Checked.IsZero() {

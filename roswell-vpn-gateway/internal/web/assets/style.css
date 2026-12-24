@@ -96,6 +96,33 @@ code { font: .92em var(--mono); }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1.1rem; box-shadow: var(--shadow); }
 .tile .n { font-size: 1.7rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .tile .l { color: var(--muted); font-size: .9rem; }
+/* The Overview as a status page for a NOC (D378). Colour shows only what
+   needs action: a gateway where all is up stays calm. The strip is the one
+   strong element; the tiles and the rows only mark their edge. */
+.autoreload { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin-left: auto; }
+.autoreload-box { display: inline-flex; align-items: center; gap: .5rem; }
+.autoreload-box[hidden] { display: none; }
+.autoreload label { margin: 0; font-size: .88rem; font-weight: 600; }
+.autoreload select { width: auto; }
+.health { border: 1px solid var(--line); border-left: .45rem solid var(--idle); border-radius: var(--radius); background: var(--panel); padding: .85rem 1.25rem; margin-bottom: 1.1rem; box-shadow: var(--shadow); }
+.health p { margin: 0; font-size: 1.2rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.health p + p { margin-top: .3rem; font-size: 1rem; }
+.health.ok { border-left-color: var(--ok); }
+.health.ok strong { color: var(--ok); }
+.health.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.health.warn strong { color: var(--warn); }
+.health.bad { border-left-color: var(--bad); background: var(--bad-soft); }
+.health.bad strong { color: var(--bad); }
+.tile.ok, .tile.warn, .tile.bad { border-left-width: .3rem; }
+.tile.ok { border-left-color: var(--ok); }
+.tile.warn { border-left-color: var(--warn); }
+.tile.warn .n { color: var(--warn); }
+.tile.bad { border-left-color: var(--bad); }
+.tile.bad .n { color: var(--bad); }
+tr.attn.bad td { background: var(--bad-soft); }
+tr.attn.bad td:first-child { box-shadow: inset .3rem 0 0 var(--bad); }
+tr.attn.warn td:first-child { box-shadow: inset .3rem 0 0 var(--warn); }
+td.since { white-space: nowrap; }
 
 /* ---- tables ---- */
 .scroll { overflow-x: auto; }
@@ -255,6 +282,13 @@ label.sub select { width: auto; flex: 1; min-width: 8rem; }
 .tabs a:hover { color: var(--text); background: var(--bg); }
 .tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
 .tabs .count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .78rem; text-align: center; }
+/* Sub-tabs, under a page's tabs (D380): the second level, quieter. */
+.tabs.subtabs { border-bottom-style: dashed; margin-top: -.4rem; }
+.tabs.subtabs a { padding: .4rem .8rem; font-size: .9rem; font-weight: 500; border-bottom-width: 2px; }
+.tabs.subtabs a[aria-current="page"] { font-weight: 600; }
+/* A part that is not open, and the hidden first Save of a form (the button
+   that Enter presses), take no room: the style of all buttons showed it. */
+button[hidden], [data-subpanel][hidden], [data-subhide][hidden] { display: none; }
 h2.section { margin: 1.6rem 0 .3rem; }
 .hint.pad { padding: 0 1.25rem 1rem; }
 form.pad { padding: 0 1.25rem 1rem; }
@@ -475,7 +509,7 @@ form fieldset:not(.line):not(.bare) > .label + .listbox { justify-self: end; mar
   --second: #f0b35a; --second-soft: #3d3018;
 }
 
-/* The choice of a theme, on the Accounts page. */
+/* The choice of a theme, on Your Settings (D382). */
 .themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; }
 .themes .theme { display: flex; align-items: center; gap: .7rem; margin: 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-weight: 400; cursor: pointer; }
 .themes .theme:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

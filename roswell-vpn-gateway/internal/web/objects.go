@@ -244,6 +244,8 @@ func (s *Server) profileEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := s.loadProfiles(tok, &p, kind)
+	// The tab of the form that is open (D381); the template checks it.
+	p.Sub = r.URL.Query().Get("tab")
 	name, clone := r.URL.Query().Get("name"), r.URL.Query().Get("clone")
 	d.New = true
 	// A new profile starts as the first built-in one, which is the default.
@@ -334,6 +336,15 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request) {
 		d.FormIKE, d.FormIPsec = ike, esp
 		p.Prof = d
 		s.render(w, http.StatusOK, "profileedit.html", p)
+	}
+	// The tab that was open, or the one asked for: without the script a
+	// tab is a button that sends the form, which comes back as typed with
+	// that tab open, and nothing is saved (D381).
+	p.Sub = f("tab")
+	if t, ok := strings.CutPrefix(r.PostFormValue("action"), "tab-"); ok {
+		p.Sub = t
+		again()
+		return
 	}
 	var ans configResult
 	switch r.PostFormValue("action") {

@@ -52,20 +52,21 @@
     </details>
     <div class="group">System</div>
     <a href="/management/names"{{if eq .Section "mgmt-network"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-ports"/></svg>Management</a>
-    <a href="/authentication/ldap"{{if eq .Section "authentication"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-key"/></svg>Authentication</a>
-    <a href="/system/login-page"{{if eq .Section "login-page"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>Login Page</a>
+    {{if eq .Role "superuser"}}<a href="/users"{{if or (eq .Section "users") (eq .Section "authentication") (eq .Section "login-page")}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>Users</a>{{end}}
     {{if or .Over.Mismatch (eq .Section "mismatch")}}<a href="/system/mismatch"{{if eq .Section "mismatch"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-info"/></svg>Configuration Mismatch</a>{{end}}
-    <a href="/system/bundle"{{if eq .Section "bundle"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Gateway Bundle</a>
-    <a href="/system/backups"{{if eq .Section "backups"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Backups</a>
+    <a href="/maintenance/updates"{{if or (eq .Section "maintenance") (eq .Section "backups") (eq .Section "bundle")}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Maintenance</a>
     <a href="/troubleshooting/ping"{{if eq .Section "troubleshooting"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-pulse"/></svg>Troubleshooting</a>
-    <a href="/logs"{{if eq .Section "logs"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-pulse"/></svg>Logs</a>
+    <details class="branch" data-menu="monitoring" open><summary><svg class="icon"><use href="#i-clock"/></svg>Monitoring</summary>
+      <a class="leaf" href="/logs"{{if eq .Section "logs"}} aria-current="page"{{end}}>Logs</a>
+      <a class="leaf" href="/management/alerts"{{if eq .Section "alerts"}} aria-current="page"{{end}}>Alerts</a>
+      <a class="leaf" href="/changes/history"{{if eq .Section "history"}} aria-current="page"{{end}}>History</a>
+    </details>
     <a href="/filter"{{if eq .Section "filter"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-lock"/></svg>Packet filter</a>
     <a href="/changes"{{if eq .Section "changes"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-edit"/></svg>Changes</a>
-    <a href="/changes/history"{{if eq .Section "history"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-edit"/></svg>History</a>
     <a href="/config"{{if eq .Section "config"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Configuration text</a>
   </nav>
   <div class="who">
-    <a href="/accounts"{{if eq .Section "accounts"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>{{.User}}</a>
+    <a href="/settings"{{if eq .Section "settings"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>{{.User}}</a>
     <div class="role">{{.Role}}</div>
     <form method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -107,6 +108,7 @@
 
 {{define "filterbox"}}
 <form class="filter" method="get" action="{{.FilterPath}}" role="search">
+  {{if and .Tab (hasPrefix .FilterPath "/status")}}<input type="hidden" name="tab" value="{{.Tab}}">{{end}}
   <label for="q">Filter</label>
   <input id="q" name="q" type="search" value="{{.Query}}" data-filter autocomplete="off" spellcheck="false">
   <button class="quiet small nojs" type="submit">Filter</button>
@@ -132,3 +134,10 @@
 
 {{define "foot"}}</body>
 </html>{{end}}
+{{/* The tabs of Users (D383): the accounts, how admins are found on a
+     server outside the gateway, and what the login page shows. */}}
+{{define "userstabs"}}<nav class="tabs" aria-label="Parts of Users">
+  <a href="/users"{{if eq .Section "users"}} aria-current="page"{{end}}>Users</a>
+  <a href="/authentication/ldap"{{if eq .Section "authentication"}} aria-current="page"{{end}}>Authentication</a>
+  <a href="/system/login-page"{{if eq .Section "login-page"}} aria-current="page"{{end}}>Login Page</a>
+</nav>{{end}}

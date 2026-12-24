@@ -690,7 +690,7 @@ func addressIntro(port string, fixed bool) string {
 // nameIntro is the text of the name screen. The domain goes into the
 // gateway's full name; it is also the domain names are looked up in,
 // except where DHCP gives the DNS servers, and with them the domain
-// (D325, D355).
+// (D325, D355). The web interface changes both later (D376).
 func nameIntro(a setup.Answers, keep bool) string {
 	text := "The web interface shows the name of the gateway, and the certificates of the gateway contain it. " +
 		"The name and the domain together make the full name (for example, vpn1.example.com). "
@@ -702,7 +702,7 @@ func nameIntro(a setup.Answers, keep bool) string {
 	default:
 		text += "A name without a domain is looked up in this one."
 	}
-	return text
+	return text + " To change the name or the domain later, use Management, Host Name and DNS in the web interface."
 }
 
 func (w *wizard) name() string {

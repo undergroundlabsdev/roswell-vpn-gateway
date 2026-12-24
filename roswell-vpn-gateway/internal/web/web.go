@@ -237,9 +237,23 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /pki", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/objects/certificates", http.StatusSeeOther)
 	})
-	mux.HandleFunc("GET /accounts", s.accountsPage)
-	mux.HandleFunc("POST /accounts", s.accountsPost)
-	mux.HandleFunc("POST /accounts/keys", s.keysPost)
+	// System › Users, the page of each user, and Your Settings (D382). A
+	// form of the list names the account in a field, a form of a user's
+	// page by the address of that page.
+	formName := func(r *http.Request) string { return strings.TrimSpace(r.PostFormValue("name")) }
+	mux.HandleFunc("GET /users", s.usersPage)
+	mux.HandleFunc("POST /users", func(w http.ResponseWriter, r *http.Request) { s.accountPost(w, r, formName(r)) })
+	mux.HandleFunc("GET /users/edit", s.userPage)
+	mux.HandleFunc("POST /users/edit", func(w http.ResponseWriter, r *http.Request) { s.accountPost(w, r, r.URL.Query().Get("name")) })
+	mux.HandleFunc("POST /users/keys", func(w http.ResponseWriter, r *http.Request) { s.keysPost(w, r, r.URL.Query().Get("name")) })
+	mux.HandleFunc("GET /settings", s.settingsPage)
+	mux.HandleFunc("POST /settings/password", s.ownPassword)
+	mux.HandleFunc("POST /settings/theme", s.ownTheme)
+	// The Accounts page before (D362, D381): its address opens Users or
+	// Your Settings, and its forms do what they did.
+	mux.HandleFunc("GET /accounts", s.accountsMoved)
+	mux.HandleFunc("POST /accounts", func(w http.ResponseWriter, r *http.Request) { s.accountPost(w, r, formName(r)) })
+	mux.HandleFunc("POST /accounts/keys", func(w http.ResponseWriter, r *http.Request) { s.keysPost(w, r, formName(r)) })
 	mux.HandleFunc("POST /account/password", s.ownPassword)
 	mux.HandleFunc("POST /account/theme", s.ownTheme)
 	mux.HandleFunc("GET /branding/{which}", s.brandImage)
@@ -260,6 +274,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /management/snmp", s.snmpPage)
 	mux.HandleFunc("GET /management/syslog", s.syslogPage)
 	mux.HandleFunc("POST /management/syslog", s.syslogPost)
+	mux.HandleFunc("GET /management/alerts", s.alertsPage)
+	mux.HandleFunc("POST /management/alerts", s.alertsPost)
 	mux.HandleFunc("GET /management/web", s.webCertPage)
 	mux.HandleFunc("POST /management/web", s.webCertPost)
 	mux.HandleFunc("POST /management/snmp", s.snmpPost)
@@ -270,6 +286,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /system/bundle", s.bundleGet)
 	mux.HandleFunc("GET /system/backups", s.backupsPage)
 	mux.HandleFunc("POST /system/backups", s.backupsPost)
+	mux.HandleFunc("GET /maintenance/updates", s.maintUpdatesPage)
+	mux.HandleFunc("POST /maintenance/updates", s.maintUpdatesPost)
+	mux.HandleFunc("GET /maintenance/power", s.maintPowerPage)
+	mux.HandleFunc("POST /maintenance/power", s.maintPowerPost)
 	mux.HandleFunc("POST /system/bundle", s.bundlePost)
 	mux.HandleFunc("GET /config", s.config)
 	mux.HandleFunc("POST /config", s.configPost)
@@ -357,6 +377,7 @@ type page struct {
 	Seen                  int    // the revision of the candidate the page was made from (D363)
 	Theme                 string // the admin's colour theme; "" follows the system
 	External              bool   // the admin is a directory's: the password is not the gateway's (D280)
+	Source                string // where the admin's account is from: "" the gateway, "ldap", "radius", "tacacs"
 	CanWrite              bool
 	Secret                string
 	VPNText, Ports        string
@@ -388,7 +409,9 @@ type page struct {
 	PEMKeep        bool
 	CAPEM, ShownCA string
 	Accounts       []accountRow
-	SSHProblem     string // why sshd takes none of their keys (D366)
+	Person         *accountRow // the account of a user's page, or your own on Your Settings (D382)
+	NoAccess       bool        // the role does not manage accounts (D382)
+	SSHProblem     string      // why sshd takes none of their keys (D366)
 	NewKey         newKey
 	Again          again
 	Roles          []string
@@ -434,10 +457,12 @@ type page struct {
 	BGPList      *bgpListForm
 	Bundle       *bundlePage
 	Backups      *backupsData
+	Maint        *maintData // System, Maintenance (D374)
 	MismatchData *mismatchData
 	SNMP         *snmpData
 	LLDP         *lldpData
 	Syslog       *syslogData
+	Alerts       *alertsData
 	WebCerts     *webCertData
 	LDAP         *ldapData
 	// UpdatesStale: nothing is known about the operating system's updates (D287).
@@ -455,8 +480,13 @@ type page struct {
 	LoopNew      bool
 	LoopOnly     string
 	Tab          string
-	RoutesMore   int
-	Lookup       string
+	// OverTabs are the tabs of the Overview (D377).
+	OverTabs []overTab
+	// Health is the Overview's strip, Updated the time of its look (D378).
+	Health     *health
+	Updated    string
+	RoutesMore int
+	Lookup     string
 }
 
 type port struct {
@@ -502,6 +532,16 @@ func (p port) DuplexBad() bool { return p.Duplex != "" && p.Duplex != "full" }
 // Roles that may change the configuration. The API server decides; this
 // only keeps buttons off the page that it would refuse.
 func canWrite(role string) bool { return role == "superuser" || role == "admin" }
+
+// withSub adds to the address that a save leads to the part of the page
+// that was open: the "sub" of the form's target (D380, D381). The address
+// has a query already.
+func withSub(to string, r *http.Request) string {
+	if sub := r.URL.Query().Get("sub"); sub != "" {
+		return to + "&sub=" + url.QueryEscape(sub)
+	}
+	return to
+}
 
 func (s *Server) render(w http.ResponseWriter, status int, name string, p page) {
 	// The pages before the login carry the gateway's notice and pictures.
@@ -710,7 +750,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range tunnels {
 		row := tunnelRow{Name: t.Name, State: t.State, Class: stateClass(t.State), Peer: t.Peer, Since: t.Since,
-			In: bytesText(t.BytesIn), Out: bytesText(t.BytesOut)}
+			In: bytesText(t.BytesIn), Out: bytesText(t.BytesOut), Parts: t.Parts, PartsUp: t.PartsUp}
 		var d []string
 		if t.IKE != "" {
 			d = append(d, t.IKE)
@@ -747,15 +787,41 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Net = s.loadNet(tok, &quiet)
 	joinPorts(&p)
+	// What needs action first, the strip and the tiles' health (D378),
+	// from all the lines; and the time of this look, for a page that
+	// reloads itself.
+	sortAndJudge(&p)
+	p.Updated = s.Now().Local().Format("15:04:05")
+	// The lists are on tabs (D377). BGP, OSPF, BFD and Watchdog are there
+	// only when they have something to show; any other tab is the first.
+	events := 0
+	if p.Over.Watch != nil {
+		events = len(p.Over.Watch.Events)
+	}
+	has := map[string]bool{"vpn": true, "interfaces": true, "bgp": len(p.BGP) > 0, "ospf": len(p.OSPF) > 0, "bfd": len(p.BFD) > 0, "watchdog": events > 0}
+	p.Tab = r.URL.Query().Get("tab")
+	if !has[p.Tab] {
+		p.Tab = "vpn"
+	}
 	// Narrowed to what was typed in the filter box: every word must be
-	// somewhere in the line, in any of its fields (D204).
+	// somewhere in the line, in any of its fields (D204). The filter keeps
+	// the tab.
 	p.FilterPath = "/status"
+	if p.Tab != "vpn" {
+		p.FilterPath = "/status?tab=" + p.Tab
+	}
 	if p.Query = strings.TrimSpace(r.URL.Query().Get("q")); p.Query != "" {
 		p.Tunnels = found(p.Tunnels, p.Query)
 		p.BGP = found(p.BGP, p.Query)
 		p.OSPF = found(p.OSPF, p.Query)
 		p.BFD = found(p.BFD, p.Query)
 		p.PortList = found(p.PortList, p.Query)
+	}
+	p.OverTabs = []overTab{{"vpn", "VPN Connections", len(p.Tunnels)}, {"interfaces", "Interfaces", len(p.PortList)}}
+	for _, t := range []overTab{{"bgp", "BGP", len(p.BGP)}, {"ospf", "OSPF", len(p.OSPF)}, {"bfd", "BFD", len(p.BFD)}, {"watchdog", "Watchdog", events}} {
+		if has[t.Key] {
+			p.OverTabs = append(p.OverTabs, t)
+		}
 	}
 	s.render(w, http.StatusOK, "status.html", p)
 }
@@ -778,4 +844,11 @@ func found[T any](rows []T, query string) []T {
 		}
 	}
 	return out
+}
+
+// overTab is a tab of the Overview: its key in the address, its name and
+// the number of lines it shows.
+type overTab struct {
+	Key, Name string
+	Count     int
 }

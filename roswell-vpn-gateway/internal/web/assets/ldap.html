@@ -1,8 +1,9 @@
 {{define "authtabs"}}
-<div class="pagehead"><div class="titles"><h1>Authentication</h1>
+<div class="pagehead"><div class="titles"><h1>Users</h1>
   <p class="lead">Admins that a server outside the gateway knows. The gateway always tries its own accounts first. Its own accounts work when no server answers.</p></div></div>
 {{template "notes" .}}
-<nav class="tabs" aria-label="Kinds of server">
+{{template "userstabs" .}}
+<nav class="tabs subtabs" aria-label="Kinds of server">
   <a href="/authentication/ldap"{{if eq $.Tab "ldap"}} aria-current="page"{{end}}>LDAP</a>
   <a href="/authentication/radius"{{if eq $.Tab "radius"}} aria-current="page"{{end}}>RADIUS</a>
   <a href="/authentication/tacacs"{{if eq $.Tab "tacacs"}} aria-current="page"{{end}}>TACACS+</a>
@@ -14,9 +15,16 @@
 {{with .LDAP}}{{if .Forbidden}}
 <div class="card"><div class="empty"><strong>Only a superuser can set who can log in.</strong></div></div>
 {{else}}{{$d := .}}{{$l := .LDAP}}
-<form method="post" action="/authentication/ldap" autocomplete="off">
+{{$sub := $.Sub}}{{if not (or (eq $sub "search") (eq $sub "roles") (eq $sub "test"))}}{{$sub = "server"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of LDAP" data-default="server" data-subtabs>
+  <a href="/authentication/ldap" data-sub="server"{{if eq $sub "server"}} aria-current="page"{{end}}>Server</a>
+  <a href="/authentication/ldap?sub=search" data-sub="search"{{if eq $sub "search"}} aria-current="page"{{end}}>Search</a>
+  <a href="/authentication/ldap?sub=roles" data-sub="roles"{{if eq $sub "roles"}} aria-current="page"{{end}}>Role Mapping</a>
+  <a href="/authentication/ldap?sub=test" data-sub="test"{{if eq $sub "test"}} aria-current="page"{{end}}>Test</a>
+</nav>
+<form method="post" action="/authentication/ldap{{if and (ne $sub "server") (ne $sub "test")}}?sub={{$sub}}{{end}}" autocomplete="off" data-subform>
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
-  <fieldset><legend>Server</legend>
+  <div data-subpanel="server"{{if ne $sub "server"}} hidden{{end}}><fieldset><legend>Server</legend>
     <label for="enabled">Administrative State</label>
     <div class="row"><select id="enabled" name="enabled" data-seg>
       <option value="1"{{if $l.Enabled}} selected{{end}}>Enabled</option>
@@ -33,8 +41,8 @@
       <option value=""{{if not $l.TrustedCA}} selected{{end}}>Operating system's certificate authorities</option>
       {{range .TrustedCAs}}<option value="{{.}}"{{if eq . $l.TrustedCA}} selected{{end}}>{{.}}</option>{{end}}</select>
     <p class="hint">The CA that signed the certificates of the servers. The gateway always verifies the certificate. While a CA of this gateway is selected here, only a superuser can sign or issue certificates with it. Do not select a CA that admins used before to sign certificates.</p>
-  </fieldset>
-  <fieldset><legend>Search</legend>
+  </fieldset></div>
+  <div data-subpanel="search"{{if ne $sub "search"}} hidden{{end}}><fieldset><legend>Search</legend>
     <label for="bind_dn">Bind DN</label>
     <input id="bind_dn" name="bind_dn" type="text" value="{{$l.BindDN}}" spellcheck="false" autocapitalize="none">
     <label for="bind_password">Bind Password</label>
@@ -50,8 +58,8 @@
       <option value="1"{{if $l.SecondFactor}} selected{{end}}>Enabled</option>
       <option value="0"{{if not $l.SecondFactor}} selected{{end}}>Disabled</option></select></div>
     <p class="hint">After the password of the directory, the admin must type a code of the gateway. A directory password does not include a second factor.</p>
-  </fieldset>
-  <fieldset><legend>Role Mapping</legend>
+  </fieldset></div>
+  <div data-subpanel="roles"{{if ne $sub "roles"}} hidden{{end}}><fieldset><legend>Role Mapping</legend>
     <label for="nested_groups">Nested Groups</label>
     <div class="row"><select id="nested_groups" name="nested_groups" data-seg>
       <option value="1"{{if $l.NestedGroups}} selected{{end}}>Enabled</option>
@@ -61,11 +69,11 @@
     <input id="group-{{.}}" name="group-{{.}}" type="text" value="{{$d.GroupsOf .}}" spellcheck="false" autocapitalize="none">
     {{end}}
     <p class="hint">The DN of the group whose members get the role. For more than one group, put a semicolon between the groups. An admin in more than one group gets the highest role. An admin in none of the groups cannot log in.</p>
-  </fieldset>
-  <div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit.</p>
+  </fieldset></div>
+  <div data-subhide="test"{{if eq $sub "test"}} hidden{{end}}><div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit.</p></div>
 </form>
-<form method="post" action="/authentication/ldap" autocomplete="off">
+<form method="post" action="/authentication/ldap?sub=test" autocomplete="off" data-subpanel="test"{{if ne $sub "test"}} hidden{{end}}>
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <fieldset><legend>Test</legend>
     <div class="grid">

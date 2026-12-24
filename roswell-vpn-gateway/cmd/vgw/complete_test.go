@@ -47,7 +47,7 @@ func TestCompleteWords(t *testing.T) {
 		want  string
 		files bool
 	}{
-		{"|", "admin backup bundle capture cluster commit confirm discard edit failover label load pki ping rehome restart route-lookup show traceroute validate version vlan web", false},
+		{"|", "admin alerts backup bundle capture cluster commit confirm discard edit failover label load pki ping rehome restart route-lookup show system traceroute update validate version vlan web", false},
 		{"sh", "show", false},
 		{"show |", "arp audit-log bfd bgp candidate counters failover filter ike-log ospf ports revision revisions routes running status system-log updates watchdog", false},
 		{"show st", "status", false},
@@ -129,6 +129,7 @@ func TestCompleteCommands(t *testing.T) {
 	})
 	want := []string{
 		"admin allow", "admin create", "admin delete", "admin key add", "admin key check", "admin key delete", "admin key list", "admin list", "admin password", "admin reset-mfa",
+		"alerts status", "alerts test",
 		"backup run", "backup status", "backup test",
 		"bundle export", "bundle import", "bundle show",
 		"capture", "cluster", "cluster establish", "cluster join", "cluster leave",
@@ -142,7 +143,7 @@ func TestCompleteCommands(t *testing.T) {
 		"show arp", "show audit-log", "show bfd", "show bgp", "show candidate", "show counters", "show failover",
 		"show filter", "show ike-log", "show ospf", "show ports", "show revision", "show revisions", "show routes",
 		"show running", "show status", "show status other", "show system-log", "show updates", "show watchdog",
-		"traceroute", "validate", "version", "vlan add", "vlan delete", "web certificate", "web certificate set",
+		"system restart", "system shutdown", "traceroute", "update", "update check", "validate", "version", "vlan add", "vlan delete", "web certificate", "web certificate set",
 	}
 	sort.Strings(got)
 	sort.Strings(want)

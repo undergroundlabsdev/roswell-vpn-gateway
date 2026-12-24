@@ -43,6 +43,8 @@ type vpnConn struct {
 	Negotiation     string   `json:"negotiation"`
 	Tags            []string `json:"tags"`
 	NAT             []netNAT `json:"nat"`
+	// Monitored: alerts when it goes down and up (D375).
+	Monitored bool `json:"monitored"`
 }
 
 // authMode is the one choice of authentication a VPN Connection's
@@ -422,7 +424,7 @@ func (d *vpnData) NATRows() []netNAT {
 // vpnTab is a tab of the VPN Connection form; General for anything else.
 func vpnTab(t string) string {
 	switch t {
-	case "status", "auth", "crypto", "proxy", "nat", "tags":
+	case "status", "auth", "crypto", "proxy", "nat", "alerting", "tags":
 		return t
 	case "ike", "ipsec": // the two tabs Crypto was made from
 		return "crypto"
@@ -449,7 +451,7 @@ func (s *Server) vpnSave(w http.ResponseWriter, r *http.Request) {
 		IKEProfile: f("ike_profile"), IPsecProfile: f("ipsec_profile"), TunnelInterface: f("tunnel_interface"),
 		ProxyIDFamily: f("proxy_id_family"), ProxyIDLocal: listField(r, "proxy_id_local", true),
 		ProxyIDRemote: listField(r, "proxy_id_remote", true), Negotiation: f("negotiation"), Tags: r.PostForm["tags"],
-		NAT: natRows(r),
+		NAT: natRows(r), Monitored: f("monitored") == "1",
 	}
 	// One choice for both sides (D301); a form of before sends the two.
 	switch d.Form.AuthMode {

@@ -1,9 +1,15 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><h1>Overview</h1>
-  <p class="lead">This page shows the status of this gateway now.</p></div></div>
+  <p class="lead">This page shows the status of this gateway now.</p></div>
+  <div class="autoreload"><span class="muted small">Updated {{.Updated}}</span>
+    <span class="autoreload-box" data-autoreload-box hidden><label for="autoreload">Refresh</label>
+    <select id="autoreload" data-autoreload><option value="0">Off</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select></span></div></div>
 {{template "notes" .}}
-{{with .Over.Updates}}{{if .Text}}<p class="note warn" role="status"><strong>{{.Text}}</strong> {{.First}}. To install the updates, use <code>apt upgrade</code> on the gateway.{{if .Reboot}} A restart of the gateway is necessary for an installed update.{{end}}</p>
-{{else if .Reboot}}<p class="note warn" role="status"><strong>A restart of the gateway is necessary for an installed update.</strong></p>{{end}}
+{{with .Health}}<section class="health {{.Level}}" role="status">{{range .Lines}}
+  <p><strong>{{.Head}}</strong>{{with .Names}} {{.}}{{end}}</p>{{end}}
+</section>{{end}}
+{{with .Over.Updates}}{{if .Text}}<p class="note warn" role="status"><strong>{{.Text}}</strong> {{.First}}. <a href="/maintenance/updates">Install the updates</a>.{{if .Reboot}} A restart of the gateway is necessary for an installed update.{{end}}</p>
+{{else if .Reboot}}<p class="note warn" role="status"><strong>A restart of the gateway is necessary for an installed update.</strong> <a href="/maintenance/power">Restart the gateway</a>.</p>{{end}}
 {{if $.UpdatesStale}}<p class="note warn" role="status"><strong>The gateway cannot ask for updates of the operating system.</strong> {{.Problem}}</p>{{end}}{{end}}
 
 {{with .Over.Backup}}{{if .Error}}<p class="note warn" role="status"><strong>The last backup failed</strong> ({{.Attempt.Local.Format "2006-01-02 15:04"}}): {{.Error}} See <a href="/system/backups">Backups</a>.</p>{{end}}{{end}}
@@ -38,30 +44,37 @@
 
 {{if .StatusOf}}<p class="note"><strong>This is the status of {{.StatusOf}}</strong>, the other member of the cluster, as it was {{if lt .StatusAge 2}}a moment ago{{else}}{{.StatusAge}} seconds ago{{end}}. It shows the tunnels, routing sessions and ports of that member. To see the status of this gateway, select this gateway in the Gateway bar.</p>{{end}}
 <div class="tiles">
-  <div class="tile"><div class="n">{{.Tiles.VPNUp}} <span class="muted small">of {{.Tiles.VPNTotal}}</span></div><div class="l">VPN Connections up</div></div>
-  {{if .BGP}}<div class="tile"><div class="n">{{.Tiles.BGPUp}} <span class="muted small">of {{.Tiles.BGPTotal}}</span></div><div class="l">BGP neighbors up</div></div>{{end}}
-  {{if .OSPF}}<div class="tile"><div class="n">{{.Tiles.OSPFUp}} <span class="muted small">of {{.Tiles.OSPFTotal}}</span></div><div class="l">OSPF neighbors up</div></div>{{end}}
+  <div class="tile{{with .Tiles.VPNClass}} {{.}}{{end}}"><div class="n">{{.Tiles.VPNUp}} <span class="muted small">of {{.Tiles.VPNTotal}}</span></div><div class="l">VPN Connections up</div></div>
+  {{if .BGP}}<div class="tile{{with .Tiles.BGPClass}} {{.}}{{end}}"><div class="n">{{.Tiles.BGPUp}} <span class="muted small">of {{.Tiles.BGPTotal}}</span></div><div class="l">BGP neighbors up</div></div>{{end}}
+  {{if .OSPF}}<div class="tile{{with .Tiles.OSPFClass}} {{.}}{{end}}"><div class="n">{{.Tiles.OSPFUp}} <span class="muted small">of {{.Tiles.OSPFTotal}}</span></div><div class="l">OSPF neighbors up</div></div>{{end}}
   <div class="tile"><div class="n">{{.Tiles.LinkUp}} <span class="muted small">of {{.Tiles.Ports}}</span></div><div class="l">Interfaces with link</div></div>
-  <div class="tile"><div class="n">{{if .Pending}}Yes{{else}}None{{end}}</div><div class="l">Changes waiting to be committed</div></div>
+  <div class="tile{{if .Pending}} warn{{end}}"><div class="n">{{if .Pending}}Yes{{else}}None{{end}}</div><div class="l">Changes waiting to be committed</div></div>
 </div>
+
+<nav class="tabs" aria-label="Parts of the Overview">
+  {{range .OverTabs}}<a href="/status{{if ne .Key "vpn"}}?tab={{.Key}}{{end}}"{{if eq $.Tab .Key}} aria-current="page"{{end}}>{{.Name}} <span class="count">{{.Count}}</span></a>
+  {{end}}</nav>
 
 {{template "filterbox" .}}
 
+{{if eq .Tab "vpn"}}
 <div class="card flush">
   <div class="cardhead"><h2>VPN Connections</h2><a class="button small quiet" href="/vpn">Manage</a></div>
   {{if .Tunnels}}<div class="scroll"><table>
     <thead><tr><th>Name</th><th>State</th><th>Peer</th><th>Up for</th><th>Received</th><th>Sent</th><th>Details</th></tr></thead>
     <tbody>{{range .Tunnels}}
-      <tr data-find="{{find .}}"{{if eq .State "disabled"}} class="off"{{end}}><td><strong>{{.Name}}</strong> {{tagChips $.Net.Tags .Tags "/vpn"}}{{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}</td>
+      <tr data-find="{{find .}}"{{if .Attn}} class="{{.Attn}}"{{else if eq .State "disabled"}} class="off"{{end}}><td><strong>{{.Name}}</strong> {{tagChips $.Net.Tags .Tags "/vpn"}}{{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}</td>
         <td><span class="state {{.Class}}">{{.State}}</span></td>
-        <td><code>{{.Peer}}</code></td><td>{{.Since}}</td><td class="num">{{.In}}</td><td class="num">{{.Out}}</td>
+        <td><code>{{.Peer}}</code></td><td class="since">{{.Since}}</td><td class="num">{{.In}}</td><td class="num">{{.Out}}</td>
         <td class="muted small">{{.Detail}}</td></tr>{{end}}
     </tbody></table></div>
   {{else if .Query}}<div class="empty">No VPN Connection matches.</div>
   {{else}}<div class="empty"><strong>No VPN Connection is active.</strong>Create a VPN Connection. Then commit.</div>{{end}}
 </div>
 
-{{if .BGP}}
+{{end}}
+
+{{if and .BGP (eq .Tab "bgp")}}
 <div class="card flush">
   <div class="cardhead"><h2>BGP neighbors</h2><a class="button small quiet" href="/routing">Manage</a></div>
   <div class="scroll"><table>
@@ -75,7 +88,7 @@
 </div>
 {{end}}
 
-{{if .OSPF}}
+{{if and .OSPF (eq .Tab "ospf")}}
 <div class="card flush">
   <div class="cardhead"><h2>OSPF neighbors</h2><a class="button small quiet" href="/routing">Manage</a></div>
   <div class="scroll"><table>
@@ -89,7 +102,7 @@
 </div>
 {{end}}
 
-{{if .BFD}}
+{{if and .BFD (eq .Tab "bfd")}}
 <div class="card flush">
   <div class="cardhead"><h2>BFD sessions</h2><a class="button small quiet" href="/routing">Virtual Routers</a></div>
   <div class="scroll"><table>
@@ -103,6 +116,7 @@
 </div>
 {{end}}
 
+{{if eq .Tab "interfaces"}}
 <div class="card flush">
   <div class="cardhead"><h2>Interfaces</h2><a class="button small quiet" href="/interfaces">Manage</a></div>
   <div class="scroll"><table>
@@ -117,7 +131,9 @@
     </tbody></table></div>
 </div>
 
-{{with .Over.Watch}}{{if .Events}}
+{{end}}
+
+{{if eq .Tab "watchdog"}}{{with .Over.Watch}}{{if .Events}}
 <div class="card flush">
   <div class="cardhead"><h2>Watchdog</h2><span class="muted small">the services that it started or restarted in the last day</span></div>
   <div class="scroll"><table>
@@ -126,5 +142,5 @@
       <tr><td>{{.At.Local.Format "2006-01-02 15:04"}}</td><td><code>{{.What}}</code></td><td>{{.Did}}</td><td>{{.Why}}</td></tr>{{end}}
     </tbody></table></div>
 </div>
-{{end}}{{end}}
+{{end}}{{end}}{{end}}
 {{template "bottom" .}}

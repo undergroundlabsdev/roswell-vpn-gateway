@@ -99,6 +99,14 @@ contents:
   - src: packaging/chrony/chrony-roswell.conf
     dst: /usr/lib/systemd/system/chrony.service.d/roswell.conf
     file_info: {mode: 0644}
+  # The updates of the operating system (D374): the service that installs
+  # them, and the apt preferences of a run of security updates only.
+  - src: packaging/roswell-update.service
+    dst: /usr/lib/systemd/system/roswell-update.service
+    file_info: {mode: 0644}
+  - src: packaging/apt/security-only.pref
+    dst: /usr/share/roswell-vpn-gateway/apt-security/security-only.pref
+    file_info: {mode: 0644}
   - src: packaging/roswell-ufo.png
     dst: /usr/share/roswell-vpn-gateway/ufo.png
     file_info: {mode: 0644}

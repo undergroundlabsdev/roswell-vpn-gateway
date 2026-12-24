@@ -1,0 +1,36 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Your Settings</h1>
+  <p class="lead">Your own account: your theme and your password.</p></div></div>
+{{template "notes" .}}
+<div class="card">
+  <table class="facts">
+    <tr><th scope="row">Name</th><td><strong>{{.User}}</strong></td></tr>
+    <tr><th scope="row">Role</th><td>{{.Role}}</td></tr>
+    <tr><th scope="row">Source</th><td>{{.SourceName}}</td></tr>
+    {{with .Person}}<tr><th scope="row">Two-step login</th><td>{{if .MFA}}<span class="state up">set up</span>{{else}}<span class="muted">set up at the next login</span>{{end}}</td></tr>
+    <tr><th scope="row">SSH keys</th><td>{{if .SSH}}<a href="/users/edit?name={{.Name}}&amp;sub=keys">{{.KeyCount}}</a>{{else}}<span class="muted">no login over SSH: a Linux account cannot have this name</span>{{end}}</td></tr>{{end}}
+  </table>
+</div>
+
+<form method="post" action="/settings/theme"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <fieldset class="bare"><legend>Your theme</legend>
+    <div class="themes">
+      {{range .Themes}}<label class="theme"><input type="radio" name="theme" value="{{.Key}}"{{if eq .Key $.Theme}} checked{{end}}><span class="swatch sw-{{if .Key}}{{.Key}}{{else}}auto{{end}}" aria-hidden="true"></span><span><strong>{{.Name}}</strong><br><span class="muted small">{{.Note}}</span></span></label>
+      {{end}}
+    </div>
+    <p class="hint">This sets the colors of the web interface for your account on this gateway. It does not change the colors for other admins.</p>
+    <div class="actions"><button type="submit">Save</button></div>
+  </fieldset>
+</form>
+
+{{if .External}}<p class="muted">The gateway does not keep your password. Change your password on the server that knows your account.</p>{{else}}<form method="post" action="/settings/password" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <fieldset><legend>Your password</legend>
+    <div class="grid">
+      <div><label>Present password<input name="old" type="password" autocomplete="current-password" required></label></div>
+      <div><label>New password<input name="new" type="password" autocomplete="new-password" minlength="12" required></label></div>
+      <div><label>New password again<input name="again" type="password" autocomplete="new-password" minlength="12" required></label></div>
+    </div>
+    <p class="hint">The password must have at least 12 characters. When you change your password, your other sessions stop.</p>
+    <div class="actions"><button type="submit">Change password</button></div>
+  </fieldset></form>{{end}}
+{{template "bottom" .}}

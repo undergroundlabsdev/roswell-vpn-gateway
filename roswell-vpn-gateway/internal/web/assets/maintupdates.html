@@ -1,0 +1,121 @@
+{{define "mainttabs"}}
+<div class="pagehead"><div class="titles"><h1>Maintenance</h1>
+  <p class="lead">Install the updates of the operating system, restart or shut down the gateway, and keep copies of its data.</p></div></div>
+{{template "notes" .}}
+<nav class="tabs" aria-label="Parts of Maintenance">
+  <a href="/maintenance/updates"{{if and (eq $.Section "maintenance") (eq $.Tab "updates")}} aria-current="page"{{end}}>Updates</a>
+  <a href="/maintenance/power"{{if and (eq $.Section "maintenance") (eq $.Tab "power")}} aria-current="page"{{end}}>Restart and Shut Down</a>
+  <a href="/system/backups"{{if eq $.Section "backups"}} aria-current="page"{{end}}>Backups</a>
+  <a href="/system/bundle"{{if eq $.Section "bundle"}} aria-current="page"{{end}}>Gateway Bundle</a>
+</nav>
+{{end}}
+{{template "top" .}}
+{{template "mainttabs" .}}
+{{with .Maint}}
+{{if .Refresh}}<meta http-equiv="refresh" content="15">{{end}}
+<p class="lead">The gateway runs Debian 13 with the packages of the product. Updates of these packages contain the fixes of strongSwan, OpenSSL, the routing daemon and the kernel. The gateway looks for updates one time each day.</p>
+{{if $.Over.Other}}<p class="note">This tab shows the updates of <strong>{{$.Over.OwnName}}</strong>, the gateway that you are logged in to. The part "In the cluster" shows {{$.Over.Other.Name}}.</p>{{end}}
+{{$sub := $.Sub}}{{if ne $sub "schedule"}}{{$sub = "status"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of Updates" data-default="status" data-subtabs>
+  <a href="/maintenance/updates" data-sub="status"{{if eq $sub "status"}} aria-current="page"{{end}}>Status</a>
+  <a href="/maintenance/updates?sub=schedule" data-sub="schedule"{{if eq $sub "schedule"}} aria-current="page"{{end}}>Schedule</a>
+</nav>
+<div data-subpanel="status"{{if ne $sub "status"}} hidden{{end}}>
+{{with .State}}
+<div class="card flush">
+  <h2>Waiting Updates</h2>
+  <table class="facts"><tbody>
+    <tr><th>Package lists refreshed</th><td>{{if .Checked}}{{.CheckedAt}}{{else}}never with success{{end}}{{if .Checking}} <span class="state connecting">refreshes now</span>{{end}}</td></tr>
+    {{if .Problem}}<tr><th>Problem</th><td><span class="state down">{{.Problem}}</span></td></tr>{{end}}
+    <tr><th>Not installed</th><td>{{.Total}} package(s), {{.Security}} of them security updates</td></tr>
+    {{if .Packages}}<tr><th>Packages</th><td>{{range .Packages}}<code>{{.}}</code> {{end}}</td></tr>{{end}}
+    {{if .Reboot}}<tr><th>Restart</th><td><span class="state down">A restart of the gateway is necessary for an installed update.</span> Use the tab <a href="/maintenance/power">Restart and Shut Down</a>.</td></tr>{{end}}
+  </tbody></table>
+  <p class="muted small pad">Security updates are the updates from Debian's security repository and from the product's own repository. The releases of the product contain its security fixes.</p>
+</div>
+{{if $.CanOperate}}
+<form method="post" action="/maintenance/updates" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="actions"><button class="quiet" type="submit" name="do" value="check">Check Now</button></div>
+  <p class="muted small">Check Now refreshes the package lists. It installs nothing.</p>
+</form>
+{{end}}
+{{if eq $.Role "superuser"}}
+<form method="post" action="/maintenance/updates" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="card">
+    <h2>Install Updates</h2>
+    <p class="note warn">The gateway installs all waiting updates now. An update of strongSwan, OpenSSL or the routing daemon restarts it: tunnels and routing sessions can stop for a short time. The gateway does not restart itself after these updates.{{if .Peer}} In the cluster, {{.Peer.Name}} installs its updates after this gateway is back and its tunnels are up.{{end}}</p>
+    <label class="check"><input type="checkbox" name="confirm" value="1" required><span>Install the updates on {{$.Over.OwnName}} now.</span></label>
+    <label for="password">Password of your account</label>
+    <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" required>
+    <div class="actions"><button type="submit" name="do" value="install">Install Updates</button></div>
+  </div>
+</form>
+{{else}}<p class="note">Only a superuser can install updates.</p>{{end}}
+
+{{with .Run}}
+<div class="card flush">
+  <h2>Last Update</h2>
+  <table class="facts"><tbody>
+    <tr><th>State</th><td><span class="state {{if eq .Phase "failed"}}down{{else if .Active}}connecting{{else}}up{{end}}">{{.State}}</span></td></tr>
+    <tr><th>What</th><td>{{.What}}, started by {{.Who}}</td></tr>
+    <tr><th>Asked</th><td>{{.When .Asked}}</td></tr>
+    {{if .Start}}<tr><th>Started</th><td>{{.When .Start}}</td></tr>{{end}}
+    {{if .End}}<tr><th>Ended</th><td>{{.When .End}}</td></tr>{{end}}
+    {{if .Restarted}}<tr><th>Restarted</th><td>{{.When .Restarted}}</td></tr>{{end}}
+    {{if .Error}}<tr><th>Error</th><td><span class="state down">{{.Error}}</span></td></tr>{{end}}
+    {{if .Note}}<tr><th>Note</th><td>{{.Note}}</td></tr>{{end}}
+    {{if .Installed}}<tr><th>Installed</th><td>{{range .Installed}}<code>{{.}}</code><br>{{end}}</td></tr>{{end}}
+    {{if .TunnelsUp}}<tr><th>Tunnels up again</th><td>{{.When .TunnelsUp}}</td></tr>{{end}}
+    {{if .Down}}<tr><th>Not up again</th><td>{{range .Down}}<code>{{.}}</code> {{end}}</td></tr>{{end}}
+  </tbody></table>
+  {{if .Output}}<p class="muted small pad">The last lines of apt:</p><pre class="pad">{{range .Output}}{{.}}
+{{end}}</pre>{{end}}
+</div>
+{{end}}
+
+{{if .Order}}
+<div class="card flush">
+  <h2>In the Cluster</h2>
+  <p class="pad">{{.Order}}</p>
+  {{with .Peer}}<table class="facts"><tbody>
+    <tr><th>{{.Name}}</th><td>{{with .Member}}{{.Waiting}} updates wait, {{.Security}} of them security updates.{{with .Run}} Last update: {{.State}}, {{.When .Asked}}.{{end}}{{if .Restart}} A restart is necessary.{{end}}{{else}}{{.Name}} does not tell its updates. It runs a release before 1.13.{{end}}</td></tr>
+  </tbody></table>{{end}}
+</div>
+{{end}}
+{{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+{{end}}
+</div>
+
+<form method="post" action="/maintenance/updates?sub=schedule" autocomplete="off" data-subpanel="schedule"{{if ne $sub "schedule"}} hidden{{end}}>
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="card">
+    <h2>Schedule</h2>
+    <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Schedule.Enabled}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Install updates on a schedule</strong>{{if .Running}} <span class="state up">on</span>{{end}}{{with .State}}{{if .Next}} <span class="muted small">next: {{.NextAt}}</span>{{end}}{{end}}</span></label>
+    <label for="schedule">Every</label>
+    <div class="row narrow"><select id="schedule" name="schedule" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$s := .Schedule.Schedule}}<option value="daily"{{if eq $s "daily"}} selected{{end}}>day</option><option value="weekly"{{if eq $s "weekly"}} selected{{end}}>week</option></select></div>
+    <label for="weekday">On (weekly)</label>
+    <div class="row narrow"><select id="weekday" name="weekday" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$d := .Schedule.Weekday}}{{range .Weekdays}}<option{{if eq . $d}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <label for="time">At</label>
+    <input class="narrow" id="time" name="time" type="text" placeholder="03:00" value="{{.Schedule.Time}}"{{if not $.CanWrite}} readonly{{end}}>
+    <p class="hint">Use HH:MM in the time of the gateway. The update window starts at this time and stops 4 hours later. The gateway starts a scheduled update only in the update window.</p>
+    <fieldset class="bare"><legend>Install</legend>
+      <div class="checks">
+        <label class="check"><input type="radio" name="install" value="security"{{if not .Schedule.InstallAll}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Security updates only</strong><br><span class="muted small">The updates from Debian's security repository and from the product's own repository. This is the default.</span></span></label>
+        <label class="check"><input type="radio" name="install" value="all"{{if .Schedule.InstallAll}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>All updates</strong><br><span class="muted small">All waiting updates, as Install Updates does.</span></span></label>
+      </div>
+    </fieldset>
+    <fieldset class="bare"><legend>Restart</legend>
+      <div class="checks">
+        <label class="check"><input type="radio" name="restart" value="no"{{if not .Schedule.RestartWhenNecessary}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Do not restart</strong><br><span class="muted small">If an update makes a restart necessary, the Overview tells you. Then restart the gateway at a time of your choice. This is the default.</span></span></label>
+        <label class="check"><input type="radio" name="restart" value="when-necessary"{{if .Schedule.RestartWhenNecessary}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Restart in the update window when necessary</strong><br><span class="muted small">After an update of the kernel or of a library that programs use, for example the C library, the gateway restarts itself in the update window.</span></span></label>
+      </div>
+    </fieldset>
+    <p class="hint">In a cluster, this schedule is the schedule of both members. The members install updates one after the other. The member that installs second starts when the first member is back and its tunnels are up. If the first member does not tell this in 2 hours, or if its update fails, the second member does not install updates.</p>
+  </div>
+  {{if $.CanWrite}}<div class="actions"><button type="submit" name="do" value="save">Save</button></div>
+  <p class="muted small">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+</form>
+{{end}}
+{{template "bottom" .}}

@@ -14,6 +14,11 @@ import (
 // gateway (D174). A list that is empty is left as the system has it.
 type MgmtSettings struct {
 	Hostname string
+	// Domain is the gateway's domain (D376); NoDomain says that it has
+	// none. Neither: the domain stays as the system has it. ManagementNow
+	// gives the domain of /etc/hosts.
+	Domain   string
+	NoDomain bool
 	Addrs    []netip.Prefix
 	Gateways []netip.Addr
 	Routes   []MgmtRoute

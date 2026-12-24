@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"roswell-vpn-gateway/internal/confirm"
 	"roswell-vpn-gateway/internal/initflow"
 	"roswell-vpn-gateway/internal/localstate"
+	"roswell-vpn-gateway/internal/osupdate"
 	"roswell-vpn-gateway/internal/platform"
 	"roswell-vpn-gateway/internal/preflight"
 	"roswell-vpn-gateway/internal/setup"
@@ -54,6 +56,9 @@ const usageText = `Usage: vgw-init <command>
                 release has them: the services of vgwd and the watchdog, the
                 settings of SSH and the lines of the encrypted swap (the
                 package runs this command at an upgrade)
+  update        installs the updates of the operating system that vgwd asked
+                for. The service roswell-update.service runs this command.
+                To install updates, use "vgw update"
   version       shows the version
 `
 
@@ -132,6 +137,17 @@ func run(args []string, out, errw io.Writer) int {
 			return 1
 		}
 		return unit(ctx, lx, lx.StateDir, filepath.Join(filepath.Dir(self), "vgwd"), out, errw)
+	case "update":
+		// The work of the update service (D374), outside vgwd's profile.
+		if !isRoot() {
+			fmt.Fprintln(errw, "error: you must be root. To install updates, use: vgw update")
+			return 1
+		}
+		if err := osupdate.Execute(ctx, updateMachine(lx.StateDir)); err != nil {
+			fmt.Fprintln(errw, "error:", err)
+			return 1
+		}
+		return 0
 	case "confirm":
 		// What waits is kept where only root reads: without root it would
 		// look like a setup that can no longer be confirmed (D362).
@@ -377,4 +393,20 @@ func askYes(out io.Writer) bool {
 	fmt.Fprint(tty, "\nContinue? Type yes: ")
 	line, _ := bufio.NewReader(tty).ReadString('\n')
 	return strings.TrimSpace(line) == "yes"
+}
+
+// updateMachine is the gateway for the update service: apt's programs run
+// with their output kept, and the restart through systemd.
+func updateMachine(stateDir string) osupdate.Machine {
+	return osupdate.Machine{Root: "/", StateDir: stateDir, Now: time.Now,
+		Exec: func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+			cmd := exec.CommandContext(ctx, name, args...)
+			cmd.Env = append(os.Environ(), env...)
+			cmd.Stdin = nil
+			out, err := cmd.CombinedOutput()
+			// The journal of the service has it too.
+			os.Stdout.Write(out)
+			return out, err
+		},
+		Reboot: func() error { return exec.Command("systemctl", "reboot").Run() }}
 }

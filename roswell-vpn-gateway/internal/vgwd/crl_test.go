@@ -265,7 +265,9 @@ func TestOwnCRLIsWarnedOf(t *testing.T) {
 		t.Errorf("not warned of: %+v", d.expiries(late))
 	}
 	r := d.handlePKI(control.Request{Op: control.OpPKI, Sub: control.PKIList})
-	until := at.Add(pkistore.CRLValidity).Format("2006-01-02")
+	// The list gives the date in UTC, as the CRL has it: in the evening of
+	// a zone west of UTC, the local date is a day earlier.
+	until := at.Add(pkistore.CRLValidity).UTC().Format("2006-01-02")
 	if !strings.Contains(r.Text, "issued, CRL until "+until) {
 		t.Errorf("list:\n%s", r.Text)
 	}

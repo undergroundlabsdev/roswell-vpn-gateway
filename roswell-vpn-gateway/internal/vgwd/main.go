@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"roswell-vpn-gateway/internal/alerts"
 	"roswell-vpn-gateway/internal/assetstore"
 	"roswell-vpn-gateway/internal/backup"
 	"roswell-vpn-gateway/internal/cfgstore"
@@ -54,10 +55,12 @@ var version = "dev"
 type daemon struct {
 	// updates is what the operating system says is waiting (D287).
 	updates updates
-	lx      *platform.Linux
-	store   *cfgstore.Store
-	eng     *engine.Engine
-	pki     *pkistore.Store
+	// osup installs them, and decides when (D374).
+	osup  osUpdates
+	lx    *platform.Linux
+	store *cfgstore.Store
+	eng   *engine.Engine
+	pki   *pkistore.Store
 	// pkiSync is the same PKI as a whole, for the other member (SPEC §8.2).
 	pkiSync *pkisync.Store
 	// assets are the pictures of the login page, named by their content (D241).
@@ -78,6 +81,8 @@ type daemon struct {
 	cluster *clusterCtl
 	// web is what the web server was given (D346).
 	web *webState
+	// alerts decides and sends the alerts (D375).
+	alerts *alerts.Alerter
 }
 
 // ResolveInterval is how often peer host names are looked up again (D110).
@@ -371,6 +376,8 @@ func Main() {
 	d.eng.Creds = d.creds
 	d.eng.CertKeys = d.certKey
 	d.eng.TrustedCA = d.trustedCA
+	d.alerts = alerts.New(lx.StateDir, func() string { h, _ := os.Hostname(); return h })
+	d.alerts.Trust = d.trustedCA
 	d.assets = &assetstore.Store{Dir: filepath.Join(lx.StateDir, "assets")}
 	d.names = resolve.Open(lx.StateDir, resolve.System)
 	d.eng.Resolve = d.names.Get
@@ -485,7 +492,10 @@ func Main() {
 	go d.watchIKE()
 	go d.keepVPNsUp()
 	go d.backupLoop()
+	go d.alerts.Run(ctx)
+	go d.watchAlerts()
 	go d.updates.watch(d)
+	go d.updateLoop()
 	go d.watchCerts(sup)
 	go d.watchCRLs()
 	defer ln.Close()
@@ -588,9 +598,21 @@ func (d *daemon) handle(req control.Request) control.Response {
 	if req.Op == control.OpAccounts {
 		return d.accounts.fromAPI(req)
 	}
+	// The updates and the power of the gateway (D374): the service does the
+	// work, and a refresh runs in the background.
+	if req.Op == control.OpUpdates {
+		return d.opUpdates(req)
+	}
+	if req.Op == control.OpPower {
+		return d.opPower(req)
+	}
 	// A backup, its test and a scan may take minutes (D320).
 	if req.Op == control.OpBackup {
 		return d.opBackup(req)
+	}
+	// A test alert may take a minute (D375).
+	if req.Op == control.OpAlerts {
+		return d.opAlerts(req)
 	}
 	// A troubleshooting tool may run for a minute: it reads what it needs
 	// and then holds nothing (D261).
@@ -1252,7 +1274,7 @@ func (d *daemon) opOverview(req control.Request, st *localstate.State) control.R
 			o.ConfirmSeconds, o.ConfirmUntil = left, m.Deadline.Local().Format("15:04:05")
 		}
 	}
-	o.Updates = d.updates.get()
+	o.Updates = d.updatesOverview()
 	if run.Backups.On() {
 		o.Backup = backupInfo("", backup.Load(d.lx.StateDir))
 	}
@@ -1281,7 +1303,7 @@ func (d *daemon) opSystem(req control.Request, st *localstate.State) control.Res
 	if err != nil {
 		return fail("%v", err)
 	}
-	out := &control.SystemNow{Hostname: now.Hostname, Device: mgmt.Device, Addresses: []string{}, Gateways: []string{}, Routes: []control.SystemRoute{}, DNS: []string{}, Search: now.Search}
+	out := &control.SystemNow{Hostname: now.Hostname, Domain: now.Domain, Device: mgmt.Device, Addresses: []string{}, Gateways: []string{}, Routes: []control.SystemRoute{}, DNS: []string{}, Search: now.Search}
 	for _, a := range now.Addrs {
 		out.Addresses = append(out.Addresses, a.String())
 	}

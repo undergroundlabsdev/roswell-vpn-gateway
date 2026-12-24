@@ -17,6 +17,12 @@ import (
 // empty is left as it is as well.
 type System struct {
 	Hostname string `yaml:"hostname,omitempty"`
+	// Domain is the gateway's domain name (D376): with the host name, it
+	// makes the full name. None and NoDomain false: the domain stays as the
+	// system has it.
+	Domain string `yaml:"domain,omitempty"`
+	// NoDomain: the gateway has no domain name (D376).
+	NoDomain bool `yaml:"no_domain,omitempty"`
 	// Addresses of the management interface, each with its prefix length.
 	Addresses []string `yaml:"addresses,omitempty"`
 	// Gateways are the default routes, at most one for IPv4 and one for IPv6.
@@ -90,7 +96,7 @@ type SystemRoute struct {
 
 // Empty reports whether nothing is set.
 func (s *System) Empty() bool {
-	return s == nil || s.Hostname == "" && !s.NoTimeServers &&
+	return s == nil || s.Hostname == "" && s.Domain == "" && !s.NoDomain && !s.NoTimeServers &&
 		len(s.Addresses)+len(s.Gateways)+len(s.StaticRoutes)+len(s.DNSServers)+len(s.DNSSearch)+len(s.TimeServers)+len(s.Ports)+len(s.Services) == 0
 }
 
@@ -189,6 +195,7 @@ func (c *Config) validateSystem(ps *problems) {
 	if s.Hostname != "" && !validHostName(s.Hostname, true) {
 		ps.add(where, "host name %q: use up to 63 lower-case letters, digits and dashes, without a domain", s.Hostname)
 	}
+	s.validateDomain(ps, where)
 	var nets []netip.Prefix
 	seen := map[string]bool{}
 	all := append([]string(nil), s.Addresses...)

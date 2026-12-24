@@ -33,14 +33,18 @@ type systemPortJSON struct {
 type systemJSON struct {
 	// Services: for a management interface that is named, the services
 	// that answer on it.
-	Services     map[string][]string `json:"services"`
-	Ports        []systemPortJSON    `json:"ports"`
-	Hostname     string              `json:"hostname"`
-	Addresses    []string            `json:"addresses"`
-	Gateways     []string            `json:"gateways"`
-	StaticRoutes []systemRouteJSON   `json:"static_routes"`
-	DNSServers   []string            `json:"dns_servers"`
-	DNSSearch    []string            `json:"dns_search"`
+	Services map[string][]string `json:"services"`
+	Ports    []systemPortJSON    `json:"ports"`
+	Hostname string              `json:"hostname"`
+	// Domain and NoDomain (D376): none and false leave the domain as the
+	// system has it.
+	Domain       string            `json:"domain"`
+	NoDomain     bool              `json:"no_domain"`
+	Addresses    []string          `json:"addresses"`
+	Gateways     []string          `json:"gateways"`
+	StaticRoutes []systemRouteJSON `json:"static_routes"`
+	DNSServers   []string          `json:"dns_servers"`
+	DNSSearch    []string          `json:"dns_search"`
 	// TimeServers and NoTimeServers (D372): none and false is the ntp.org
 	// pool.
 	TimeServers   []string `json:"time_servers"`
@@ -53,6 +57,7 @@ func systemOut(s *config.System) systemJSON {
 		return out
 	}
 	out.Hostname, out.Addresses, out.Gateways = s.Hostname, list(s.Addresses), list(s.Gateways)
+	out.Domain, out.NoDomain = s.Domain, s.NoDomain
 	out.DNSServers, out.DNSSearch = list(s.DNSServers), list(s.DNSSearch)
 	out.TimeServers, out.NoTimeServers = list(s.TimeServers), s.NoTimeServers
 	for _, r := range s.StaticRoutes {
@@ -174,8 +179,8 @@ func (s *Server) systemPorts(w http.ResponseWriter, r *http.Request, sess *sessi
 // systemPut replaces the settings in the candidate. Part says which part
 // of them the request carries, so that each page saves only its own:
 // "address" (addresses and default gateways, also of further management
-// interfaces), "routes" (static routes), "names" (host name, name
-// servers, search domains) or "time" (time servers, D372).
+// interfaces), "routes" (static routes), "names" (host name, domain name,
+// name servers, search domains) or "time" (time servers, D372).
 func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if !s.need(w, sess, canWrite) {
 		return
@@ -186,6 +191,11 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 		Label string `json:"label"`
 		// And which services answer on it.
 		Allow []string `json:"allow"`
+		// For the part "names" (D376): a request without these keys keeps
+		// the domain as it is set, as a client of an earlier release
+		// sends none.
+		Domain   *string `json:"domain"`
+		NoDomain *bool   `json:"no_domain"`
 		systemJSON
 	}
 	if !read(w, r, &in) {
@@ -266,6 +276,18 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 		sys.DNSServers, sys.DNSSearch = trimAll(in.DNSServers), trimAll(in.DNSSearch)
 		for i := range sys.DNSSearch {
 			sys.DNSSearch[i] = strings.ToLower(sys.DNSSearch[i])
+		}
+		if in.Domain != nil {
+			sys.Domain = strings.ToLower(strings.TrimSpace(*in.Domain))
+			if in.NoDomain == nil {
+				sys.NoDomain = false
+			}
+		}
+		if in.NoDomain != nil {
+			sys.NoDomain = *in.NoDomain
+			if sys.NoDomain && in.Domain == nil {
+				sys.Domain = ""
+			}
 		}
 	case "time":
 		// None and not off is the default, the ntp.org pool. Off keeps no

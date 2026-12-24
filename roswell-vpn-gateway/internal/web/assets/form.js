@@ -27,10 +27,7 @@ document.documentElement.classList.add("js");
 // asking the gateway. Every part of the form is in the page all the time,
 // so nothing typed is lost. Without this script a tab is a button that
 // sends the form and gets it back with that tab open.
-document.addEventListener("click", function (event) {
-  var tab = event.target.closest ? event.target.closest("button[data-tab]") : null;
-  if (!tab || !tab.form) { return; }
-  event.preventDefault();
+function showTab(tab) {
   var want = tab.getAttribute("data-tab");
   tab.form.querySelectorAll("[data-panel]").forEach(function (panel) {
     panel.hidden = panel.getAttribute("data-panel") !== want;
@@ -39,6 +36,12 @@ document.addEventListener("click", function (event) {
     if (other === tab) { other.setAttribute("aria-current", "page"); } else { other.removeAttribute("aria-current"); }
   });
   if (tab.form.elements.tab) { tab.form.elements.tab.value = want; }
+}
+document.addEventListener("click", function (event) {
+  var tab = event.target.closest ? event.target.closest("button[data-tab]") : null;
+  if (!tab || !tab.form) { return; }
+  event.preventDefault();
+  showTab(tab);
 });
 
 // A branch of the menu that was folded stays folded on the next page,
@@ -252,3 +255,87 @@ function toggles(root) {
   });
 }
 toggles(document);
+
+// The Overview can reload itself (D378), for a screen in a NOC. The choice
+// is kept in this browser. A reload waits while the filter box has the
+// focus or text that was not sent, so that nothing typed is lost.
+(function () {
+  var select = document.querySelector("[data-autoreload]");
+  if (!select) { return; }
+  var box = select.closest("[data-autoreload-box]");
+  if (box) { box.hidden = false; }
+  var key = "roswell-overview-reload";
+  var saved = null;
+  try { saved = window.localStorage.getItem(key); } catch (e) { saved = null; }
+  if (saved && select.querySelector('option[value="' + saved + '"]')) { select.value = saved; }
+  var timer = null;
+  function busy() {
+    var filter = document.querySelector("input[data-filter]");
+    return filter && (document.activeElement === filter || filter.value !== filter.defaultValue);
+  }
+  function schedule() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    var seconds = parseInt(select.value, 10) || 0;
+    if (seconds <= 0) { return; }
+    timer = setTimeout(function tick() {
+      if (busy()) { timer = setTimeout(tick, 5000); return; }
+      window.location.reload();
+    }, seconds * 1000);
+  }
+  select.addEventListener("change", function () {
+    try { window.localStorage.setItem(key, select.value); } catch (e) { /* no storage: this page only */ }
+    schedule();
+  });
+  schedule();
+})();
+
+// The sub-tabs of a page (D380, D381) show one part of it without asking
+// the gateway: every part is in the page all the time, so nothing typed is
+// lost, and Save sends every part. The address and the form's target
+// follow, so that a reload or a save opens the same part. The first
+// sub-tab (data-default) has no "sub" in the address. Without this script
+// a sub-tab is a link that opens the page on that part.
+function showSub(link) {
+  var nav = link.closest("nav");
+  var want = link.getAttribute("data-sub");
+  var first = nav.getAttribute("data-default") || nav.querySelector("a[data-sub]").getAttribute("data-sub");
+  document.querySelectorAll("[data-subpanel]").forEach(function (panel) { panel.hidden = panel.getAttribute("data-subpanel") !== want; });
+  document.querySelectorAll("[data-subhide]").forEach(function (part) { part.hidden = part.getAttribute("data-subhide") === want; });
+  nav.querySelectorAll("a[data-sub]").forEach(function (other) {
+    if (other === link) { other.setAttribute("aria-current", "page"); } else { other.removeAttribute("aria-current"); }
+  });
+  // The attribute, not form.action: a button named "action" hides that.
+  document.querySelectorAll("form[data-subform]").forEach(function (form) {
+    var target = new URL(form.getAttribute("action"), window.location.href);
+    if (want === first) { target.searchParams.delete("sub"); } else { target.searchParams.set("sub", want); }
+    form.setAttribute("action", target.pathname + target.search);
+  });
+  if (window.history && window.history.replaceState) { window.history.replaceState(null, "", link.getAttribute("href")); }
+}
+document.addEventListener("click", function (event) {
+  var link = event.target.closest ? event.target.closest("nav[data-subtabs] a[data-sub]") : null;
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) { return; }
+  if (!document.querySelector("[data-subpanel]")) { return; }
+  event.preventDefault();
+  showSub(link);
+});
+
+// A field that the browser refuses at Save (an address that is not an
+// email address, for example) can be on a part that is not open. The
+// browser cannot show a hidden field, and Save then does nothing that the
+// admin can see. Thus the part of the first such field opens, and the
+// browser then shows the field with its message.
+document.addEventListener("invalid", function (event) {
+  var field = event.target;
+  if (!field.closest || field.closest("[hidden]") === null) { return; }
+  var part = field.closest("[data-subpanel][hidden]");
+  if (part) {
+    var link = document.querySelector('nav[data-subtabs] a[data-sub="' + part.getAttribute("data-subpanel") + '"]');
+    if (link) { showSub(link); }
+  }
+  part = field.closest("[data-panel][hidden]");
+  if (part && field.form) {
+    var tab = field.form.querySelector('button[data-tab="' + part.getAttribute("data-panel") + '"]');
+    if (tab) { showTab(tab); }
+  }
+}, true);

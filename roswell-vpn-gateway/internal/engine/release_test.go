@@ -195,7 +195,13 @@ func commitOutput(t *testing.T, c *config.Config, name, dir string, peers map[st
 		lines = append(lines, fmt.Sprintf("%s in %s %v", p.Name, in, p.Addrs))
 	}
 	section("interfaces", strings.Join(lines, "\n"))
-	section("management", fmt.Sprintf("%+v", f.Mgmt))
+	mgmt := fmt.Sprintf("%+v", f.Mgmt)
+	if f.Mgmt.Domain == "" && !f.Mgmt.NoDomain {
+		// The domain (D376) is printed only where a configuration sets
+		// it, so that the files of earlier releases stay as they were.
+		mgmt = strings.Replace(mgmt, " Domain: NoDomain:false", "", 1)
+	}
+	section("management", mgmt)
 	section("devices made", sortedMap(f.Made))
 	tun := map[string]string{}
 	for id, v := range f.Tun {

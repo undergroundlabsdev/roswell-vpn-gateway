@@ -1,0 +1,24 @@
+{{template "top" .}}
+{{template "mainttabs" .}}
+<p class="lead">Restart or shut down the gateway. Do this at a time with little traffic.</p>
+{{if $.Over.Other}}
+<p class="note">{{$.Over.Other.Name}} is selected in the Gateway bar. These buttons act only on the gateway that you are logged in to, {{$.Over.OwnName}}. To restart or shut down {{$.Over.Other.Name}}, log in to the web interface of {{$.Over.Other.Name}}. To restart or shut down {{$.Over.OwnName}}, select it in the Gateway bar.</p>
+{{else if ne $.Role "superuser"}}
+<p class="note">Only a superuser can restart or shut down the gateway.</p>
+{{else}}
+{{if gt (len $.Over.Members) 1}}<p class="note">These buttons act on <strong>{{$.Over.OwnName}}</strong>, the gateway that you are logged in to.</p>{{end}}
+<form method="post" action="/maintenance/power" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div class="card">
+    <h2>Restart or Shut Down {{$.Over.OwnName}}</h2>
+    <p class="note warn">All tunnels of {{$.Over.OwnName}} stop, and its routing sessions stop. {{if gt (len $.Over.Members) 1}}In the cluster, the other member takes the cluster addresses. {{else}}In a cluster, the other member takes the cluster addresses. {{end}}After a restart, the gateway starts its tunnels again. After a shut down, you must have access to the power of the gateway or to its virtual machine to start it again.</p>
+    <label class="check"><input type="checkbox" name="confirm" value="1" required><span>I know that the tunnels of {{$.Over.OwnName}} stop.</span></label>
+    <label for="password">Password of your account</label>
+    <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" required>
+    <div class="actions"><button class="danger" type="submit" name="do" value="restart">Restart</button>
+      <button class="danger" type="submit" name="do" value="shutdown">Shut Down</button></div>
+    <p class="muted small">The gateway restarts or shuts down a few seconds after it answers. It refuses while it installs updates.</p>
+  </div>
+</form>
+{{end}}
+{{template "bottom" .}}

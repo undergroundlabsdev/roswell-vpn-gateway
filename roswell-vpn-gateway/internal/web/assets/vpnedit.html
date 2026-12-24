@@ -18,6 +18,7 @@
     <button type="submit" name="action" value="tab-crypto" data-tab="crypto" formnovalidate{{if eq .Tab "crypto"}} aria-current="page"{{end}}>Crypto</button>
     <button type="submit" name="action" value="tab-proxy" data-tab="proxy" formnovalidate{{if eq .Tab "proxy"}} aria-current="page"{{end}}>Proxy IDs{{if or .Form.ProxyIDLocal .Form.ProxyIDRemote}} <span class="count">set</span>{{end}}</button>
     <button type="submit" name="action" value="tab-nat" data-tab="nat" formnovalidate{{if eq .Tab "nat"}} aria-current="page"{{end}}>NAT{{if .Form.NAT}} <span class="count">{{len .Form.NAT}}</span>{{end}}</button>
+    <button type="submit" name="action" value="tab-alerting" data-tab="alerting" formnovalidate{{if eq .Tab "alerting"}} aria-current="page"{{end}}>Alerting{{if .Form.Monitored}} <span class="count">on</span>{{end}}</button>
     <button type="submit" name="action" value="tab-tags" data-tab="tags" formnovalidate{{if eq .Tab "tags"}} aria-current="page"{{end}}>Tags{{if .Form.Tags}} <span class="count">{{len .Form.Tags}}</span>{{end}}</button>
   </div>
 
@@ -200,6 +201,14 @@
     {{end}}
     <p class="hint">"Seen as" is a network of the same size as the real network, or the one address that hides the real network. An empty row adds no rule. To get more rows, save. Then open this tab again.</p>
     <p class="hint">Routes on this gateway use our real addresses and the "seen as" addresses of the peer. Proxy IDs use the translated addresses. If you hide a network behind one address, the gateway keeps connection state. This connection state ties that traffic to this gateway.</p>
+  </fieldset>
+  </div>
+
+  <div class="panel" data-panel="alerting"{{if ne .Tab "alerting"}} hidden{{end}}>
+  <fieldset><legend>Alerts</legend>
+    <div class="check"><input id="monitored" name="monitored" type="checkbox" value="1"{{if .Form.Monitored}} checked{{end}}>
+      <label for="monitored">Monitored</label></div>
+    <p class="hint">If this box is selected and the VPN Connection is down for more than one minute, the gateway sends an alert. When it comes up again, the gateway sends a second alert. Set up the alerts on <a href="/management/alerts">Monitoring, Alerts</a>. Do not select it for a VPN Connection that starts on demand.</p>
   </fieldset>
   </div>
 

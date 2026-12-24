@@ -235,7 +235,7 @@ func (d *daemon) bundleImportData(data []byte, pass, from string) control.Respon
 	report := []string{fmt.Sprintf("Gateway bundle of %s (%s), made %s by release %s.", p.Hostname, p.UUID, p.Made, p.Release),
 		"The admin accounts are now the accounts of the bundle. Log in with one of them."}
 	if p.AccountKeys == nil {
-		report = append(report, "The bundle is from a release that kept no SSH keys. Add the keys of the superusers on the Accounts page. If you do not, SSH accepts none of them.")
+		report = append(report, "The bundle is from a release that kept no SSH keys. Add the keys of the superusers on System, Users (the SSH Keys tab of each user). If you do not, SSH accepts none of them.")
 	}
 	if err := d.pkiSync.Take(p.PKI, pki.Revision+1); err != nil {
 		return control.Response{Error: fmt.Sprintf("the accounts were replaced, but the certificates were not: %v", err), Report: report}

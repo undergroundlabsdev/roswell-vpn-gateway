@@ -8,6 +8,8 @@ package platform
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -95,5 +97,80 @@ func TestUpdatesThatNeedNewPackagesAreCounted(t *testing.T) {
 	}
 	if len(ran) != 1 || ran[0] != "apt-get -s -o Debug::NoLocking=true upgrade --with-new-pkgs" {
 		t.Fatalf("%q", ran)
+	}
+}
+
+// The product's own repository counts with the security updates (D374):
+// its releases carry its security fixes, and a run of security updates
+// installs them.
+func TestTheProductsUpdatesAreSecurityUpdates(t *testing.T) {
+	sim := "Inst tzdata [2026a-0+deb13u1] (2026b-0+deb13u1 Debian:13.9/stable-updates [all])\n" +
+		"Inst roswell-vpn-gateway [1.12.3-1] (1.13.0-1 Roswell VPN Gateway:trixie [amd64])\n"
+	total, security, names := parseUpgrades(sim)
+	if total != 2 || security != 1 || strings.Join(names, " ") != "roswell-vpn-gateway tzdata" {
+		t.Fatalf("%d %d %v", total, security, names)
+	}
+}
+
+// A new kernel makes a restart necessary: Debian writes no file for it, so
+// the check compares the kernel that runs with the one the machine starts
+// next (D374).
+func TestANewKernelMakesARestartNecessary(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "proc/sys/kernel"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "proc/sys/kernel/osrelease"), []byte("6.12.119+deb13-amd64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l := &Linux{SysRoot: root, run: func(_ context.Context, name string, args ...string) ([]byte, error) { return nil, nil }}
+	if l.CheckUpdates(context.Background(), false).Reboot {
+		t.Fatal("no link: no restart")
+	}
+	if err := os.Symlink("boot/vmlinuz-6.12.119+deb13-amd64", filepath.Join(root, "vmlinuz")); err != nil {
+		t.Fatal(err)
+	}
+	if l.CheckUpdates(context.Background(), false).Reboot {
+		t.Fatal("the kernel that runs: no restart")
+	}
+	_ = os.Remove(filepath.Join(root, "vmlinuz"))
+	if err := os.Symlink("boot/vmlinuz-6.12.122+deb13-amd64", filepath.Join(root, "vmlinuz")); err != nil {
+		t.Fatal(err)
+	}
+	if !l.CheckUpdates(context.Background(), false).Reboot {
+		t.Fatal("a new kernel: no restart")
+	}
+}
+
+// vgwd starts the update service and the restart or the shut down of the
+// gateway through systemd; it does none of the work itself (D374).
+func TestUpdateAndPowerGoThroughSystemd(t *testing.T) {
+	var ran []string
+	l := &Linux{SysRoot: t.TempDir(), run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		ran = append(ran, name+" "+strings.Join(args, " "))
+		if args[0] == "is-active" {
+			return []byte("inactive\n"), errors.New("exit status 3")
+		}
+		return nil, nil
+	}}
+	ctx := context.Background()
+	if err := l.StartUpdate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l.UpdateActive(ctx) {
+		t.Fatal("inactive is active")
+	}
+	if err := l.Power(ctx, "restart"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Power(ctx, "shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Power(ctx, "halt"); err == nil {
+		t.Fatal("an unknown action")
+	}
+	want := "systemctl start --no-block roswell-update.service\nsystemctl is-active roswell-update.service\nsystemctl reboot\nsystemctl poweroff"
+	if strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}
 }

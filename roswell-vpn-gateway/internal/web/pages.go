@@ -15,7 +15,7 @@ func (s *Server) authed(w http.ResponseWriter, r *http.Request, title, section s
 	if !ok {
 		return "", page{}, false
 	}
-	p := page{Title: title, Section: section, User: who.Name, Role: who.Role, Theme: who.Theme, External: who.Source != "", CSRF: s.csrf(tok), CanWrite: canWrite(who.Role)}
+	p := page{Title: title, Section: section, User: who.Name, Role: who.Role, Theme: who.Theme, External: who.Source != "", Source: who.Source, CSRF: s.csrf(tok), CanWrite: canWrite(who.Role)}
 	p.Over = s.loadOverview(tok)
 	if r.Method == http.MethodGet {
 		p.Here = r.URL.RequestURI()

@@ -1,0 +1,24 @@
+# Roswell VPN Gateway: installs the updates of the operating system (D374).
+#
+# vgwd starts this service when an admin asks ("Install Updates" on the
+# Maintenance page, "vgw update") or when the schedule of the configuration
+# says so. vgwd writes what to install into /var/lib/roswell/update/run.json
+# first; "vgw-init update" does only that, and nothing when nothing was
+# asked. apt and dpkg run maintainer scripts and need wide rights: the work
+# runs here, in no AppArmor profile of the product and outside vgwd's
+# sandbox, as Debian's apt-daily-upgrade.service does. Not enabled: nothing
+# starts it but vgwd.
+[Unit]
+Description=Roswell VPN Gateway: install the updates of the operating system
+Documentation=file:/usr/share/doc/roswell-vpn-gateway/CLI.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/vgw-init update
+# As apt-daily-upgrade.service: a stop does not kill dpkg half way.
+KillMode=process
+TimeoutStopSec=900
+TimeoutStartSec=2h
+Nice=10

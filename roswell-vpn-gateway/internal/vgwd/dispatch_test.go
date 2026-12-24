@@ -69,7 +69,7 @@ func TestEveryOperationIsAnswered(t *testing.T) {
 		t.Fatalf("only %d operations read from package control", len(ops))
 	}
 	// Answered in handle without the lock.
-	early := map[string]bool{control.OpAccounts: true, control.OpDiag: true, control.OpPing: true, control.OpWatch: true, control.OpBackup: true}
+	early := map[string]bool{control.OpAccounts: true, control.OpDiag: true, control.OpPing: true, control.OpWatch: true, control.OpBackup: true, control.OpAlerts: true, control.OpUpdates: true, control.OpPower: true}
 	var missing []string
 	for name, op := range ops {
 		if lockedOps[op] == nil && !early[op] {

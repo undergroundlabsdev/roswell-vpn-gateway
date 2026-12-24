@@ -73,6 +73,9 @@ func (s *Server) webCertLoad(tok string, p *page, r *http.Request) *webCertData 
 	if notice != "" {
 		p.Notice = notice
 	}
+	if p.System != nil {
+		p.System.CertNotes = webCertNotes(d, p.System.FullName)
+	}
 	return d
 }
 

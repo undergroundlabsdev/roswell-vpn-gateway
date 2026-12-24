@@ -34,6 +34,7 @@ type fakeAPI struct {
 	vlanLabel    string            // the label the VLAN sub-interface carries
 	forcePending bool
 	role         string
+	source       string // where the account of the session is from: "" the gateway's own (D280)
 	conns        []map[string]any
 	cluster      map[string]any
 	members      []map[string]any
@@ -45,6 +46,11 @@ type fakeAPI struct {
 	// The time servers as set, and those of an earlier setup in use (D372).
 	timeServers, timeFromSetup []string
 	noTime                     bool
+	// The domain as set and as the system has it, and the names of the
+	// web certificate chosen (D376).
+	domain, nowDomain string
+	noDomain          bool
+	webNames          []string
 	// The revision of the candidate, 0 for none: what a change asked with
 	// (seen), and the one until which nobody else changed it.
 	rev, seen, others int
@@ -63,6 +69,8 @@ type fakeAPI struct {
 	nets                     []string
 	problems                 []string
 	mismatch                 bool
+	// more answers a request before the rest, when it says so (D374).
+	more func(method, path string, body any) (status int, answer any, ok bool)
 }
 
 func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
@@ -78,6 +86,11 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 	token, f.seen = SplitToken(token)
 	if method == "PUT" && f.seen > 0 && f.seen < f.others {
 		return set(409, map[string]any{"error": "changed", "message": "somebody else changed the configuration meanwhile (bob), so nothing was saved", "revision": f.rev})
+	}
+	if f.more != nil {
+		if status, v, ok := f.more(method, path, body); ok {
+			return set(status, v)
+		}
 	}
 	m, _ := body.(map[string]string)
 	if strings.HasPrefix(path, "/api/v1/vpn/") {
@@ -247,9 +260,13 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		}
 		return set(200, map[string]any{"ok": true})
 	case path == "/api/v1/web-certificates" && method == "GET":
+		names := []string{"172.30.10.111"}
+		if f.webNames != nil {
+			names = f.webNames
+		}
 		return set(200, map[string]any{"gateway": "roswell-gw1", "classical": "web-p256", "mldsa": "", "running": map[string]string{},
 			"certificates": []map[string]any{
-				{"name": "web-p256", "subject": "CN=gw1", "key_type": "ECDSA P-256", "not_after": "2028-01-01", "names": []string{"172.30.10.111"},
+				{"name": "web-p256", "subject": "CN=gw1", "key_type": "ECDSA P-256", "not_after": "2028-01-01", "names": names,
 					"warning": "the CA CN=Lab P-256 above it has an ECDSA P-256 key: Chrome and Edge plan to stop trusting CA keys on ECDSA P-256 from 2027-03-15"},
 				{"name": "web-pq", "subject": "CN=gw1", "key_type": "ML-DSA-87", "not_after": "2028-01-01", "names": []string{"172.30.10.111"}, "mldsa": true}}})
 	case path == "/api/v1/web-certificates":
@@ -429,7 +446,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		if role == "" {
 			role = "superuser"
 		}
-		return set(200, map[string]string{"name": "alice", "role": role})
+		return set(200, map[string]string{"name": "alice", "role": role, "source": f.source})
 	case "/api/v1/authentication/tacacs":
 		if method == "PUT" {
 			sent, _ := json.Marshal(body)
@@ -456,7 +473,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			ts = []string{}
 		}
 		return set(200, map[string]any{"configured": map[string]any{"hostname": "", "addresses": []string{}, "gateways": []string{}, "static_routes": []any{}, "dns_servers": []string{}, "dns_search": []string{},
-			"time_servers": ts, "no_time_servers": f.noTime,
+			"time_servers": ts, "no_time_servers": f.noTime, "domain": f.domain, "no_domain": f.noDomain,
 			"ports": []map[string]any{{"label": "Mgmt-02", "addresses": []string{"10.31.5.12/24"}}}},
 			"interfaces": []map[string]any{
 				{"device": "enX0", "mac": "02:00:00:00:00:01", "link": true, "label": "Mgmt", "instance": "default", "addresses": []string{"172.30.10.111/24"}, "primary": true, "management": true},
@@ -466,7 +483,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			"set": false, "gateway": "gw1", "other": false, "clustered": f.cluster["mode"] == "clustered",
 			"now": map[string]any{"hostname": "gw1", "device": "enX0", "addresses": []string{"172.30.10.111/24"}, "gateways": []string{"172.30.10.1"},
 				"routes": []map[string]any{{"destination": "10.99.0.0/16", "gateway": "172.30.10.9"}}, "dns": []string{"172.31.10.31"}, "search": []string{"lab.example"},
-				"time_known": true, "time_follows": "192.0.2.123", "time_sources": 1, "time_from_setup": f.timeFromSetup}})
+				"time_known": true, "time_follows": "192.0.2.123", "time_sources": 1, "time_from_setup": f.timeFromSetup, "domain": f.nowDomain}})
 	case "/api/v1/status":
 		return set(200, map[string]any{"pending": true,
 			"tunnels": []map[string]any{{"name": "site-b", "state": "up", "peer": "192.0.2.3", "outside": "OUT-0001", "tunnel_interface": "TUN-0001",
@@ -736,7 +753,7 @@ func TestLoginWithCodeAndStatus(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Header().Get("Location"))
 	}
 	w = b.do("GET", "/status", nil, "")
-	body := w.Body.String()
+	body := w.Body.String() + b.do("GET", "/status?tab=interfaces", nil, "").Body.String()
 	for _, want := range []string{`<span class="state up">up</span>`, "12 minutes", "1.5 KB", "IKEv2 · TUN-0001 on OUT-0001",
 		`<span class="state down">down</span>`, "First steps", "gw-test", "unused", "management network"} {
 		if w.Code != 200 || !strings.Contains(body, want) {
@@ -1591,89 +1608,108 @@ func TestCertificatesPage(t *testing.T) {
 	}
 }
 
+// The accounts on System › Users and the page of each user (D382; the
+// Accounts page before, D362).
 func TestAccountsPage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
-	page := b.do("GET", "/accounts", nil, "").Body.String()
-	if !strings.Contains(page, "<h2>Accounts</h2>") || !strings.Contains(page, "bob") || !strings.Contains(page, "logins from 198.51.100.7 refused until") ||
+	page := b.do("GET", "/users", nil, "").Body.String()
+	if !strings.Contains(page, "<h1>Users</h1>") || !strings.Contains(page, "bob") || !strings.Contains(page, "logins from 198.51.100.7 refused until") ||
 		!strings.Contains(page, "logins from the gateway itself (sudo) refused until") || !strings.Contains(page, "logins from new addresses wait until") || strings.Contains(page, ">locked<") {
 		t.Fatalf("%s", page)
 	}
-	// One cannot delete oneself: no such button in one's own row.
-	own1 := page[strings.Index(page, "<strong>alice</strong>"):strings.Index(page, "<strong>bob</strong>")]
-	if strings.Contains(own1, `value="delete"`) {
+	// One cannot delete oneself: no such button on one's own page.
+	if own1 := partOf(b.do("GET", "/users/edit?name=alice", nil, "").Body.String(), "data-subpanel", "general"); strings.Contains(own1, `value="delete"`) {
 		t.Fatal("a delete button for the account in use")
 	}
-	b.do("POST", "/accounts", url.Values{"csrf": {csrf}, "action": {"create"}, "name": {"carol"}, "role": {"admin"}, "password": {"a long enough passphrase"}, "own_password": {"right"}}, own)
+	if other := partOf(b.do("GET", "/users/edit?name=bob", nil, "").Body.String(), "data-subpanel", "general"); !strings.Contains(other, `value="delete"`) {
+		t.Fatal("no delete button for another account")
+	}
+	b.do("POST", "/users", url.Values{"csrf": {csrf}, "action": {"create"}, "name": {"carol"}, "role": {"admin"}, "password": {"a long enough passphrase"}, "own_password": {"right"}}, own)
 	if !strings.Contains(api.gone, `"action":"create"`) || !strings.Contains(api.gone, `"name":"carol"`) {
 		t.Fatalf("%s", api.gone)
 	}
-	// What is a button in the list asks for one's own password in a step of
-	// its own (D363).
+	// What is a button on the page of the user asks for one's own password
+	// in a step of its own (D363).
 	for action, what := range map[string]string{"role": "Give bob the role admin", "reset-mfa": "Reset the second factor of bob"} {
-		form := url.Values{"csrf": {csrf}, "action": {action}, "name": {"bob"}, "role": {"admin"}}
-		body := b.do("POST", "/accounts", form, own).Body.String()
+		form := url.Values{"csrf": {csrf}, "action": {action}, "role": {"admin"}}
+		body := b.do("POST", "/users/edit?name=bob", form, own).Body.String()
 		if !strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, `name="own_password"`) || strings.Contains(body, "type the password of your account again") {
 			t.Fatalf("%s: the password is not asked for: %s", action, body)
 		}
 		form.Set("own_password", "wrong")
-		if body := b.do("POST", "/accounts", form, own).Body.String(); !strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, "type the password of your account again") {
+		if body := b.do("POST", "/users/edit?name=bob", form, own).Body.String(); !strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, "type the password of your account again") {
 			t.Fatalf("%s with a wrong password: %s", action, body)
 		}
 		form.Set("own_password", "right")
-		if body := b.do("POST", "/accounts", form, own).Body.String(); strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, `role="status"`) {
+		if body := b.do("POST", "/users/edit?name=bob", form, own).Body.String(); strings.Contains(body, "<h2>"+what+"</h2>") || !strings.Contains(body, `role="status"`) {
 			t.Fatalf("%s with the password: %s", action, body)
 		}
 	}
-	// One's own password.
-	if body := b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"something else here"}}, own).Body.String(); !strings.Contains(body, "differ") {
+	// One's own password, on Your Settings.
+	if body := b.do("POST", "/settings/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"something else here"}}, own).Body.String(); !strings.Contains(body, "The two entries of the new password are not the same.") {
 		t.Fatalf("%s", body)
 	}
-	if body := b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"wrong"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own).Body.String(); !strings.Contains(body, "current password is not correct") {
+	if body := b.do("POST", "/settings/password", url.Values{"csrf": {csrf}, "old": {"wrong"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own).Body.String(); !strings.Contains(body, "current password is not correct") {
 		t.Fatalf("%s", body)
 	}
-	b.do("POST", "/account/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own)
+	b.do("POST", "/settings/password", url.Values{"csrf": {csrf}, "old": {"right"}, "new": {"a brand new passphrase"}, "again": {"a brand new passphrase"}}, own)
 	if api.gone != "password a brand new passphrase" {
 		t.Fatalf("%s", api.gone)
 	}
-	// Anyone but a superuser sees only their own password form.
+	// Anyone but a superuser has only their own settings.
 	api.role = "admin"
-	page = b.do("GET", "/accounts", nil, "").Body.String()
-	if strings.Contains(page, "<h2>Accounts</h2>") || !strings.Contains(page, "Your password") {
+	if w := b.do("GET", "/users", nil, ""); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "bob") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if page = b.do("GET", "/settings", nil, "").Body.String(); !strings.Contains(page, "Your password") {
 		t.Fatalf("%s", page)
 	}
 }
 
-// The SSH keys on the Accounts page (D362): every superuser with the keys,
-// who has none is said, and adding one takes the password again.
+// The SSH keys on the page of each user (D362, D382): every superuser
+// with the keys, who has none is said, and adding one takes the password
+// again.
 func TestSSHKeysOnTheAccountsPage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
-	page := b.do("GET", "/accounts", nil, "").Body.String()
-	for _, want := range []string{"<h2>SSH keys</h2>", "laptop &lt;1&gt;", "SHA256:a96xwy/1mxC", "no key, so no login over SSH", "a Linux account cannot have this name", "no password yet", `<option value="alice"`, `<option value="gf"`, "ssh-keygen -t ed25519"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("no %q", want)
+	keysOf := func(name string) string {
+		return partOf(b.do("GET", "/users/edit?name="+url.QueryEscape(name)+"&sub=keys", nil, "").Body.String(), "data-subpanel", "keys")
+	}
+	for name, wants := range map[string][]string{
+		"alice":         {"<h2>SSH keys</h2>", "laptop &lt;1&gt;", "SHA256:a96xwy/1mxC", `action="/users/keys?name=alice"`, "ssh-keygen -t ed25519"},
+		"gf":            {"<h2>SSH keys</h2>", "no key, so no login over SSH", `action="/users/keys?name=gf"`, "ssh-keygen -t ed25519"},
+		"dora@lab.test": {"a Linux account cannot have this name"},
+	} {
+		keys := keysOf(name)
+		for _, want := range wants {
+			if !strings.Contains(keys, want) {
+				t.Errorf("%s: no %q", name, want)
+			}
 		}
 	}
-	if strings.Contains(page, `<option value="bob"`) || strings.Contains(page, `<option value="dora@lab.test"`) {
+	if !strings.Contains(b.do("GET", "/users", nil, "").Body.String(), "no password yet") {
+		t.Error("no password yet: not said")
+	}
+	if strings.Contains(keysOf("bob"), `value="add"`) || strings.Contains(keysOf("dora@lab.test"), `value="add"`) {
 		t.Error("a key is offered to an account that cannot use one")
 	}
 	// That sshd takes none of them is said (D366).
-	if strings.Contains(page, "nobody can log in over SSH") {
+	if strings.Contains(keysOf("alice"), "nobody can log in over SSH") {
 		t.Error("a problem is said where there is none")
 	}
 	api.sshProblem = "others may write to / <x>: chmod go-w /"
-	if page := b.do("GET", "/accounts", nil, "").Body.String(); !strings.Contains(page, "At this time, nobody can log in over SSH with these keys: others may write to / &lt;x&gt;: chmod go-w /") {
-		t.Errorf("%s", page)
+	if keys := keysOf("alice"); !strings.Contains(keys, "At this time, nobody can log in over SSH with these keys: others may write to / &lt;x&gt;: chmod go-w /") {
+		t.Errorf("%s", keys)
 	}
 	api.sshProblem = ""
 	const key = "ssh-ed25519 AAAAC3 me@here"
 	add := func(password, text string) string {
-		return b.do("POST", "/accounts/keys", url.Values{"csrf": {csrf}, "action": {"add"}, "name": {"gf"}, "key": {text}, "key_name": {"my desk"}, "password": {password}}, own).Body.String()
+		return b.do("POST", "/users/keys?name=gf", url.Values{"csrf": {csrf}, "action": {"add"}, "key": {text}, "key_name": {"my desk"}, "password": {password}}, own).Body.String()
 	}
 	// What was typed stays, the password does not.
 	body := add("wrong", key)
-	if !strings.Contains(body, "the password of your account is not correct") || !strings.Contains(body, ">"+key+"</textarea>") || !strings.Contains(body, `value="my desk"`) || strings.Contains(body, "wrong") || !strings.Contains(body, `<option value="gf" selected>`) {
+	if !strings.Contains(body, "the password of your account is not correct") || !strings.Contains(body, ">"+key+"</textarea>") || !strings.Contains(body, `value="my desk"`) || strings.Contains(body, "wrong") || !strings.Contains(body, "<h1>User gf</h1>") {
 		t.Errorf("%s", body)
 	}
 	if body := add("right", "hello"); !strings.Contains(body, "this is not a public key") {
@@ -1682,14 +1718,14 @@ func TestSSHKeysOnTheAccountsPage(t *testing.T) {
 	if body := add("right", key); !strings.Contains(body, "The key is added") || strings.Contains(body, key) || !strings.Contains(api.gone, `"key_name":"my desk"`) {
 		t.Errorf("%s\n%s", api.gone, body)
 	}
-	if body := b.do("POST", "/accounts/keys", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"alice"}, "fingerprint": {"SHA256:a96xwy/1mxC"}}, own).Body.String(); !strings.Contains(body, "The key is removed") || !strings.Contains(api.gone, `"fingerprint":"SHA256:a96xwy/1mxC"`) {
+	if body := b.do("POST", "/users/keys?name=alice", url.Values{"csrf": {csrf}, "action": {"delete"}, "fingerprint": {"SHA256:a96xwy/1mxC"}}, own).Body.String(); !strings.Contains(body, "The key is removed") || !strings.Contains(api.gone, `"fingerprint":"SHA256:a96xwy/1mxC"`) {
 		t.Errorf("%s\n%s", api.gone, body)
 	}
-	if w := b.do("POST", "/accounts/keys", url.Values{"action": {"delete"}, "name": {"alice"}}, own); w.Code != http.StatusForbidden {
+	if w := b.do("POST", "/users/keys?name=alice", url.Values{"action": {"delete"}}, own); w.Code != http.StatusForbidden {
 		t.Errorf("without the form's token: %d", w.Code)
 	}
 	api.role = "admin"
-	if page := b.do("GET", "/accounts", nil, "").Body.String(); strings.Contains(page, "SSH keys") {
+	if page := b.do("GET", "/users/edit?name=alice&sub=keys", nil, "").Body.String(); strings.Contains(page, "SSH keys") || strings.Contains(page, "SHA256:a96xwy/1mxC") {
 		t.Error("shown to an admin")
 	}
 }
@@ -1771,7 +1807,7 @@ func TestNoInlineStylesAnywhere(t *testing.T) {
 	// The login page comes last: opening it ends the session.
 	for _, path := range []string{"/status", "/interfaces", "/interfaces/vlan", "/interfaces/edit?label=OUT-0001", "/routing", "/routing/vr?name=VR-01", "/routing/vr?name=VR-01&tab=static", "/routing/bgp?vr=VR-01",
 		"/routing/ospf?vr=VR-01", "/routing/vr?name=VR-01&tab=nat", "/routing/vr?name=VR-01&tab=routes",
-		"/vpn", "/vpn/edit", "/objects/certificates", "/objects/cas", "/objects/trusted-cas", "/cluster", "/routing-profiles/prefix-lists", "/routing-profiles/route-maps", "/objects/addresses", "/objects/tags", "/objects/addresses?edit=site-b-gw", "/objects/ike-crypto", "/objects/ipsec-crypto", "/objects/ike-crypto/edit", "/objects/ipsec-crypto/edit", "/accounts", "/config", "/changes", "/login"} {
+		"/vpn", "/vpn/edit", "/objects/certificates", "/objects/cas", "/objects/trusted-cas", "/cluster", "/routing-profiles/prefix-lists", "/routing-profiles/route-maps", "/objects/addresses", "/objects/tags", "/objects/addresses?edit=site-b-gw", "/objects/ike-crypto", "/objects/ipsec-crypto", "/objects/ike-crypto/edit", "/objects/ipsec-crypto/edit", "/users", "/users/edit?name=bob", "/settings", "/config", "/changes", "/login"} {
 		body := b.do("GET", path, nil, "").Body.String()
 		if strings.Contains(body, " style=") || strings.Contains(body, "<style") {
 			t.Errorf("%s has an inline style", path)
@@ -2093,7 +2129,7 @@ func TestBGPOnThePages(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
 	// The overview lists the neighbors with their state.
-	body := b.do("GET", "/status", nil, "").Body.String()
+	body := b.do("GET", "/status?tab=bgp", nil, "").Body.String()
 	for _, want := range []string{"BGP neighbors", "<code>169.254.1.2</code>", "AWS &lt;1&gt;", "00:12:01", "BGP neighbors up", `<span class="state connecting">connecting</span> <span class="muted small">Active</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the overview lacks %q", want)
@@ -2367,7 +2403,7 @@ func TestAssetsAreNamedByContent(t *testing.T) {
 func TestOSPFOnThePages(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
-	body := b.do("GET", "/status", nil, "").Body.String()
+	body := b.do("GET", "/status?tab=ospf", nil, "").Body.String()
 	for _, want := range []string{"OSPF neighbors", "OSPF neighbors up", "<code>10.203.10.1</code>", `<span class="state connecting">connecting</span> <span class="muted small">ExStart</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the overview lacks %q", want)
@@ -2481,7 +2517,7 @@ func TestOSPFOnThePages(t *testing.T) {
 func TestRoutingTableAndBFD(t *testing.T) {
 	b, _, _ := newBrowser(t, true)
 	b.in()
-	body := b.do("GET", "/status", nil, "").Body.String()
+	body := b.do("GET", "/status?tab=bfd", nil, "").Body.String()
 	for _, want := range []string{"BFD sessions", "<code>169.254.1.2</code>", "BGP, OSPF", "00:13:18", `<span class="state down">down</span> <span class="muted small">init</span>`, "nothing configured"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the overview lacks %q", want)
@@ -2585,9 +2621,11 @@ func TestCryptoProfilePages(t *testing.T) {
 		}
 	}
 	// An IPSec profile's post-quantum key exchange (D333), as the IKE
-	// profile's: the same fieldset, opened when one is chosen.
+	// profile's: the same fieldset, on its tab, which is marked when one
+	// is chosen (D381).
 	body = b.do("GET", "/objects/ipsec-crypto/edit?name=p2-own", nil, "").Body.String()
-	if adv := strings.Index(body, "<details open><summary>Advanced</summary>"); adv < 0 || !strings.Contains(body[adv:], "Post-quantum key exchange</legend>") ||
+	if pq := partOf(body, "data-panel", "pq"); !strings.HasPrefix(pq, `<div class="panel" data-panel="pq" hidden>`) || !strings.Contains(pq, "Post-quantum key exchange</legend>") ||
+		!strings.Contains(body, `data-tab="pq" formnovalidate>Post-Quantum <span class="count">on</span></button>`) ||
 		!strings.Contains(body, `name="additional_ke" value="mlkem768" checked`) || !strings.Contains(body, `name="pq_required" value="1" checked> Refuse a peer that does not offer it`) ||
 		!strings.Contains(body, `<span class="lacks">The installed strongSwan does not support it.</span>`) {
 		t.Errorf("IPSec edit form:\n%s", body)
@@ -3523,7 +3561,7 @@ func TestOverviewWatch(t *testing.T) {
 	f.watch = map[string]any{"running": true,
 		"events":   []map[string]any{{"at": "2026-11-29T23:51:59Z", "what": "roswell-ike-VR-OUT-0004.service", "did": "restarted", "why": "it did not answer for 45 seconds"}},
 		"problems": []map[string]any{{"what": "frr.service", "text": "restarted 3 times in the last hour; left to an admin", "since": "2026-11-29T23:00:00Z"}}}
-	body := b.do("GET", "/status", nil, "").Body.String()
+	body := b.do("GET", "/status?tab=watchdog", nil, "").Body.String()
 	for _, want := range []string{"<h2>Watchdog</h2>", "<code>roswell-ike-VR-OUT-0004.service</code>", "it did not answer for 45 seconds", "<strong>frr.service</strong> restarted 3 times"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the Overview lacks %q", want)
@@ -3669,7 +3707,7 @@ func TestBackupsPage(t *testing.T) {
 	b, f, _ := newBrowser(t, true)
 	csrf := b.in()
 	body := b.do("GET", "/system/backups", nil, "").Body.String()
-	for _, want := range []string{"<h1>Backups</h1>", "ssh-ed25519 AAAAgw roswell@gw1", "ssh-ed25519 AAAAgw2 roswell@gw2", "roswell-gw2",
+	for _, want := range []string{"<h1>Maintenance</h1>", `<a href="/system/backups" aria-current="page">Backups</a>`, "ssh-ed25519 AAAAgw roswell@gw1", "ssh-ed25519 AAAAgw2 roswell@gw2", "roswell-gw2",
 		"Permission denied (publickey).", `name="server"`, `name="passphrase"`, `value="scan"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -3722,7 +3760,7 @@ func TestOverviewBackup(t *testing.T) {
 func TestOverviewFilter(t *testing.T) {
 	b, _, _ := newBrowser(t, true)
 	b.in()
-	body := b.do("GET", "/status", nil, "").Body.String()
+	body := b.do("GET", "/status", nil, "").Body.String() + b.do("GET", "/status?tab=interfaces", nil, "").Body.String()
 	for _, want := range []string{`<input id="q" name="q" type="search" value="" data-filter`, `<tr data-find="`, "site-b", "enX1"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the Overview lacks %q", want)
@@ -3856,7 +3894,7 @@ func TestGatewayBundlePage(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
 	body := b.do("GET", "/system/bundle", nil, "").Body.String()
-	for _, want := range []string{`<a href="/system/bundle" aria-current="page">`, "<h1>Gateway Bundle</h1>", `value="export">Export Bundle</button>`, `enctype="multipart/form-data"`, `name="file" type="file"`,
+	for _, want := range []string{`<a href="/system/bundle" aria-current="page">Gateway Bundle</a>`, "<h1>Maintenance</h1>", `value="export">Export Bundle</button>`, `enctype="multipart/form-data"`, `name="file" type="file"`,
 		`value="show">Inspect</button>`, `value="import">Import</button>`, `name="sure" value="1" data-seg-yes`, `name="password" type="password"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)

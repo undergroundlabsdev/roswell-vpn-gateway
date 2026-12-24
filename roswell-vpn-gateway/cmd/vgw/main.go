@@ -50,6 +50,10 @@ Interfaces
                                   member connect from the management network. With an address: it tells where the other
                                   member is now
 
+Alerts
+  vgw alerts status|test          the alerts by email and webhook. status: shows the last alerts that this gateway sent.
+                                  test: sends a test alert now with the settings of the candidate
+
 Backups and replacement hardware
   vgw backup status|test|run      the scheduled backups. status: shows the key of this gateway and the last backup.
                                   test: does a test. run: makes a backup now
@@ -160,6 +164,14 @@ Status
   vgw show filter                 shows the active packet filter, with its counters
   vgw show watchdog               shows what the watchdog restarted recently, and what it left for an admin to do
                                   ("show watch" does the same)
+  vgw update [--yes]              installs all waiting updates of the operating system now. In a cluster, the
+                                  other member installs its updates when this gateway is back and its tunnels are up.
+                                  It asks before it starts, unless you give --yes or -y
+  vgw update check                refreshes the package lists now, in the background
+  vgw system restart [--yes]      restarts this gateway. Its tunnels stop. It asks before it starts, unless you give
+                                  --yes or -y
+  vgw system shutdown [--yes]     shuts down this gateway. Its tunnels stop. It asks before it starts, unless you give
+                                  --yes or -y
   vgw restart ike [OUT-nnnn ...] [--replaced] [--yes]
                                   restarts the IKE daemons: all of them, or those of the given Outside interfaces.
                                   Their tunnels go down and are negotiated again. It asks before it starts, unless you
@@ -377,35 +389,8 @@ func run(args []string) int {
 				return 0
 			}
 		case "updates":
-			resp, rc := call(control.Request{Op: control.OpOverview}, time.Minute)
-			if resp == nil {
-				return rc
-			}
-			if resp.Error != "" || resp.Overview == nil {
-				return finish(&control.Response{Error: resp.Error}, "")
-			}
-			u := resp.Overview.Updates
-			if u == nil {
-				fmt.Println("The gateway did not ask for updates yet. It asks a few minutes after it starts, and then once a day.")
-				return 0
-			}
-			if u.Checked > 0 {
-				fmt.Printf("Package lists refreshed: %s\n", time.Unix(u.Checked, 0).Format("2006-01-02 15:04"))
-			} else {
-				fmt.Println("Package lists refreshed: never with success")
-			}
-			if u.Problem != "" {
-				fmt.Println("Problem:                 " + u.Problem)
-			}
-			fmt.Printf("Not installed:           %d package(s), %d of them security updates\n", u.Total, u.Security)
-			if len(u.Packages) > 0 {
-				fmt.Println("                         " + strings.Join(u.Packages, " "))
-				fmt.Println("To install them, use: apt upgrade")
-			}
-			if u.Reboot {
-				fmt.Println("Restart the gateway. An installed update makes a restart necessary.")
-			}
-			return 0
+			// The updates and their runs (D374).
+			return showUpdates()
 		case "filter":
 			req = control.Request{Op: control.OpFilter}
 		case "watchdog", "watch":
@@ -601,6 +586,12 @@ func run(args []string) int {
 		return clusterCmd(args[1:])
 	case "ping", "traceroute", "route-lookup", "capture":
 		return diagCmd(args)
+	case "update":
+		// The updates of the operating system (D374).
+		return updateCmd(args[1:])
+	case "system":
+		// Restart or shut down the gateway (D374).
+		return systemCmd(args[1:])
 	case "restart":
 		// The IKE daemons, at once (D340).
 		return restartCmd(args[1:])
@@ -704,6 +695,12 @@ func run(args []string) int {
 			return rc
 		}
 		return finish(resp, "The candidate is valid.")
+	case "alerts":
+		// The alerts (D375): what this gateway sent, and a test alert.
+		if len(args) != 2 || (args[1] != "status" && args[1] != "test") {
+			return bad()
+		}
+		return alertsCmd(args[1])
 	case "backup":
 		// The scheduled backups (D320): this gateway's key and last backup,
 		// a test of the candidate's settings, a backup now.

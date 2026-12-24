@@ -2,7 +2,7 @@
 
 This directory contains the Go code of the Roswell VPN Gateway. The design is in [`../design/`](../design/). The command-line reference is in [`docs/CLI.md`](docs/CLI.md).
 
-## State (2026-12-23): version 1.12.3
+## State (2026-12-23): version 1.13.0
 
 You can convert a minimal Debian 13 machine into a gateway. You can
 configure a site-to-site VPN, commit it and see it operate. You can do this

@@ -145,11 +145,18 @@ func (o overview) ConfirmLeft() string {
 	return fmt.Sprintf("%d seconds", o.ConfirmSeconds)
 }
 
-type tiles struct{ VPNUp, VPNTotal, LinkUp, Ports, BGPUp, BGPTotal, OSPFUp, OSPFTotal int }
+type tiles struct {
+	VPNUp, VPNTotal, LinkUp, Ports, BGPUp, BGPTotal, OSPFUp, OSPFTotal int
+	// The health of a tile, shown at its edge (D378): ok, warn, bad or none.
+	VPNClass, BGPClass, OSPFClass string
+}
 
 // tunnelRow is one VPN Connection on the overview.
 type tunnelRow struct {
 	Name, State, Class, Peer, Since, In, Out, Detail string
+	// How many parts are up, and the mark of a line that needs action (D378).
+	Parts, PartsUp int
+	Attn           string
 	// Of the VPN Connection's configuration, to be found by (D204).
 	Comment string
 	Tags    []string

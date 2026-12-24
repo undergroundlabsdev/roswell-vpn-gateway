@@ -3,6 +3,7 @@
 <p class="lead">These are the certificates that the web interface shows to browsers{{with .WebCerts}}{{if .Gateway}} on {{.Gateway}}{{end}}{{end}}. A browser uses the certificate to make sure that it connects to this gateway. There is always a classical certificate. If you select one, there is also a post-quantum (ML-DSA) certificate for browsers that offer ML-DSA.</p>
 {{with .WebCerts}}
 {{range .Warnings}}<p class="note bad" role="alert">Warning: {{.}}</p>{{end}}
+{{with $.System}}{{range .CertNotes}}<p class="note">{{.}}</p>{{end}}{{end}}
 <form method="post" action="/management/web" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <fieldset class="line">

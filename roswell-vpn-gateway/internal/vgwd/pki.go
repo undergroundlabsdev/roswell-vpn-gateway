@@ -164,6 +164,7 @@ func (d *daemon) checkPKI(c *config.Config) []string {
 			}
 		}
 	}
+	out = append(out, alertsPKIProblems(c, sn)...)
 	if c.AdminAuth != nil && c.AdminAuth.LDAP != nil {
 		if n := c.AdminAuth.LDAP.TrustedCA; n != "" && sn.Anchor(n) == nil {
 			out = append(out, fmt.Sprintf("LDAP authentication: trusted CA %q is not in the PKI", n))

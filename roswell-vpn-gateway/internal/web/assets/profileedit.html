@@ -9,9 +9,12 @@
 {{if .Problems}}<div class="note bad" role="alert"><strong>The change is saved to the candidate configuration. It has these problems, and you cannot commit it yet:</strong>
   <ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{with .Prof}}
+{{$tab := $.Sub}}{{if not (or (eq $tab "pq") (eq $tab "advanced"))}}{{$tab = "algorithms"}}{{end}}
 <form method="post" action="/objects/{{.Kind}}-crypto/edit" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <input type="hidden" name="new" value="{{if .New}}1{{end}}">
+  <input type="hidden" name="tab" value="{{$tab}}">
+  <button type="submit" name="action" value="save" hidden aria-hidden="true" tabindex="-1">Save</button>
 {{if eq .Kind "ike"}}{{$f := .FormIKE}}
   <fieldset><legend>Profile</legend>
     <div class="grid">
@@ -25,6 +28,12 @@
         <p class="hint">After this time, the two gateways negotiate again. Type the time in this format: 8h, 30m or 1d.</p></div>
     </div>
   </fieldset>
+  <div class="tabs" role="group" aria-label="Parts of the profile">
+    <button type="submit" name="action" value="tab-algorithms" data-tab="algorithms" formnovalidate{{if eq $tab "algorithms"}} aria-current="page"{{end}}>Algorithms</button>
+    <button type="submit" name="action" value="tab-pq" data-tab="pq" formnovalidate{{if eq $tab "pq"}} aria-current="page"{{end}}>Post-Quantum{{if $f.AdditionalKE}} <span class="count">on</span>{{end}}</button>
+    <button type="submit" name="action" value="tab-advanced" data-tab="advanced" formnovalidate{{if eq $tab "advanced"}} aria-current="page"{{end}}>Advanced</button>
+  </div>
+  <div class="panel" data-panel="algorithms"{{if ne $tab "algorithms"}} hidden{{end}}>
   <fieldset><legend>Encryption</legend>
     <div class="checks">{{range .Encryptions}}<label class="check"><input type="checkbox" name="encryption" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
   </fieldset>
@@ -35,12 +44,15 @@
   <fieldset><legend>DH group</legend>
     <div class="checks">{{range .DHGroups}}<label class="check"><input type="checkbox" name="dh" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
   </fieldset>
-  <details{{if or $f.AdditionalKE $f.Aggressive $f.ForceEncap}} open{{end}}><summary>Advanced</summary>
+  </div>
+  <div class="panel" data-panel="pq"{{if ne $tab "pq"}} hidden{{end}}>
   <fieldset><legend>Post-quantum key exchange</legend>
     <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
     <label class="check"><input type="checkbox" name="pq_required" value="1"{{if $f.PQRequired}} checked{{end}}> Refuse a peer that does not offer it</label>
     <p class="hint">The gateway uses this key exchange in addition to the DH group, with IKEv2. If it is optional, a peer without it can still connect.</p>
   </fieldset>
+  </div>
+  <div class="panel" data-panel="advanced"{{if ne $tab "advanced"}} hidden{{end}}>
   <fieldset><legend>Dead peer detection</legend>
     <label class="check"><input type="checkbox" name="dpd" value="1"{{if $f.DPD}} checked{{end}}> Check that the peer still answers</label>
     <div class="grid">
@@ -57,17 +69,21 @@
 {{if $f.Aggressive}}    <label class="check"><input type="checkbox" name="aggressive" value="1" checked> Aggressive mode (IKEv1 only, no longer supported: clear it)</label>
 {{end}}    <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">
   </fieldset>
-  </details>
+  </div>
 {{else}}{{$f := .FormIPsec}}
   <fieldset><legend>Profile</legend>
     <div class="grid">
       <div><label for="pname">Name</label><input id="pname" name="name" type="text" value="{{$f.Name}}" spellcheck="false" autocapitalize="none" required{{if not .New}} readonly{{end}}></div>
-      <div><label for="ppfs">Group for new keys (PFS)</label><select id="ppfs" name="pfs_dh"><option value="">none: new keys come from the first key exchange</option>
-        {{range .Algorithms.DH}}<option value="{{.Name}}"{{if eq .Name $f.PFSDH}} selected{{end}}>{{.Label}}: {{.Note}}{{if .Unsupported}} (not supported by the installed strongSwan){{end}}</option>{{end}}</select></div>
       <div><label for="plife">Lifetime</label><input id="plife" name="lifetime" type="text" value="{{$f.Lifetime}}" spellcheck="false">
         <p class="hint">After this time, the tunnel gets new keys. Type the time in this format: 1h or 30m.</p></div>
     </div>
   </fieldset>
+  <div class="tabs" role="group" aria-label="Parts of the profile">
+    <button type="submit" name="action" value="tab-algorithms" data-tab="algorithms" formnovalidate{{if eq $tab "algorithms"}} aria-current="page"{{end}}>Algorithms</button>
+    <button type="submit" name="action" value="tab-pq" data-tab="pq" formnovalidate{{if eq $tab "pq"}} aria-current="page"{{end}}>Post-Quantum{{if $f.AdditionalKE}} <span class="count">on</span>{{end}}</button>
+    <button type="submit" name="action" value="tab-advanced" data-tab="advanced" formnovalidate{{if eq $tab "advanced"}} aria-current="page"{{end}}>Advanced</button>
+  </div>
+  <div class="panel" data-panel="algorithms"{{if ne $tab "algorithms"}} hidden{{end}}>
   <fieldset><legend>Encryption</legend>
     <div class="checks">{{range .Encryptions}}<label class="check"><input type="checkbox" name="encryption" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}</span></span></label>{{end}}</div>
   </fieldset>
@@ -75,12 +91,19 @@
     <div class="checks">{{range .Integrities}}<label class="check"><input type="checkbox" name="integrity" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}</span></span></label>{{end}}</div>
     <p class="hint">Authentication is necessary with the CBC ciphers. A GCM cipher authenticates by itself.</p>
   </fieldset>
-  <details{{if or (not $f.AntiReplay) $f.AdditionalKE}} open{{end}}><summary>Advanced</summary>
+  <fieldset><legend>Group for new keys (PFS)</legend>
+    <div class="grid"><div><label for="ppfs">Group</label><select id="ppfs" name="pfs_dh"><option value="">none: new keys come from the first key exchange</option>
+        {{range .Algorithms.DH}}<option value="{{.Name}}"{{if eq .Name $f.PFSDH}} selected{{end}}>{{.Label}}: {{.Note}}{{if .Unsupported}} (not supported by the installed strongSwan){{end}}</option>{{end}}</select></div></div>
+  </fieldset>
+  </div>
+  <div class="panel" data-panel="pq"{{if ne $tab "pq"}} hidden{{end}}>
   <fieldset><legend>Post-quantum key exchange</legend>
     <div class="checks">{{range .PQs}}<label class="check"><input type="checkbox" name="additional_ke" value="{{.Name}}"{{if .Checked}} checked{{end}}><span>{{.Label}}<span class="algnote">{{.Note}}{{if .Unsupported}} <span class="lacks">The installed strongSwan does not support it.</span>{{end}}</span></span></label>{{end}}</div>
     <label class="check"><input type="checkbox" name="pq_required" value="1"{{if $f.PQRequired}} checked{{end}}> Refuse a peer that does not offer it</label>
     <p class="hint">Each time the tunnel gets new keys, the gateway uses this key exchange in addition to the group for new keys (PFS). This key exchange cannot operate without the group for new keys. If it is optional, a peer without it can still connect.</p>
   </fieldset>
+  </div>
+  <div class="panel" data-panel="advanced"{{if ne $tab "advanced"}} hidden{{end}}>
   <fieldset><legend>Options</legend>
     <label class="check"><input type="checkbox" name="anti_replay" value="1"{{if $f.AntiReplay}} checked{{end}}> Refuse packets that arrive twice (anti-replay)</label>
     <div class="grid"><div><label>Anti-replay window, in packets<input name="replay_window" type="text" inputmode="numeric" value="{{if $f.ReplayWindow}}{{$f.ReplayWindow}}{{end}}"></label>
@@ -89,7 +112,7 @@
     <label class="check"><input type="checkbox" name="copy_tos" value="1"{{if $f.CopyTOS}} checked{{end}}> Copy the service class (DSCP, ECN) from the packet to the tunnel</label>
     <label for="pcom">Comment</label><input id="pcom" name="comment" type="text" value="{{$f.Comment}}">
   </fieldset>
-  </details>
+  </div>
 {{end}}
   <div class="actions"><button type="submit" name="action" value="save">Save</button>
     <a class="button quiet" href="/objects/{{.Kind}}-crypto">Cancel</a>

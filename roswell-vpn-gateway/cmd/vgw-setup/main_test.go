@@ -50,6 +50,12 @@ func TestNameIntro(t *testing.T) {
 	if s := nameIntro(setup.Answers{}, true); strings.Contains(s, lookup) || !strings.Contains(s, "kept") {
 		t.Errorf("port kept: %q", s)
 	}
+	// The screen says where to change the name and the domain later (D376).
+	for _, a := range []setup.Answers{{DHCP: true}, {Address: "10.0.0.2"}} {
+		if s := nameIntro(a, false); !strings.HasSuffix(s, "To change the name or the domain later, use Management, Host Name and DNS in the web interface.") {
+			t.Errorf("no word of the web interface: %q", s)
+		}
+	}
 }
 
 // The Administrator screen explains the SSH key to somebody who has none,

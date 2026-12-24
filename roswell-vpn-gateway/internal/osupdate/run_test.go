@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 alienbaby <undergroundlabsdev at protonmail dot com>
+
+package osupdate
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const simulation = `Reading package lists...
+Calculating upgrade...
+Inst libc6 [2.41-12+deb13u5] (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
+Inst linux-image-6.12.122+deb13-amd64 (6.12.122-1 Debian-Security:13/stable-security [amd64])
+Inst roswell-vpn-gateway [1.12.3-1] (1.13.0-1 Roswell VPN Gateway:trixie [amd64])
+Conf libc6 (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
+`
+
+type fakeMachine struct {
+	t        *testing.T
+	m        Machine
+	ran      []string
+	env      []string
+	fail     string // the command that fails: "update" or "upgrade"
+	rebooted bool
+	now      time.Time
+}
+
+func newFake(t *testing.T) *fakeMachine {
+	f := &fakeMachine{t: t, now: time.Date(2026, 12, 23, 3, 31, 0, 0, time.Local)}
+	root := t.TempDir()
+	for _, d := range []string{"proc/sys/kernel/random", "run", "var/lib/roswell"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(root, "proc/sys/kernel/osrelease"), "6.12.119+deb13-amd64\n")
+	write(t, filepath.Join(root, "proc/sys/kernel/random/boot_id"), "boot-1\n")
+	f.m = Machine{Root: root, StateDir: filepath.Join(root, "var/lib/roswell"), Now: func() time.Time { return f.now },
+		Exec: func(_ context.Context, env []string, name string, args ...string) ([]byte, error) {
+			line := name + " " + strings.Join(args, " ")
+			f.ran = append(f.ran, line)
+			f.env = env
+			switch {
+			case strings.Contains(line, " update") && f.fail == "update":
+				return []byte("Err:1 http://deb.debian.org/debian trixie InRelease\nE: Some index files failed to download.\n"), errors.New("exit status 100")
+			case strings.Contains(line, " -s "):
+				return []byte(simulation), nil
+			case strings.HasSuffix(line, "upgrade --with-new-pkgs") && f.fail == "upgrade":
+				return []byte("Setting up libc6 ...\ndpkg: error processing package frr (--configure):\nE: Sub-process /usr/bin/dpkg returned an error code (1)\n"), errors.New("exit status 100")
+			}
+			return []byte("Unpacking libc6 ...\nSetting up libc6 ...\n"), nil
+		},
+		Reboot: func() error { f.rebooted = true; return nil }}
+	return f
+}
+
+func write(t *testing.T, p, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fakeMachine) ask(r Run) {
+	f.t.Helper()
+	r.Phase, r.Asked = PhaseStarted, f.now.Unix()
+	if err := SaveRun(f.m.StateDir, &r); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fakeMachine) last() *Run {
+	f.t.Helper()
+	r, err := LoadRun(f.m.StateDir)
+	if err != nil || r == nil {
+		f.t.Fatalf("no run: %v", err)
+	}
+	return r
+}
+
+// The service runs only what vgwd asked for, and only once.
+func TestTheServiceRunsOnlyWhatWasAsked(t *testing.T) {
+	f := newFake(t)
+	if err := Execute(context.Background(), f.m); err != nil || len(f.ran) != 0 {
+		t.Fatalf("nothing asked: %v %v", err, f.ran)
+	}
+	f.ask(Run{ID: 1, Trigger: TriggerManual, Kind: KindAll, By: "alice"})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	r := f.last()
+	if r.Phase != PhaseDone || r.Start == 0 || r.End == 0 || r.By != "alice" || r.Boot != "boot-1" {
+		t.Fatalf("%+v", r)
+	}
+	if strings.Join(r.Installed, "; ") != "libc6 2.41-12+deb13u5 -> 2.41-12+deb13u6; linux-image-6.12.122+deb13-amd64 (new) 6.12.122-1; roswell-vpn-gateway 1.12.3-1 -> 1.13.0-1" {
+		t.Fatalf("installed: %q", r.Installed)
+	}
+	n := len(f.ran)
+	if err := Execute(context.Background(), f.m); err != nil || len(f.ran) != n {
+		t.Fatalf("a run was done two times: %v", f.ran[n:])
+	}
+	// The commands: refresh, look, install. Never a removal, never a
+	// question, the admin's changed files kept.
+	want := []string{"apt-get update -q", "apt-get -s -q upgrade --with-new-pkgs",
+		"apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 upgrade --with-new-pkgs"}
+	if strings.Join(f.ran, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("ran:\n%s", strings.Join(f.ran, "\n"))
+	}
+	if env := strings.Join(f.env, " "); !strings.Contains(env, "DEBIAN_FRONTEND=noninteractive") || !strings.Contains(env, "APT_LISTCHANGES_FRONTEND=none") {
+		t.Fatalf("env: %s", env)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.m.StateDir, Dir, LogFile)); err != nil || !strings.Contains(string(b), "Setting up libc6") {
+		t.Fatalf("the log: %v %q", err, b)
+	}
+}
+
+// Security updates only: the same commands with the product's preferences,
+// which leave every other repository out (D374).
+func TestSecurityUpdatesOnly(t *testing.T) {
+	f := newFake(t)
+	f.ask(Run{ID: 2, Trigger: TriggerSchedule, Kind: KindSecurity})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	pin := "-o Dir::Etc::Preferences=/dev/null -o Dir::Etc::PreferencesParts=" + SecurityPrefs
+	if len(f.ran) != 3 || strings.Contains(f.ran[0], pin) || !strings.Contains(f.ran[1], pin) || !strings.Contains(f.ran[2], pin) {
+		t.Fatalf("ran:\n%s", strings.Join(f.ran, "\n"))
+	}
+	// The file the package ships says so.
+	b, err := os.ReadFile("../../packaging/apt/security-only.pref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Pin: release l=Debian-Security\nPin-Priority: 500", "Pin: release l=Roswell VPN Gateway\nPin-Priority: 500",
+		"Pin: release a=now\nPin-Priority: 100", "Pin: release *\nPin-Priority: -1"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("the preferences lack %q", want)
+		}
+	}
+	if strings.Index(string(b), "Pin: release *") < strings.Index(string(b), "a=now") {
+		t.Error("the first pin that matches counts: the installed versions must come before the rest")
+	}
+}
+
+// A failure is kept with its reason and the last lines of apt's output.
+func TestAFailedUpdateIsKept(t *testing.T) {
+	for _, step := range []string{"update", "upgrade"} {
+		f := newFake(t)
+		f.fail = step
+		f.ask(Run{ID: 3, Trigger: TriggerManual, Kind: KindAll})
+		if err := Execute(context.Background(), f.m); err == nil {
+			t.Fatalf("%s: no error", step)
+		}
+		r := f.last()
+		if r.Phase != PhaseFailed || r.Error == "" || len(r.Output) == 0 || r.End == 0 {
+			t.Fatalf("%s: %+v", step, r)
+		}
+		if step == "update" && (len(f.ran) != 1 || !strings.Contains(r.Error, "package lists")) {
+			t.Fatalf("an update without lists went on: %v %q", f.ran, r.Error)
+		}
+		if step == "upgrade" && !strings.Contains(r.Error, "Sub-process /usr/bin/dpkg returned an error code") {
+			t.Fatalf("%q", r.Error)
+		}
+		if f.rebooted {
+			t.Fatal("restarted after a failure")
+		}
+	}
+}
+
+// Nothing to install: done, without the upgrade.
+func TestNothingToInstall(t *testing.T) {
+	f := newFake(t)
+	exec := f.m.Exec
+	f.m.Exec = func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "-s ") {
+			f.ran = append(f.ran, name+" "+strings.Join(args, " "))
+			return []byte("Reading package lists...\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"), nil
+		}
+		return exec(ctx, env, name, args...)
+	}
+	f.ask(Run{ID: 4, Trigger: TriggerSchedule, Kind: KindSecurity})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.last(); r.Phase != PhaseDone || len(r.Installed) != 0 || len(f.ran) != 2 {
+		t.Fatalf("%+v %v", r, f.ran)
+	}
+}
+
+// After an update that makes a restart necessary (a new kernel, a library
+// that runs processes use), the gateway restarts only when the run may, and
+// in the update window (D374).
+func TestRestartInTheWindowWhenNecessary(t *testing.T) {
+	kernel := func(f *fakeMachine) {
+		if err := os.Symlink("boot/vmlinuz-6.12.122+deb13-amd64", filepath.Join(f.m.Root, "vmlinuz")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	library := func(f *fakeMachine) {
+		write(t, filepath.Join(f.m.Root, "proc/812/maps"), "7f00-7f10 r-xp 00000000 fe:01 1234 /usr/lib/x86_64-linux-gnu/libssl.so.3 (deleted)\n")
+	}
+	none := func(f *fakeMachine) {
+		write(t, filepath.Join(f.m.Root, "proc/812/maps"), "7f00-7f10 r-xp 00000000 fe:01 1234 /usr/lib/x86_64-linux-gnu/libssl.so.3\n7f20-7f30 rw-s 00000000 00:01 77 /memfd:x (deleted)\n")
+		if err := os.Symlink("boot/vmlinuz-6.12.119+deb13-amd64", filepath.Join(f.m.Root, "vmlinuz")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		setup   func(*fakeMachine)
+		restart bool
+		window  time.Duration
+		phase   string
+		reboot  bool
+	}{
+		{"a new kernel, may restart", kernel, true, time.Hour, PhaseRestarting, true},
+		{"a library in use, may restart", library, true, time.Hour, PhaseRestarting, true},
+		{"a new kernel, may not restart", kernel, false, time.Hour, PhaseDone, false},
+		{"a new kernel, after the window", kernel, true, -time.Minute, PhaseDone, false},
+		{"nothing necessary", none, true, time.Hour, PhaseDone, false},
+	} {
+		f := newFake(t)
+		c.setup(f)
+		f.ask(Run{ID: 5, Trigger: TriggerSchedule, Kind: KindSecurity, Restart: c.restart, WindowEnd: f.now.Add(c.window).Unix()})
+		if err := Execute(context.Background(), f.m); err != nil {
+			t.Fatal(err)
+		}
+		r := f.last()
+		if r.Phase != c.phase || f.rebooted != c.reboot || r.RestartNecessary != (c.phase == PhaseRestarting || c.name != "nothing necessary") {
+			t.Errorf("%s: %+v rebooted %v", c.name, r, f.rebooted)
+		}
+		_, err := os.Stat(filepath.Join(f.m.Root, "run/reboot-required"))
+		if (err == nil) != r.RestartNecessary {
+			t.Errorf("%s: /run/reboot-required %v, necessary %v", c.name, err, r.RestartNecessary)
+		}
+	}
+}
+
+// What vgwd finds at its start: a run the service did not finish, or the
+// gateway back from the restart of an update.
+func TestARunIsSettledAfterARestart(t *testing.T) {
+	now := time.Date(2026, 12, 23, 4, 0, 0, 0, time.Local)
+	r := &Run{Phase: PhaseRestarting, Boot: "boot-1", End: now.Add(-5 * time.Minute).Unix()}
+	if r.Settle(now, "boot-1", true) || r.Phase != PhaseRestarting {
+		t.Fatalf("the same boot, the service still at work: %+v", r)
+	}
+	if !r.Settle(now, "boot-2", false) || r.Phase != PhaseDone || r.Restarted != now.Unix() {
+		t.Fatalf("after the restart: %+v", r)
+	}
+	// The restart did not take place: the update is done, and says so.
+	q := &Run{Phase: PhaseRestarting, Boot: "boot-1", End: now.Add(-15 * time.Minute).Unix(), RestartNecessary: true}
+	if !q.Settle(now, "boot-1", false) || q.Phase != PhaseDone || q.Restarted != 0 || !strings.Contains(q.Note, "did not restart") {
+		t.Fatalf("no restart: %+v", q)
+	}
+	// The service ended and the run says it runs: it stopped on the way.
+	s := &Run{Phase: PhaseRunning, Boot: "", Asked: now.Add(-time.Hour).Unix(), Start: now.Add(-time.Hour).Unix()}
+	if !s.Settle(now, "boot-2", false) || s.Phase != PhaseFailed || !strings.Contains(s.Error, "stopped before") {
+		t.Fatalf("stopped: %+v", s)
+	}
+	// Asked, and the service never took it up.
+	a := &Run{Phase: PhaseStarted, Asked: now.Add(-5 * time.Minute).Unix()}
+	if !a.Settle(now, "boot-2", false) || a.Phase != PhaseFailed || !strings.Contains(a.Error, "did not start") {
+		t.Fatalf("not started: %+v", a)
+	}
+	// Asked a moment ago: the service starts it soon.
+	b := &Run{Phase: PhaseStarted, Asked: now.Add(-10 * time.Second).Unix()}
+	if b.Settle(now, "boot-2", false) || b.Phase != PhaseStarted {
+		t.Fatalf("just asked: %+v", b)
+	}
+	// Running while the service runs: nothing changes.
+	c := &Run{Phase: PhaseRunning, Start: now.Unix()}
+	if c.Settle(now, "boot-2", true) || c.Phase != PhaseRunning {
+		t.Fatalf("running: %+v", c)
+	}
+}

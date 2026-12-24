@@ -4,10 +4,16 @@
 {{with .RADIUS}}{{if .Forbidden}}
 <div class="card"><div class="empty"><strong>Only a superuser can set who can log in.</strong></div></div>
 {{else}}{{$d := .}}{{$r := .RADIUS}}
-<form method="post" action="/authentication/radius" autocomplete="off">
+{{$sub := $.Sub}}{{if not (or (eq $sub "roles") (eq $sub "test"))}}{{$sub = "server"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of RADIUS" data-default="server" data-subtabs>
+  <a href="/authentication/radius" data-sub="server"{{if eq $sub "server"}} aria-current="page"{{end}}>Server</a>
+  <a href="/authentication/radius?sub=roles" data-sub="roles"{{if eq $sub "roles"}} aria-current="page"{{end}}>Role Mapping</a>
+  <a href="/authentication/radius?sub=test" data-sub="test"{{if eq $sub "test"}} aria-current="page"{{end}}>Test</a>
+</nav>
+<form method="post" action="/authentication/radius{{if and (ne $sub "server") (ne $sub "test")}}?sub={{$sub}}{{end}}" autocomplete="off" data-subform>
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <button type="submit" name="action" value="save" hidden aria-hidden="true" tabindex="-1">Save</button>
-  <fieldset><legend>Server</legend>
+  <div data-subpanel="server"{{if ne $sub "server"}} hidden{{end}}><fieldset><legend>Server</legend>
     <label for="enabled">Administrative State</label>
     <div class="row"><select id="enabled" name="enabled" data-seg>
       <option value="1"{{if $r.Enabled}} selected{{end}}>Enabled</option>
@@ -26,8 +32,8 @@
       <option value="1"{{if $r.SecondFactor}} selected{{end}}>Enabled</option>
       <option value="0"{{if not $r.SecondFactor}} selected{{end}}>Disabled</option></select></div>
     <p class="hint">After the password of the server, the gateway asks for its own code. If the server asks for a second factor itself, disable this setting. The gateway does not support a server that answers with a challenge.</p>
-  </fieldset>
-  <fieldset><legend>Role Mapping</legend>
+  </fieldset></div>
+  <div data-subpanel="roles"{{if ne $sub "roles"}} hidden{{end}}><fieldset><legend>Role Mapping</legend>
     <label for="role_attribute">Role Attribute</label>
     <div class="row"><select id="role_attribute" name="role_attribute" data-seg>
       <option value="filter-id"{{if eq $r.RoleAttribute "filter-id"}} selected{{end}}>Filter-Id</option>
@@ -36,11 +42,11 @@
     <input id="value-{{.}}" name="value-{{.}}" type="text" value="{{$d.ValuesOf .}}" spellcheck="false" autocapitalize="none">
     {{end}}
     <p class="hint">Type the value of the attribute in the Access-Accept that gives the role. Put a semicolon between two values. An admin with values for more than one role gets the highest role. An admin with no matching value cannot log in.</p>
-  </fieldset>
-  <div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit. RADIUS is not available in FIPS mode.</p>
+  </fieldset></div>
+  <div data-subhide="test"{{if eq $sub "test"}} hidden{{end}}><div class="actions"><button type="submit" name="action" value="save">Save</button></div>
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect on each member of a cluster when you commit. RADIUS is not available in FIPS mode.</p></div>
 </form>
-<form method="post" action="/authentication/radius" autocomplete="off">
+<form method="post" action="/authentication/radius?sub=test" autocomplete="off" data-subpanel="test"{{if ne $sub "test"}} hidden{{end}}>
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <fieldset><legend>Test</legend>
     <div class="grid">

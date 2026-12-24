@@ -122,6 +122,14 @@ func (d *daemon) webAnswersTo() ([]string, error) {
 						}
 					}
 				}
+				// The domain set (D376) makes a full name with the host
+				// name, also with this machine's, before a commit gives it
+				// to /etc/hosts.
+				for _, n := range append(names, host.Name) {
+					if n != "" && s.Domain != "" && !strings.Contains(n, ".") {
+						out = append(out, n+"."+s.Domain)
+					}
+				}
 			}
 			out = append(out, names...)
 		}

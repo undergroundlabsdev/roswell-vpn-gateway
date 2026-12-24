@@ -56,16 +56,25 @@
 
 {{if eq $.Tab "address"}}
 {{with .Edit}}
-<form method="post" action="/management/address/edit" autocomplete="off">
+{{$sub := $.Sub}}{{if ne $sub "services"}}{{$sub = "ip"}}{{end}}
+<h2>Interface <code>{{.Device}}</code>{{if .Primary}} (first management interface){{end}}</h2>
+<nav class="tabs subtabs" aria-label="Parts of the interface" data-default="ip" data-subtabs>
+  <a href="/management/address/edit?if={{.Label}}" data-sub="ip"{{if eq $sub "ip"}} aria-current="page"{{end}}>IP Addresses</a>
+  <a href="/management/address/edit?if={{.Label}}&amp;sub=services" data-sub="services"{{if eq $sub "services"}} aria-current="page"{{end}}>Services</a>
+</nav>
+<form method="post" action="/management/address/edit{{if eq $sub "services"}}?sub=services{{end}}" autocomplete="off" data-subform>
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <input type="hidden" name="if" value="{{.Label}}">
+  <div data-subpanel="ip"{{if ne $sub "ip"}} hidden{{end}}>
   {{if .FromSystem}}<p class="note">No address is set for this interface on this page yet. The list shows the address that the interface has now. If you save it with no change, the address does not change.</p>{{end}}
   {{if and .Primary $.System.Clustered}}<p class="note warn">You cannot change the <strong>IP address</strong> of this interface when the gateway is in a cluster. The other member uses this address to connect to this gateway.
     To change the address, first leave the cluster on both gateways.</p>{{end}}
-  <fieldset><legend>Interface <code>{{.Device}}</code>{{if .Primary}} (first management interface){{end}}</legend>
+  <fieldset><legend>IP Addresses</legend>
     {{listbox "addresses" "IP address" .Addresses $.CanWrite}}
     <p class="hint">Type IPv4 and IPv6 addresses, each with its mask, for example <code>192.168.1.10/24</code> or <code>192.168.1.10/255.255.255.0</code>.{{if not .Primary}} If the interface has no address, the gateway does not use it.{{end}}</p>
   </fieldset>
+  </div>
+  <div data-subpanel="services"{{if ne $sub "services"}} hidden{{end}}>
   <fieldset><legend>Management services</legend>
     <p class="muted">Only the services that you select answer on this interface.</p>
     <label class="check"><input type="checkbox" name="service" value="https"{{if .HTTPS}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>HTTPS</strong>: these web pages</span></label>
@@ -74,6 +83,7 @@
     <label class="check"><input type="checkbox" name="service" value="snmp"{{if .SNMP}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>SNMP</strong>: monitoring, after you enable it on the <a href="/management/snmp">SNMP</a> tab</span></label>
     <p class="hint">You set which hosts can connect on the <a href="/filter">Packet filter</a> page, under Admin networks. At least one management interface must keep HTTPS or SSH.</p>
   </fieldset>
+  </div>
   {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button> <a class="button quiet" href="/management/address">Cancel</a></div>{{end}}
 </form>
 {{else}}

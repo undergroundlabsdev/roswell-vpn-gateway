@@ -7,9 +7,12 @@ package platform
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"time"
+
+	"roswell-vpn-gateway/internal/osupdate"
 )
 
 // Updates is what the operating system's package manager says is waiting
@@ -62,6 +65,11 @@ func (l *Linux) CheckUpdates(ctx context.Context, refresh bool) Updates {
 	if _, err := os.Stat(l.path("run/reboot-required")); err == nil {
 		u.Reboot = true
 	}
+	// Debian writes no file for a new kernel: the one the machine starts
+	// next is not the one that runs (D374).
+	if osupdate.KernelPending(l.SysRoot) != "" {
+		u.Reboot = true
+	}
 	return u
 }
 
@@ -84,7 +92,9 @@ func parseUpgrades(out string) (total, security int, packages []string) {
 			continue
 		}
 		total++
-		if strings.Contains(line, "Debian-Security") || strings.Contains(line, "-security") {
+		// The product's own repository too (D374): its releases carry its
+		// security fixes, and a run of security updates installs them.
+		if strings.Contains(line, "Debian-Security") || strings.Contains(line, "-security") || strings.Contains(line, " Roswell VPN Gateway:") {
 			security++
 			sec = append(sec, f[1])
 		} else {
@@ -92,4 +102,49 @@ func parseUpgrades(out string) (total, security int, packages []string) {
 		}
 	}
 	return total, security, append(sec, other...)
+}
+
+// StartUpdate asks systemd to start the service that installs the updates
+// (D374), and does not wait for it: the run is in its own unit, outside
+// vgwd's profile and sandbox, as apt and dpkg need.
+func (l *Linux) StartUpdate(ctx context.Context) error {
+	out, err := l.run(ctx, "systemctl", "start", "--no-block", osupdate.Unit)
+	if err != nil {
+		return fmt.Errorf("the update service could not start: %s", lastLine(string(out), err))
+	}
+	return nil
+}
+
+// UpdateActive reports whether the update service runs.
+func (l *Linux) UpdateActive(ctx context.Context) bool {
+	// A oneshot service is "activating" while it runs; is-active then
+	// ends with a status that is not 0.
+	out, _ := l.run(ctx, "systemctl", "is-active", osupdate.Unit)
+	switch strings.TrimSpace(string(out)) {
+	case "active", "activating", "deactivating", "reloading":
+		return true
+	}
+	return false
+}
+
+// Power restarts ("restart") or shuts down ("shutdown") the machine through
+// systemd, which stops every service in order (D374).
+func (l *Linux) Power(ctx context.Context, action string) error {
+	verb := map[string]string{"restart": "reboot", "shutdown": "poweroff"}[action]
+	if verb == "" {
+		return fmt.Errorf("unknown action %q", action)
+	}
+	if out, err := l.run(ctx, "systemctl", verb); err != nil {
+		return fmt.Errorf("systemctl %s: %s", verb, lastLine(string(out), err))
+	}
+	return nil
+}
+
+// BootID names this boot of the machine.
+func (l *Linux) BootID() string {
+	b, err := os.ReadFile(l.path("proc/sys/kernel/random/boot_id"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }

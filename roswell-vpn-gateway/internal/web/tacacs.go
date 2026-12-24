@@ -67,6 +67,8 @@ func (s *Server) tacacsPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The part of the page that is open (D380); the template checks it.
+	p.Sub = r.URL.Query().Get("sub")
 	if r.URL.Query().Get("done") == "saved" {
 		p.Notice = "The change is saved to the candidate configuration."
 	}
@@ -79,6 +81,8 @@ func (s *Server) tacacsPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The part of the page that is open (D380); the template checks it.
+	p.Sub = r.URL.Query().Get("sub")
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	d := s.tacacsLoad(tok, &page{})
 	p.Tab = "tacacs"
@@ -118,7 +122,7 @@ func (s *Server) tacacsPost(w http.ResponseWriter, r *http.Request) {
 	var ans configResult
 	status, err := s.API.Do("PUT", "/api/v1/authentication/tacacs", tok, set, &ans)
 	if p.result(status, err, ans) {
-		http.Redirect(w, r, tacacsPath+"?done=saved", http.StatusSeeOther)
+		http.Redirect(w, r, withSub(tacacsPath+"?done=saved", r), http.StatusSeeOther)
 		return
 	}
 	set.Secret = d.TACACS.Secret

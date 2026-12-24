@@ -56,6 +56,10 @@ type Config struct {
 	Syslog *Syslog `yaml:"syslog,omitempty"`
 	// Backups: encrypted bundles uploaded on a schedule (D320).
 	Backups *Backups `yaml:"backups,omitempty"`
+	// Alerts: email and webhook messages about events (D375).
+	Alerts *Alerts `yaml:"alerts,omitempty"`
+	// Updates: the schedule of the updates of the operating system (D374).
+	Updates *UpdateSchedule `yaml:"updates,omitempty"`
 	// AdminAuth: where admins are known beside the gateway's own accounts (D279).
 	AdminAuth *AdminAuth `yaml:"admin_authentication,omitempty"`
 	// LoginNotice is the notice about authorized use on the login page
@@ -1061,6 +1065,9 @@ type VPNConnection struct {
 	// Tunnel Interface, in both directions (D164).
 	NAT []NATRule `yaml:"nat,omitempty"`
 
+	// Monitored: an alert goes out when it goes down and comes up (D375).
+	Monitored bool `yaml:"monitored,omitempty"`
+
 	// unplaced is true in one gateway's view of a shared configuration when
 	// that gateway has no part of its own for this VPN Connection yet (no
 	// Outside Interface and Local Address). Such a VPN Connection is not
@@ -1470,7 +1477,7 @@ func (c *Config) TrustedCAUsers(name string) []string {
 			}
 		}
 	}
-	return out
+	return append(out, c.alertsCAUsers(name)...)
 }
 
 // OtherGateways names the gateways that have a section in the file besides
@@ -1655,6 +1662,8 @@ func (c *Config) redactFlat() *Config {
 		}
 		out.AdminAuth = &a
 	}
+	// The mail account's password and the webhook secret (D375).
+	out.Alerts = alertsRedacted(c.Alerts)
 	// The passphrase of the scheduled backups (D320).
 	if c.Backups != nil {
 		b := *c.Backups
@@ -1886,6 +1895,7 @@ func (c *Config) restoreFlat(from ...*Config) (missing []string) {
 			}
 		}
 	}
+	missing = append(missing, c.restoreAlerts(from...)...)
 	if c.Backups != nil && c.Backups.Passphrase == Redacted {
 		b := *c.Backups
 		b.Passphrase = ""

@@ -1,0 +1,52 @@
+{{template "top" .}}
+<div class="pagehead"><div class="titles"><h1>Users</h1>
+  {{if not .NoAccess}}<p class="lead">The admin accounts that can log in to the gateway. Select a name to change the role, the password, the two-step login or the SSH keys of that account.</p>{{end}}</div></div>
+{{if not .NoAccess}}{{template "userstabs" .}}{{end}}
+{{if .NoAccess}}
+<div class="card"><div class="empty"><strong>Only a superuser can manage the accounts.</strong>
+  Your own password and theme are on <a href="/settings">Your Settings</a>.</div></div>
+{{else}}
+{{template "notes" .}}
+{{if .SSHProblem}}<p class="note bad" role="alert">At this time, nobody can log in over SSH with these keys: {{.SSHProblem}}. Run that command as root (with sudo) on the console of the gateway.</p>{{end}}
+{{if .Accounts}}
+<div class="card flush">
+  <h2>Accounts</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Source</th><th>Role</th><th>Two-step login</th><th class="num">SSH keys</th><th>State</th></tr></thead>
+    <tbody>
+    {{range .Accounts}}
+      <tr><td><a href="/users/edit?name={{.Name}}"><strong>{{.Name}}</strong></a>{{if eq .Name $.User}} <span class="muted small">(you)</span>{{end}}</td>
+        <td>{{.SourceName}}</td>
+        <td>{{.Role}}</td>
+        <td>{{if .MFA}}<span class="state up">set up</span>{{else}}<span class="muted">set up at the next login</span>{{end}}</td>
+        {{if .SSH}}<td class="num">{{len .SSHKeys}}</td>{{else}}<td><span class="muted">no SSH</span></td>{{end}}
+        <td>{{template "accountstate" .}}</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+<details><summary>Add a user</summary>
+<form method="post" action="/users" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="grid">
+    <div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
+    <div><label>Role<select name="role">{{range .Roles}}<option>{{.}}</option>{{end}}</select></label></div>
+    <div><label>Password of the account<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
+    <div><label>Your own password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
+  </div>
+  <p class="hint">superuser: all tasks, accounts included · admin: configure and commit · operator and read-only: see, but not change · auditor: logs only.
+    At the first login, the account sets up its second factor. An admin of LDAP, RADIUS or TACACS+ is shown in the list after the first login. The server gives the password and the role. To change the password of an account, select its name.</p>
+  <div class="actions"><button type="submit" name="action" value="create">Add account</button></div>
+</form></details>
+<details><summary>Allow a name at a RADIUS or TACACS+ server</summary>
+<form method="post" action="/users" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name<input class="narrow" name="name" type="text" spellcheck="false" autocapitalize="none" required></label>
+  <p class="hint">Use this only for a person whose name is the name of another admin with a different domain (for example, rita and rita@branch.example). These servers do not tell if the two names are one person. Thus the gateway refuses the second name until you click Allow here. Do not use this for a second name of the same person. With that name, the person will set up a second two-step login.</p>
+  <label for="allow-password">Your password</label>
+  <input class="narrow" id="allow-password" name="own_password" type="password" autocomplete="current-password" required>
+  <div class="actions"><button type="submit" name="action" value="allow">Allow</button></div>
+</form></details>
+{{end}}
+{{end}}
+{{template "bottom" .}}
+
+{{define "accountstate"}}{{if .NoPassword}}<span class="state down">no password yet</span><br>{{end}}{{range .Refused}}<span class="state down">logins from {{if .Address}}{{.Address}}{{else}}the gateway itself (sudo){{end}} refused until {{.Until.Local.Format "15:04"}}</span><br>{{end}}{{if .HeldUntil}}<span class="state down">logins from new addresses wait until {{.HeldUntil.Local.Format "15:04"}}</span>{{else if not (or .Refused .NoPassword)}}ok{{end}}{{end}}

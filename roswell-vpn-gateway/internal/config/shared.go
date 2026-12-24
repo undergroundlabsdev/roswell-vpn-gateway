@@ -48,6 +48,8 @@ type Shared struct {
 	SNMP             *SNMP                `yaml:"snmp,omitempty"`
 	Syslog           *Syslog              `yaml:"syslog,omitempty"`
 	Backups          *Backups             `yaml:"backups,omitempty"`
+	Alerts           *Alerts              `yaml:"alerts,omitempty"`
+	Updates          *UpdateSchedule      `yaml:"updates,omitempty"`
 	AdminAuth        *AdminAuth           `yaml:"admin_authentication,omitempty"`
 	LoginNotice      *string              `yaml:"login_notice,omitempty"`
 	LoginImages      map[string]string    `yaml:"login_images,omitempty"`
@@ -216,7 +218,7 @@ func (s *Shared) section(uuid string) *Gateway {
 func (s *Shared) View(uuid, name string) *Config {
 	c := &Config{SchemaVersion: SchemaVersion, origin: s, gateway: uuid, gatewayName: name,
 		IKEProfiles: s.IKEProfiles, IPsecProfiles: s.IPsecProfiles, Addresses: s.Addresses, Tags: s.Tags,
-		PrefixLists: s.PrefixLists, RouteMaps: s.RouteMaps, BGPPeerProfiles: s.BGPPeerProfiles, BFDProfiles: s.BFDProfiles, ASPathLists: s.ASPathLists, CommunityLists: s.CommunityLists, ClusterAddresses: s.ClusterAddresses, LLDP: s.LLDP, SNMP: s.SNMP, Syslog: s.Syslog, Backups: s.Backups, AdminAuth: s.AdminAuth, LoginNotice: s.LoginNotice, LoginImages: s.LoginImages, Management: s.Management}
+		PrefixLists: s.PrefixLists, RouteMaps: s.RouteMaps, BGPPeerProfiles: s.BGPPeerProfiles, BFDProfiles: s.BFDProfiles, ASPathLists: s.ASPathLists, CommunityLists: s.CommunityLists, ClusterAddresses: s.ClusterAddresses, LLDP: s.LLDP, SNMP: s.SNMP, Syslog: s.Syslog, Backups: s.Backups, Alerts: s.Alerts, Updates: s.Updates, AdminAuth: s.AdminAuth, LoginNotice: s.LoginNotice, LoginImages: s.LoginImages, Management: s.Management}
 	g := s.section(uuid)
 	if g == nil {
 		g = &Gateway{}
@@ -303,7 +305,7 @@ func (s *Shared) View(uuid, name string) *Config {
 func (s *Shared) with(uuid, name string, c *Config) *Shared {
 	out := &Shared{SchemaVersion: SharedVersion,
 		IKEProfiles: c.IKEProfiles, IPsecProfiles: c.IPsecProfiles, Addresses: c.Addresses, Tags: c.Tags,
-		PrefixLists: c.PrefixLists, RouteMaps: c.RouteMaps, BGPPeerProfiles: c.BGPPeerProfiles, BFDProfiles: c.BFDProfiles, ASPathLists: c.ASPathLists, CommunityLists: c.CommunityLists, ClusterAddresses: c.ClusterAddresses, LLDP: c.LLDP, SNMP: c.SNMP, Syslog: c.Syslog, Backups: c.Backups, AdminAuth: c.AdminAuth, LoginNotice: c.LoginNotice, LoginImages: c.LoginImages, Management: c.Management}
+		PrefixLists: c.PrefixLists, RouteMaps: c.RouteMaps, BGPPeerProfiles: c.BGPPeerProfiles, BFDProfiles: c.BFDProfiles, ASPathLists: c.ASPathLists, CommunityLists: c.CommunityLists, ClusterAddresses: c.ClusterAddresses, LLDP: c.LLDP, SNMP: c.SNMP, Syslog: c.Syslog, Backups: c.Backups, Alerts: c.Alerts, Updates: c.Updates, AdminAuth: c.AdminAuth, LoginNotice: c.LoginNotice, LoginImages: c.LoginImages, Management: c.Management}
 	own := Gateway{UUID: uuid, Name: name}
 	if !c.System.Empty() {
 		sys := *c.System

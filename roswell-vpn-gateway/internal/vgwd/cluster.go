@@ -683,7 +683,7 @@ func (c *clusterCtl) askInfo(req control.Request, st *cluster.State) control.Res
 	if err != nil {
 		return fail("%v", err)
 	}
-	info := cluster.Info{Release: version, FIPS: c.d.lx.FIPS(), Me: me, HasCAKey: hasKey, Config: c.config(), PKI: c.pkiState(), Accounts: c.d.accounts.state(false), AccountsKeys: c.d.accounts.state(true), UsedCodes: true}
+	info := cluster.Info{Release: version, FIPS: c.d.lx.FIPS(), Me: me, HasCAKey: hasKey, Config: c.config(), PKI: c.pkiState(), Accounts: c.d.accounts.state(false), AccountsKeys: c.d.accounts.state(true), UsedCodes: true, Updates: c.d.updatesMember()}
 	if ls, err := localstate.Load(c.d.lx.StateDir); err == nil && st.Mode == cluster.ModeClustered {
 		info.Labels = map[string]cluster.LabelRec{}
 		for l, r := range ls.SharedLabels() {
@@ -952,6 +952,8 @@ func (c *clusterCtl) askSeen(req control.Request, st *cluster.State) control.Res
 		}
 	}
 	c.mu.Unlock()
+	// Its updates, for the order of the updates (D374).
+	c.d.osup.heard(r.OK, r.Peer.Updates, time.Now())
 	if r.OK && (r.Sync.Action != was.Action || r.Sync.Result != was.Result) {
 		switch r.Sync.Action {
 		case cluster.ActPush:

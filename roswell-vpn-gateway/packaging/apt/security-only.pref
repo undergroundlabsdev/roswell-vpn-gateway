@@ -1,0 +1,27 @@
+# Roswell VPN Gateway: the security updates only (D374).
+#
+# A run of security updates ("vgw-init update", started by vgwd through
+# roswell-update.service) gives apt this directory in place of the
+# system's preferences: -o Dir::Etc::Preferences=/dev/null
+# -o Dir::Etc::PreferencesParts=/usr/share/roswell-vpn-gateway/apt-security
+# The first record that matches a repository counts.
+#
+# Debian's security repository and the product's own repository (its
+# releases carry its security fixes): their usual priority.
+Package: *
+Pin: release l=Debian-Security
+Pin-Priority: 500
+
+Package: *
+Pin: release l=Roswell VPN Gateway
+Pin-Priority: 500
+
+# The versions that are installed stay what they are.
+Package: *
+Pin: release a=now
+Pin-Priority: 100
+
+# Every other repository: nothing from it is installed in this run.
+Package: *
+Pin: release *
+Pin-Priority: -1

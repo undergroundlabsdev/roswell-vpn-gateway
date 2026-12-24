@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"roswell-vpn-gateway/internal/filterrender"
+	"roswell-vpn-gateway/internal/osupdate"
 )
 
 // Operations.
@@ -31,6 +32,7 @@ const (
 	OpLoad            = "load"          // Text: a whole configuration, becomes the candidate
 	OpLoadRevision    = "load-revision" // Name: a kept revision's ID, becomes the candidate (D318)
 	OpBackup          = "backup"        // Sub: status | scan (Name: server, Port) | test | run (D320)
+	OpAlerts          = "alerts"        // Sub: status | test (D375): the answer as JSON in Text
 	OpValidate        = "validate"      // checks the candidate
 	OpCommit          = "commit"
 	OpDiscard         = "discard"
@@ -84,6 +86,16 @@ const (
 	// them when Name is empty; vgwd then loads their VPN Connections
 	// again. From root only.
 	OpRestart = "restart"
+	// OpUpdates is the updates of the operating system (D374): Sub
+	// "status" (the answer in Response.Updates), "check" (refresh the
+	// package lists now, in the background), "install" (install all waiting
+	// updates now; in a cluster the other member follows). Install is for
+	// root and a superuser.
+	OpUpdates = "updates"
+	// OpPower restarts (Sub "restart") or shuts down (Sub "shutdown") the
+	// gateway, a few seconds after the answer (D374). For root and a
+	// superuser.
+	OpPower = "power"
 )
 
 // What OpRestart restarts.
@@ -234,6 +246,8 @@ type Response struct {
 	// to confirm it.
 	ConfirmSeconds int                  `json:"confirm_seconds,omitempty"`
 	Filter         []filterrender.Chain `json:"filter,omitempty"`
+	// Updates answers OpUpdates (D374).
+	Updates *Updates `json:"updates,omitempty"`
 }
 
 // Tunnel is the state of one VPN Connection as OpStatus reports it.
@@ -935,7 +949,10 @@ func serve(l net.Listener, allowed func(net.Conn) error, uid func(net.Conn) (uin
 // SystemNow is the gateway's management side as the operating system has
 // it: what the Management pages show beside what is configured.
 type SystemNow struct {
-	Hostname  string        `json:"hostname"`
+	Hostname string `json:"hostname"`
+	// Domain is the domain of the full name in /etc/hosts (D376); empty
+	// without one.
+	Domain    string        `json:"domain"`
 	Device    string        `json:"device"`
 	Addresses []string      `json:"addresses"`
 	Gateways  []string      `json:"gateways"`
@@ -1217,4 +1234,22 @@ type Updates struct {
 	Packages []string `json:"packages,omitempty"`
 	Reboot   bool     `json:"reboot,omitempty"`
 	Problem  string   `json:"problem,omitempty"`
+	// What vgwd installs (D374): its last run, what the schedule or the
+	// order in the cluster did last, a check of the lists that runs now,
+	// the next set time of the schedule (Unix seconds), the order in a
+	// cluster in a sentence, and what the other member said.
+	Run      *osupdate.Run `json:"run,omitempty"`
+	Note     string        `json:"note,omitempty"`
+	Checking bool          `json:"checking,omitempty"`
+	Next     int64         `json:"next,omitempty"`
+	Order    string        `json:"order,omitempty"`
+	Peer     *PeerUpdates  `json:"peer,omitempty"`
+}
+
+// PeerUpdates is the other member's updates, as it said them at its last
+// visit (Seen, Unix seconds). Member is nil for a release before D374.
+type PeerUpdates struct {
+	Name   string           `json:"name"`
+	Seen   int64            `json:"seen,omitempty"`
+	Member *osupdate.Member `json:"member,omitempty"`
 }

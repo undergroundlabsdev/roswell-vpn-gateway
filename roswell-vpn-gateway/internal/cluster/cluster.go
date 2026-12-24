@@ -30,6 +30,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"roswell-vpn-gateway/internal/osupdate"
 	"roswell-vpn-gateway/internal/pkisync"
 )
 
@@ -176,6 +177,10 @@ type Info struct {
 	// VLANs are the VLANs it has made on its Ethernet interfaces, in the
 	// same terms; the other member makes the same ones (D199).
 	VLANs map[string]VLANRec `json:"vlans,omitempty"`
+	// Updates: its updates of the operating system and its last run
+	// (D374), by which the members take updates one after the other. A
+	// member of a release before 1.13 says none and passes this by.
+	Updates *osupdate.Member `json:"updates,omitempty"`
 }
 
 // VLANRec is one VLAN as a member tells it (localstate.VLANRec).
