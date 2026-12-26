@@ -74,10 +74,10 @@
 
 {{end}}
 
-{{if and .BGP (eq .Tab "bgp")}}
+{{if eq .Tab "bgp"}}
 <div class="card flush">
   <div class="cardhead"><h2>BGP neighbors</h2><a class="button small quiet" href="/routing">Manage</a></div>
-  <div class="scroll"><table>
+  {{if .BGP}}<div class="scroll"><table>
     <thead><tr><th>Neighbor</th><th>State</th><th>Virtual Router</th><th>Remote AS</th><th>For</th><th class="num">Routes received</th><th class="num">Routes sent</th></tr></thead>
     <tbody>{{range .BGP}}
       <tr data-find="{{find .}}"{{if eq .State "disabled"}} class="off"{{end}}><td><code>{{.Address}}</code>{{if .Description}}<div class="muted small">{{.Description}}</div>{{end}}</td>
@@ -85,13 +85,14 @@
         <td>{{.VirtualRouter}}</td><td>{{.RemoteAS}}</td><td>{{.Since}}</td>
         <td class="num">{{if eq .State "up"}}{{.Received}}{{end}}</td><td class="num">{{if eq .State "up"}}{{.Sent}}{{end}}</td></tr>{{end}}
     </tbody></table></div>
+  {{else}}<div class="empty">No BGP neighbor matches.</div>{{end}}
 </div>
 {{end}}
 
-{{if and .OSPF (eq .Tab "ospf")}}
+{{if eq .Tab "ospf"}}
 <div class="card flush">
   <div class="cardhead"><h2>OSPF neighbors</h2><a class="button small quiet" href="/routing">Manage</a></div>
-  <div class="scroll"><table>
+  {{if .OSPF}}<div class="scroll"><table>
     <thead><tr><th>On</th><th>Neighbor</th><th>State</th><th>Virtual Router</th><th>For</th></tr></thead>
     <tbody>{{range .OSPF}}
       <tr data-find="{{find .}}"><td><span class="{{chipOf "chip plain" .Interface}}">{{.Interface}}</span> <span class="muted small">{{.Family}}</span></td>
@@ -99,13 +100,14 @@
         <td><span class="state {{.Class}}">{{.State}}</span>{{if and .Detail (ne .Detail "Full")}} <span class="muted small">{{.Detail}}</span>{{end}}</td>
         <td>{{.VirtualRouter}}</td><td>{{.Since}}</td></tr>{{end}}
     </tbody></table></div>
+  {{else}}<div class="empty">No OSPF neighbor matches.</div>{{end}}
 </div>
 {{end}}
 
-{{if and .BFD (eq .Tab "bfd")}}
+{{if eq .Tab "bfd"}}
 <div class="card flush">
   <div class="cardhead"><h2>BFD sessions</h2><a class="button small quiet" href="/routing">Virtual Routers</a></div>
-  <div class="scroll"><table>
+  {{if .BFD}}<div class="scroll"><table>
     <thead><tr><th>Peer</th><th>State</th><th>On</th><th>Virtual Router</th><th>Watched by</th><th>For</th></tr></thead>
     <tbody>{{range .BFD}}
       <tr data-find="{{find .}}"><td><code>{{.Peer}}</code></td>
@@ -113,6 +115,7 @@
         <td>{{if .Interface}}<span class="{{chipOf "chip plain" .Interface}}">{{.Interface}}</span>{{end}}</td><td>{{.VirtualRouter}}</td>
         <td>{{range $i, $f := .For}}{{if $i}}, {{end}}{{$f}}{{else}}<span class="muted">nothing configured</span>{{end}}</td><td>{{.Since}}</td></tr>{{end}}
     </tbody></table></div>
+  {{else}}<div class="empty">No BFD session matches.</div>{{end}}
 </div>
 {{end}}
 

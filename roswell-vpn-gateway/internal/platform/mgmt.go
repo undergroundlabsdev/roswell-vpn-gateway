@@ -305,39 +305,49 @@ func FQDNFromHosts(hosts, host string) string {
 
 // HostsFile returns a hosts file whose line for 127.0.1.1 names this
 // machine, as Debian's installer writes it: the full name first when there
-// is a domain, then the host name. The line is added when there is none;
-// every other line is kept.
+// is a domain, then the host name. The line is added when there is none.
+// Only the first line of 127.0.1.1 changes: its old names of the machine
+// (the first name, and each name with the same first part) give way to
+// the new ones, its other names (aliases) and its comment stay after them.
+// Every other line stays as it is (D376, D386).
 func HostsFile(old, host, domain string) string {
-	names := host
+	names := []string{host}
 	if domain != "" {
-		names = host + "." + domain + "\t" + host
+		names = []string{host + "." + domain, host}
 	}
-	want := "127.0.1.1\t" + names
-	lines := strings.Split(strings.TrimRight(old, "\n"), "\n")
-	done := false
+	lines := strings.Split(old, "\n")
 	for i, l := range lines {
-		if f := strings.Fields(l); len(f) > 0 && f[0] == "127.0.1.1" {
-			if !done {
-				lines[i], done = want, true
-			} else {
-				lines[i] = ""
+		text, comment, hasComment := strings.Cut(l, "#")
+		f := strings.Fields(text)
+		if len(f) == 0 || f[0] != "127.0.1.1" {
+			continue
+		}
+		line := append([]string{"127.0.1.1"}, names...)
+		if len(f) > 1 {
+			was, _, _ := strings.Cut(f[1], ".")
+			for _, n := range f[2:] {
+				first, _, _ := strings.Cut(n, ".")
+				if !strings.EqualFold(first, was) && !strings.EqualFold(first, host) {
+					line = append(line, n)
+				}
 			}
 		}
-	}
-	if !done {
-		at := 0
-		for i, l := range lines {
-			if f := strings.Fields(l); len(f) > 0 && f[0] == "127.0.0.1" {
-				at = i + 1
-			}
+		lines[i] = strings.Join(line, "\t")
+		if hasComment {
+			lines[i] += " #" + comment
 		}
-		lines = append(lines[:at], append([]string{want}, lines[at:]...)...)
+		return strings.Join(lines, "\n")
 	}
-	var out []string
-	for _, l := range lines {
-		if l != "" || len(out) == 0 || out[len(out)-1] != "" {
-			out = append(out, l)
+	at := 0
+	for i, l := range lines {
+		if f := strings.Fields(l); len(f) > 0 && f[0] == "127.0.0.1" {
+			at = i + 1
 		}
 	}
-	return strings.TrimLeft(strings.Join(out, "\n"), "\n") + "\n"
+	lines = append(lines[:at], append([]string{"127.0.1.1\t" + strings.Join(names, "\t")}, lines[at:]...)...)
+	out := strings.Join(lines, "\n")
+	if !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	return out
 }

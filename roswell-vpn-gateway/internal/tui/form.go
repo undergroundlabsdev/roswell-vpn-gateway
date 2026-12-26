@@ -687,6 +687,8 @@ func (f *Form) Key(k Key) string {
 	return ""
 }
 
+// labelWidth counts the labels of hidden widgets too, so that a field that
+// a choice shows does not move the others (D386).
 func (f *Form) labelWidth() int {
 	n := 0
 	for _, w := range f.Widgets {
@@ -701,7 +703,7 @@ func (f *Form) labelWidth() int {
 		case *List:
 			l = x.Label
 		}
-		if k := utf8.RuneCountInString(l); k > n && w.Visible() {
+		if k := utf8.RuneCountInString(l); k > n {
 			n = k
 		}
 	}

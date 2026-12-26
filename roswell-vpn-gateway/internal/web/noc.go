@@ -65,11 +65,14 @@ func sortAndJudge(p *page) {
 		return p.Tunnels[i].Name < p.Tunnels[j].Name
 	})
 	var bad, partial []string
-	total := 0
+	total, standby := 0, 0
 	for i := range p.Tunnels {
 		r := &p.Tunnels[i]
 		if r.State != "disabled" && r.State != "not on this gateway" {
 			total++
+		}
+		if r.State == "standby" {
+			standby++
 		}
 		switch rank := vpnRank(*r); {
 		case rank <= 1:
@@ -121,10 +124,8 @@ func sortAndJudge(p *page) {
 	switch {
 	case len(h.Lines) > 0:
 		p.Health = h
-	case total == 1:
-		p.Health = &health{Level: "ok", Lines: []healthLine{{"The VPN Connection is up.", ""}}}
-	case total > 1:
-		p.Health = &health{Level: "ok", Lines: []healthLine{{fmt.Sprintf("All %d VPN Connections are up.", total), ""}}}
+	case total > 0:
+		p.Health = &health{Level: "ok", Lines: []healthLine{{allWell(total, standby), ""}}}
 	}
 	// The edge of a tile shows its health; a tile with nothing to judge has none.
 	switch {
@@ -149,4 +150,28 @@ func sortAndJudge(p *page) {
 	default:
 		p.Tiles.OSPFClass = "ok"
 	}
+}
+
+// allWell says the strip's line when nothing needs action. A Failover
+// tunnel on standby is not up, and is not a problem (D386).
+func allWell(total, standby int) string {
+	up := total - standby
+	switch {
+	case standby == 0 && total == 1:
+		return "The VPN Connection is up."
+	case standby == 0:
+		return fmt.Sprintf("All %d VPN Connections are up.", total)
+	case up == 0 && total == 1:
+		return "The VPN Connection is on standby."
+	case up == 0:
+		return fmt.Sprintf("All %d VPN Connections are on standby.", total)
+	}
+	head := "1 VPN Connection is up."
+	if up > 1 {
+		head = fmt.Sprintf("%d VPN Connections are up.", up)
+	}
+	if standby == 1 {
+		return head + " 1 is on standby."
+	}
+	return head + fmt.Sprintf(" %d are on standby.", standby)
 }

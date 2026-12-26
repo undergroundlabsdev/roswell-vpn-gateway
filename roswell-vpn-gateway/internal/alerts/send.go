@@ -98,10 +98,10 @@ func (a Alert) Headline() string {
 }
 
 // Mail is the whole email: headers and plain text, lines ended by CRLF.
-func (a Alert) Mail(from string, to []string) []byte {
+// host is the full name of the gateway, for the Message-ID.
+func (a Alert) Mail(host, from string, to []string) []byte {
 	var id [12]byte
 	_, _ = rand.Read(id[:])
-	host := a.Gateway
 	if !config.IsHostName(host) {
 		host = "roswell.invalid"
 	}
@@ -176,8 +176,9 @@ func (l loginAuth) Next(from []byte, more bool) ([]byte, error) {
 	return nil, fmt.Errorf("the server asked %q", from)
 }
 
-// SendEmail sends one alert as an email.
-func SendEmail(ctx context.Context, e *config.AlertEmail, trust Trust, a Alert) error {
+// SendEmail sends one alert as an email. host is the full name of the
+// gateway (host name and domain), for EHLO and the Message-ID (D386).
+func SendEmail(ctx context.Context, e *config.AlertEmail, trust Trust, host string, a Alert) error {
 	ctx, cancel := context.WithTimeout(ctx, EmailTimeout)
 	defer cancel()
 	sec := e.SecurityOf()
@@ -204,7 +205,7 @@ func SendEmail(ctx context.Context, e *config.AlertEmail, trust Trust, a Alert) 
 		return err
 	}
 	defer c.Close()
-	hello := a.Gateway
+	hello := host
 	if !config.IsHostName(hello) {
 		hello = "localhost"
 	}
@@ -244,13 +245,16 @@ func SendEmail(ctx context.Context, e *config.AlertEmail, trust Trust, a Alert) 
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write(a.Mail(e.From, e.To)); err != nil {
+	if _, err := w.Write(a.Mail(host, e.From, e.To)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	// The server took the mail (250 after the data): it is sent. An error
+	// of QUIT after that does not make deliver send it again (D386).
+	_ = c.Quit()
+	return nil
 }
 
 // SendWebhook sends one alert in an HTTPS POST.
@@ -287,6 +291,12 @@ func SendWebhook(ctx context.Context, w *config.AlertWebhook, trust Trust, a Ale
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// Not the URL: its path can be the key of the webhook (Slack,
+		// Teams), and the error goes to the log and the status (D386).
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return ue.Err
+		}
 		return err
 	}
 	defer resp.Body.Close()

@@ -16,10 +16,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"roswell-vpn-gateway/internal/config"
+	"roswell-vpn-gateway/internal/platform"
 	"roswell-vpn-gateway/internal/safefile"
 )
 
@@ -76,6 +78,10 @@ const (
 	// MaxHistory alerts are kept for the status.
 	MaxHistory = 50
 	queueSize  = 100
+	// resendWithin: an alert that vgwd did not send before it stopped is
+	// sent after the next start when it is not older than this (D386).
+	// An older one gets a result that says that it was not sent.
+	resendWithin = time.Hour
 )
 
 // FileName is the file in vgwd's state directory: what was sent, and the
@@ -113,6 +119,8 @@ type saved struct {
 type Alerter struct {
 	dir  string
 	host func() string
+	// hostsPath is /etc/hosts, where the full name of the gateway is.
+	hostsPath string
 
 	now     func() time.Time
 	sendOne func(ctx context.Context, channel string, s *config.Alerts, a Alert) error
@@ -125,21 +133,31 @@ type Alerter struct {
 	// known: settings were given. Before, an alert is held in early.
 	known bool
 	early []Alert
-	st    saved
-	queue chan int
-	held  bool // StormMax was reached in this window: said in the log once
+	// later: alerts said once that the storm limit or a full queue held.
+	// vgwd raises them only once, so the Alerter keeps them and raises them
+	// again at each SetSettings (D386).
+	later []Alert
+	// pending: the alerts of the file that have no result. vgwd stopped
+	// before it sent them; the first SetSettings sends them (D386).
+	pending []int
+	st      saved
+	queue   chan int
+	held    bool // StormMax was reached in this window: said in the log once
+	full    bool // the queue was full: said in the log once
 }
 
 // New is an Alerter that keeps its file in dir; host gives the gateway's
 // name for each alert.
 func New(dir string, host func() string) *Alerter {
-	a := &Alerter{dir: dir, host: host, now: time.Now, waits: []time.Duration{10 * time.Second, time.Minute}, queue: make(chan int, queueSize)}
+	a := &Alerter{dir: dir, host: host, hostsPath: "/etc/hosts", now: time.Now, waits: []time.Duration{10 * time.Second, time.Minute}, queue: make(chan int, queueSize)}
 	a.sendOne = a.send
 	a.st = saved{Marks: map[string]mark{}, Next: 1}
 	b, err := os.ReadFile(filepath.Join(dir, FileName))
 	if err == nil {
 		var s saved
-		if json.Unmarshal(b, &s) == nil {
+		if err := json.Unmarshal(b, &s); err != nil {
+			log.Printf("alerts: the gateway cannot read %s (%v). It starts a new file", filepath.Join(dir, FileName), err)
+		} else {
 			if s.Marks == nil {
 				s.Marks = map[string]mark{}
 			}
@@ -147,6 +165,11 @@ func New(dir string, host func() string) *Alerter {
 				s.Next = 1
 			}
 			a.st = s
+			for _, r := range s.History {
+				if len(r.Results) == 0 {
+					a.pending = append(a.pending, r.ID)
+				}
+			}
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("alerts: %v", err)
@@ -154,15 +177,62 @@ func New(dir string, host func() string) *Alerter {
 	return a
 }
 
-// SetSettings gives the settings of the running configuration.
+// SetSettings gives the settings of the running configuration. vgwd
+// calls it at each look: it also raises again the alerts that are held.
 func (a *Alerter) SetSettings(s *config.Alerts) {
 	a.mu.Lock()
 	a.settings = s
-	early := a.early
-	a.known, a.early = true, nil
+	early, later := a.early, a.later
+	a.known, a.early, a.later = true, nil, nil
+	a.resume()
 	a.mu.Unlock()
 	for _, al := range early {
 		a.Raise(al)
+	}
+	for _, al := range later {
+		a.Raise(al)
+	}
+}
+
+// resume queues again the alerts that vgwd did not send before it
+// stopped (D386): the recent ones are sent now, the older ones and test
+// alerts get a result that says so. Called with a.mu held.
+func (a *Alerter) resume() {
+	ids := a.pending
+	a.pending = nil
+	now := a.now()
+	for _, id := range ids {
+		for _, r := range a.st.History {
+			if r.ID != id || len(r.Results) > 0 {
+				continue
+			}
+			if r.Event == EventTest || now.Sub(r.Time) > resendWithin {
+				a.result(id, []Result{{Error: "vgwd stopped before it sent this alert"}})
+				continue
+			}
+			select {
+			case a.queue <- id:
+			default:
+				a.result(id, []Result{{Error: "the gateway had too many alerts to send at the same time"}})
+			}
+		}
+	}
+}
+
+// hold keeps an alert said once that the storm limit or a full queue
+// held, to raise it again later (D386). An alert of another kind is not
+// kept: vgwd raises it again at its next look. Called with a.mu held.
+func (a *Alerter) hold(al Alert) {
+	if kindOf(al.Event) != once {
+		return
+	}
+	for _, l := range a.later {
+		if key(l.Event, l.Object) == key(al.Event, al.Object) {
+			return
+		}
+	}
+	if len(a.later) < queueSize {
+		a.later = append(a.later, al)
 	}
 }
 
@@ -194,8 +264,9 @@ func key(event, object string) string { return event + "\x00" + object }
 
 // Raise sends an alert unless its event is off, or one for the same event
 // and object went out within its time. It reports whether it is sent. An
-// alert that is held for the storm limit is not marked: the next raise of
-// it may send it.
+// alert that is held for the storm limit or a full queue is not marked:
+// the next raise of it may send it. An alert said once that is held is
+// kept, and raised again at the next SetSettings (D386).
 func (a *Alerter) Raise(al Alert) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -244,9 +315,21 @@ func (a *Alerter) Raise(al Alert) bool {
 			log.Printf("alerts: %d alerts in %v: the gateway holds the others and sends them later", StormMax, StormWindow)
 			a.held = true
 		}
+		a.hold(al)
 		return false
 	}
 	a.held = false
+	if len(a.queue) == cap(a.queue) {
+		// Only Raise and resume put ids in the queue, with a.mu held: the
+		// queue has space below. Held as for the storm limit (D386).
+		if !a.full {
+			log.Printf("alerts: %d alerts wait to be sent: the gateway holds the others and sends them later", cap(a.queue))
+			a.full = true
+		}
+		a.hold(al)
+		return false
+	}
+	a.full = false
 	a.st.Marks[k] = mark{State: al.State, At: now}
 	a.record(&al, now)
 	id := a.st.History[len(a.st.History)-1].ID
@@ -347,14 +430,32 @@ func (a *Alerter) Run(ctx context.Context) {
 		case id := <-a.queue:
 			a.mu.Lock()
 			var al Alert
+			found := false
 			for _, r := range a.st.History {
 				if r.ID == id {
-					al = r.Alert
+					al, found = r.Alert, true
 				}
 			}
 			s := a.settings
 			a.mu.Unlock()
-			res := a.deliver(ctx, s, al, Tries)
+			if !found {
+				// The history (MaxHistory) dropped the record before it
+				// was sent: there is nothing to send (D386).
+				continue
+			}
+			var res []Result
+			if s.On() {
+				var stopped bool
+				if res, stopped = a.deliver(ctx, s, al, Tries); stopped {
+					// vgwd stops. The alert keeps no result, so that the
+					// next start sends it (D386).
+					return
+				}
+			}
+			if len(res) == 0 {
+				// A record without a result shows "being sent" (D386).
+				res = []Result{{Error: "the alerts are disabled, or they have no email server and no webhook"}}
+			}
 			for _, r := range res {
 				if r.Error != "" {
 					log.Printf("alerts: %s alert %q not sent by %s after %d tries: %s", al.Event, al.Headline(), r.Channel, r.Tries, r.Error)
@@ -381,9 +482,9 @@ func channels(s *config.Alerts) []string {
 	return out
 }
 
-// deliver sends al each way, each up to tries times.
-func (a *Alerter) deliver(ctx context.Context, s *config.Alerts, al Alert, tries int) []Result {
-	var out []Result
+// deliver sends al each way, each up to tries times. stopped: ctx ended
+// before a way sent it.
+func (a *Alerter) deliver(ctx context.Context, s *config.Alerts, al Alert, tries int) (out []Result, stopped bool) {
 	for _, ch := range channels(s) {
 		r := Result{Channel: ch}
 		for r.Tries < tries {
@@ -393,7 +494,7 @@ func (a *Alerter) deliver(ctx context.Context, s *config.Alerts, al Alert, tries
 				case <-ctx.Done():
 					r.Error = "vgwd stopped"
 					out = append(out, r)
-					return out
+					return out, true
 				case <-time.After(wait):
 				}
 			}
@@ -406,14 +507,34 @@ func (a *Alerter) deliver(ctx context.Context, s *config.Alerts, al Alert, tries
 			r.Error = err.Error()
 		}
 		out = append(out, r)
+		if r.Error != "" && ctx.Err() != nil {
+			// The last try failed because vgwd stops (D386).
+			return out, true
+		}
 	}
-	return out
+	return out, false
+}
+
+// fullName is the full name of the gateway: the name it has when that
+// has a domain, else the name with the domain that the line of 127.0.1.1
+// in /etc/hosts gives (D376). The host name alone when there is none. A
+// mail server can refuse an EHLO of one name alone (D386).
+func (a *Alerter) fullName(gateway string) string {
+	if strings.Contains(gateway, ".") {
+		return gateway
+	}
+	if b, err := os.ReadFile(a.hostsPath); err == nil {
+		if f := platform.FQDNFromHosts(string(b), gateway); f != "" {
+			return f
+		}
+	}
+	return gateway
 }
 
 func (a *Alerter) send(ctx context.Context, channel string, s *config.Alerts, al Alert) error {
 	switch channel {
 	case ChannelEmail:
-		return SendEmail(ctx, s.Email, a.Trust, al)
+		return SendEmail(ctx, s.Email, a.Trust, a.fullName(al.Gateway), al)
 	case ChannelWebhook:
 		return SendWebhook(ctx, s.Webhook, a.Trust, al)
 	}
@@ -439,7 +560,7 @@ func (a *Alerter) Test(ctx context.Context, s *config.Alerts, by string) []Resul
 	id := a.st.History[len(a.st.History)-1].ID
 	a.save()
 	a.mu.Unlock()
-	res := a.deliver(ctx, s, al, 1)
+	res, _ := a.deliver(ctx, s, al, 1)
 	a.mu.Lock()
 	a.result(id, res)
 	a.mu.Unlock()

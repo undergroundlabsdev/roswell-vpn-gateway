@@ -85,6 +85,25 @@ func TestAlerts(t *testing.T) {
 	if !strings.Contains(strings.Join(missing, "\n"), "Alerts: type the password of the mail account. The gateway does not have it") {
 		t.Errorf("missing: %v", missing)
 	}
+	// The same server met another way (D293's rule, D386): another
+	// security or another trusted CA gets no stored secret either.
+	for name, change := range map[string]func(c *Config){
+		"security":   func(c *Config) { c.Alerts.Email.Security = AlertTLS; c.Alerts.Email.Port = 587 },
+		"trusted CA": func(c *Config) { c.Alerts.Email.TrustedCA = "other-ca"; c.Alerts.Webhook.TrustedCA = "other-ca" },
+	} {
+		m := c.Redact()
+		change(m)
+		missing := m.restoreFlat(c)
+		if m.Alerts.Email.Password != "" || (name == "trusted CA" && m.Alerts.Webhook.Secret != "") {
+			t.Errorf("%s: a secret went to a server met another way: %+v %+v %v", name, m.Alerts.Email, m.Alerts.Webhook, missing)
+		}
+	}
+	// The same values, also with the defaults written out: the secrets stay.
+	same := c.Redact()
+	same.Alerts.Email.Security, same.Alerts.Email.Port = AlertSTARTTLS, 587
+	if missing := same.restoreFlat(c); len(missing) != 0 {
+		t.Errorf("the same destination lost its secrets: %v", missing)
+	}
 
 	for change, want := range map[string]string{
 		"  enabled: true\n  email:":                             "ALL",

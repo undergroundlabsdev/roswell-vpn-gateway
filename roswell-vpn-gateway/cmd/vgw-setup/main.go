@@ -794,7 +794,7 @@ func (w *wizard) clock() string {
 	f := &tui.Form{Title: "Date and time", Step: stepOf(5), Widgets: []tui.Widget{
 		para("The gateway uses its clock to put dates on its certificates. Thus, the clock must be correct. Select " +
 			"the time zone. To find a time zone, type a part of the name of a city."),
-		blank(), list, blank(), how, servers[0], servers[1], servers[2], about,
+		blank(), list, blank(), how, servers[0], servers[1], servers[2], blank(), about,
 		blank(),
 		para("If the date and time below are not correct, correct them. If a time server answers, the gateway uses the time from the time server and not these values."),
 		df, tf, blank(), buttons("Back", "Next"),

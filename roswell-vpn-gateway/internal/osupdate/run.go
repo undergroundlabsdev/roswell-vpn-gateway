@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,13 +26,26 @@ type Machine struct {
 	// Reboot restarts the machine.
 	Reboot func() error
 	Now    func() time.Time
+	// Wait waits for d, or until ctx ends. Nil: a timer.
+	Wait func(ctx context.Context, d time.Duration) error
 }
 
 // outputLines is how many of apt's last lines a run keeps.
 const outputLines = 20
 
-// installTimeout is the longest an upgrade may take.
-const installTimeout = 90 * time.Minute
+// slowInstall: an installation that takes longer is said in the run. Nothing
+// stops it (D386): apt and dpkg stopped half way can leave packages half
+// installed, which is worse than a slow update.
+const slowInstall = 90 * time.Minute
+
+// The lock of the package lists: vgwd's own refresh (Check Now, the daily
+// count) can hold it when a run starts. The run tries again this many
+// times, with this time between two tries (D386); vgwd's refresh stops
+// after 3 minutes.
+const (
+	listsLockTries = 10
+	listsLockWait  = 30 * time.Second
+)
 
 // aptEnv: apt and dpkg ask nothing and show no pager, and services that a
 // package restarts are restarted without a question.
@@ -72,6 +86,11 @@ func Execute(ctx context.Context, m Machine) error {
 	r.Phase, r.Start = PhaseRunning, m.Now().Unix()
 	if err := SaveRun(m.StateDir, r); err != nil {
 		return err
+	}
+	// D386: output.log has apt's output of this run; that of the run before
+	// is in output.log.1. The log does not grow with each run.
+	if err := os.Rename(path(m.StateDir, LogFile), path(m.StateDir, LogFile)+".1"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Println("The log of the run before could not be kept: " + err.Error())
 	}
 	fmt.Printf("Installs the %s updates, asked by %s.\n", kindWord(r.Kind), whoOf(r))
 	err = install(ctx, m, r)
@@ -130,8 +149,7 @@ func whoOf(r *Run) string {
 
 // install refreshes the lists, finds what to install, and installs it.
 func install(ctx context.Context, m Machine, r *Run) error {
-	out, err := m.Exec(ctx, aptEnv, "apt-get", "update", "-q")
-	keepOutput(m, r, out)
+	out, err := refresh(ctx, m, r)
 	if err != nil {
 		return fmt.Errorf("the package lists could not be refreshed: %s", lastLine(out, err))
 	}
@@ -150,16 +168,50 @@ func install(ctx context.Context, m Machine, r *Run) error {
 	if err := SaveRun(m.StateDir, r); err != nil {
 		return err
 	}
-	c, cancel := context.WithTimeout(ctx, installTimeout)
-	defer cancel()
+	// D386: no time limit, and not stopped with ctx: a program that
+	// Exec runs is killed when its context ends, and dpkg must not stop
+	// half way.
+	began := m.Now()
 	args := append([]string{"-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "DPkg::Lock::Timeout=600"}, kindArgs(r.Kind)...)
-	out, err = m.Exec(c, aptEnv, "apt-get", append(args, "upgrade", "--with-new-pkgs")...)
+	out, err = m.Exec(context.WithoutCancel(ctx), aptEnv, "apt-get", append(args, "upgrade", "--with-new-pkgs")...)
 	keepOutput(m, r, out)
+	if m.Now().Sub(began) > slowInstall {
+		r.Note = "The installation took more than 90 minutes. Look at journalctl -u " + Unit
+	}
 	if err != nil {
 		return fmt.Errorf("apt could not install the updates: %s", lastLine(out, err))
 	}
 	r.Installed = plan
 	return nil
+}
+
+// refresh runs apt-get update. When another apt holds the lock of the
+// lists (vgwd's own refresh), it waits and tries again (D386).
+func refresh(ctx context.Context, m Machine, r *Run) ([]byte, error) {
+	wait := m.Wait
+	if wait == nil {
+		wait = func(ctx context.Context, d time.Duration) error {
+			t := time.NewTimer(d)
+			defer t.Stop()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-t.C:
+				return nil
+			}
+		}
+	}
+	for try := 1; ; try++ {
+		out, err := m.Exec(ctx, aptEnv, "apt-get", "update", "-q")
+		keepOutput(m, r, out)
+		if err == nil || try == listsLockTries || !strings.Contains(string(out), "Could not get lock") {
+			return out, err
+		}
+		fmt.Printf("Another program refreshes the package lists. The update tries again in %s.\n", listsLockWait)
+		if werr := wait(ctx, listsLockWait); werr != nil {
+			return out, err
+		}
+	}
 }
 
 // planned reads a simulation: "Inst name [old] (new origin ...)".
@@ -191,7 +243,9 @@ func keepOutput(m Machine, r *Run, out []byte) {
 	}
 	var lines []string
 	for _, l := range strings.Split(strings.ReplaceAll(string(out), "\r", "\n"), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		// dpkg's progress is left out (D386); its last line, with the
+		// number of files, stays.
+		if l = strings.TrimSpace(l); l != "" && !(strings.HasPrefix(l, "(Reading database") && !strings.HasSuffix(l, ")")) {
 			lines = append(lines, l)
 		}
 	}

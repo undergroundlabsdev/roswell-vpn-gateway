@@ -19,8 +19,10 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -408,5 +410,20 @@ func updateMachine(stateDir string) osupdate.Machine {
 			os.Stdout.Write(out)
 			return out, err
 		},
-		Reboot: func() error { return exec.Command("systemctl", "reboot").Run() }}
+		Reboot: func() error { return askRestart(exec.Command("systemctl", rebootArgs...).Run) }}
 }
+
+// askRestart asks for the restart in the update window. systemd stops the
+// service at once when the machine goes down, with SIGTERM: from here the
+// service takes no notice of it, and ends with 0 by itself a moment later,
+// so that its journal does not say "Failed with result 'signal'" for a run
+// that went well (D386). The run is saved before.
+func askRestart(ask func() error) error {
+	signal.Ignore(syscall.SIGTERM)
+	return ask()
+}
+
+// rebootArgs: the restart in the update window is asked for and not waited
+// for, so that the update service ends by itself before systemd stops it
+// (D386: its journal said "Failed with result 'signal'").
+var rebootArgs = []string{"reboot", "--no-block"}

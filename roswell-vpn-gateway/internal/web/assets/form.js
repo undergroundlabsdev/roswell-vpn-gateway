@@ -289,6 +289,35 @@ toggles(document);
   schedule();
 })();
 
+// A page that shows a task in progress (the Updates tab while the lists
+// refresh or an update runs) loads itself again (D386). It waits while a
+// field of the page has the focus or was changed, so that nothing typed is
+// lost, and it asks for the address as it is now (with its sub-tab) and
+// never sends a form again.
+(function () {
+  var mark = document.querySelector("[data-reload-every]");
+  if (!mark) { return; }
+  var seconds = parseInt(mark.getAttribute("data-reload-every"), 10) || 0;
+  if (seconds <= 0) { return; }
+  function changed(field) {
+    if (field.type === "checkbox" || field.type === "radio") { return field.checked !== field.defaultChecked; }
+    if (field.tagName === "SELECT") {
+      return Array.prototype.some.call(field.options, function (o) { return o.selected !== o.defaultSelected; });
+    }
+    if (field.type === "hidden" || field.type === "submit" || field.type === "button") { return false; }
+    return field.value !== field.defaultValue;
+  }
+  function busy() {
+    var active = document.activeElement;
+    if (active && active.form && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) { return true; }
+    return Array.prototype.some.call(document.querySelectorAll("form input, form select, form textarea"), changed);
+  }
+  setTimeout(function tick() {
+    if (busy()) { setTimeout(tick, 5000); return; }
+    window.location.replace(window.location.href.replace(/#.*$/, ""));
+  }, seconds * 1000);
+})();
+
 // The sub-tabs of a page (D380, D381) show one part of it without asking
 // the gateway: every part is in the page all the time, so nothing typed is
 // lost, and Save sends every part. The address and the form's target
@@ -324,8 +353,14 @@ document.addEventListener("click", function (event) {
 // email address, for example) can be on a part that is not open. The
 // browser cannot show a hidden field, and Save then does nothing that the
 // admin can see. Thus the part of the first such field opens, and the
-// browser then shows the field with its message.
+// browser then shows the field with its message. The browser sends the
+// event for every refused field, in order, and then shows the first: only
+// the first event of a Save counts (D386).
+var invalidSeen = false;
 document.addEventListener("invalid", function (event) {
+  if (invalidSeen) { return; }
+  invalidSeen = true;
+  setTimeout(function () { invalidSeen = false; }, 0);
   var field = event.target;
   if (!field.closest || field.closest("[hidden]") === null) { return; }
   var part = field.closest("[data-subpanel][hidden]");

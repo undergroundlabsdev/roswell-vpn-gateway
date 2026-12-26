@@ -157,8 +157,8 @@ func TestUpdateAndPowerGoThroughSystemd(t *testing.T) {
 	if err := l.StartUpdate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if l.UpdateActive(ctx) {
-		t.Fatal("inactive is active")
+	if on, err := l.UpdateActive(ctx); on || err != nil {
+		t.Fatalf("inactive is active: %v %v", on, err)
 	}
 	if err := l.Power(ctx, "restart"); err != nil {
 		t.Fatal(err)
@@ -172,5 +172,34 @@ func TestUpdateAndPowerGoThroughSystemd(t *testing.T) {
 	want := "systemctl start --no-block roswell-update.service\nsystemctl is-active roswell-update.service\nsystemctl reboot\nsystemctl poweroff"
 	if strings.Join(ran, "\n") != want {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+}
+
+// D386: when systemctl gives no clear answer (vgwd stops and its context
+// ends, or systemd is busy), the state of the update service is not known.
+// It is not "stopped": vgwd would then mark a run that continues as failed.
+func TestUpdateActiveWithoutAClearAnswer(t *testing.T) {
+	for _, c := range []struct {
+		out   string
+		err   error
+		on    bool
+		known bool
+	}{
+		{"active\n", nil, true, true},
+		{"activating\n", errors.New("exit status 3"), true, true},
+		{"deactivating\n", errors.New("exit status 3"), true, true},
+		{"inactive\n", errors.New("exit status 3"), false, true},
+		{"failed\n", errors.New("exit status 3"), false, true},
+		{"", context.Canceled, false, false},
+		{"", errors.New("signal: killed"), false, false},
+		{"Failed to connect to bus: Connection refused\n", errors.New("exit status 1"), false, false},
+	} {
+		l := &Linux{SysRoot: t.TempDir(), run: func(context.Context, string, ...string) ([]byte, error) {
+			return []byte(c.out), c.err
+		}}
+		on, err := l.UpdateActive(context.Background())
+		if on != c.on || (err == nil) != c.known {
+			t.Errorf("%q %v: active %v, error %v; want active %v, known %v", c.out, c.err, on, err, c.on, c.known)
+		}
 	}
 }

@@ -60,7 +60,7 @@ func TestKeyReport(t *testing.T) {
 		{`[{"name":"admin","role":"superuser",` + with + `},{"name":"ro","role":"read-only","ssh_keys":[]}]`,
 			[]string{"Each superuser who can log in over SSH has a key"}, []string{"These superusers have no key", "ro"}},
 		{`[{"name":"admin","role":"superuser",` + with + `},{"name":"gf","role":"superuser","ssh":true,"ssh_keys":[]},{"name":"tina","role":"superuser","ssh":true,"ssh_keys":[]}]`,
-			[]string{"so they cannot use SSH: gf, tina.", "vgw admin key add gf", "click your name at the bottom of the menu"}, []string{"admin,", "Each superuser"}},
+			[]string{"so they cannot use SSH: gf, tina.", "vgw admin key add gf", "System, Users, select the name, then the tab SSH Keys"}, []string{"admin,", "Each superuser"}},
 		{`[{"name":"dora@lab.test","role":"superuser","ssh":false,"ssh_keys":[]}]`,
 			[]string{"These accounts can never log in over SSH, because no Linux account can have their name: dora@lab.test"}, []string{"key add", "Each superuser"}},
 		{`[{"name":"admin","role":"superuser","no_password":true,"ssh":true,"ssh_keys":[]}]`,

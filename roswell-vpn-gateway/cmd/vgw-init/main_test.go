@@ -11,8 +11,11 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -183,5 +186,24 @@ func TestUpdateNeedsRoot(t *testing.T) {
 	}
 	if !strings.Contains(usageText, "\n  update ") {
 		t.Error("the usage text does not name update")
+	}
+}
+
+// The restart in the update window does not wait for the machine to stop:
+// systemd stopped the update service with a signal, and its journal said
+// "Failed with result 'signal'" for a run that went well (lab test of D386).
+func TestTheUpdateRestartDoesNotWait(t *testing.T) {
+	if strings.Join(rebootArgs, " ") != "reboot --no-block" {
+		t.Errorf("systemctl %v", rebootArgs)
+	}
+	// systemd stops the service at once when the machine goes down: from
+	// the moment it asks for the restart, the service takes no notice of
+	// SIGTERM and ends with 0 by itself (seen again in the lab: "--no-block"
+	// alone was not enough). A SIGTERM here would end the test binary.
+	defer signal.Reset(syscall.SIGTERM)
+	err := askRestart(func() error { return syscall.Kill(os.Getpid(), syscall.SIGTERM) })
+	time.Sleep(200 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -81,6 +81,63 @@ func TestMonitoredVPNAlerts(t *testing.T) {
 	}
 }
 
+// The alert "up" can wait: Raise holds it while the alert "down" of the same
+// VPN Connection is less than 5 minutes old, and the next looks raise it
+// again. Each of them says how long the VPN Connection was down, from the
+// first look that saw it down to the first that saw it up (found in the lab
+// test of D375, fixed in D386). A short drop after it, which does not count
+// as down, does not take its place.
+func TestAnUpThatWaitsSaysHowLongItWasDown(t *testing.T) {
+	start := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+	run := &config.Config{VPNConnections: []config.VPNConnection{{Name: "a", Monitored: true}}}
+	down := []engine.TunnelStatus{{Name: "a", State: engine.StateDown}}
+	up := []engine.TunnelStatus{{Name: "a", State: engine.StateUp}}
+	w := newAlertWatch(start)
+	w.vpnAlerts("gw1", run, down, start)
+	w.vpnAlerts("gw1", run, down, start.Add(StartGrace))
+	back := start.Add(StartGrace + 3*time.Minute)
+	want := "It was down for 6 minutes, from " + when(start) + " to " + when(back) + "."
+	for _, look := range []time.Duration{0, AlertEvery, 2 * time.Minute, 5 * time.Minute} {
+		got, _ := w.vpnAlerts("gw1", run, up, back.Add(look))
+		if len(got) != 1 || got[0].State != alerts.StateUp || !strings.Contains(got[0].Text, want) {
+			t.Errorf("up, %v after it came back: %+v", look, got)
+		}
+	}
+	// A drop of 30 seconds, then up again: the text still names the outage.
+	w.vpnAlerts("gw1", run, down, back.Add(6*time.Minute))
+	got, _ := w.vpnAlerts("gw1", run, up, back.Add(6*time.Minute+30*time.Second))
+	if len(got) != 1 || !strings.Contains(got[0].Text, want) {
+		t.Errorf("after a short drop: %+v", got)
+	}
+	// A new outage that counts takes its place.
+	again := back.Add(10 * time.Minute)
+	w.vpnAlerts("gw1", run, down, again)
+	w.vpnAlerts("gw1", run, down, again.Add(DownAfter))
+	got, _ = w.vpnAlerts("gw1", run, up, again.Add(2*time.Minute))
+	if len(got) != 1 || !strings.Contains(got[0].Text, "It was down for 2 minutes, from "+when(again)) {
+		t.Errorf("a second outage: %+v", got)
+	}
+}
+
+// The same for the other member of a cluster.
+func TestAMemberThatAnswersAgainSaysForHowLong(t *testing.T) {
+	start := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+	w := newAlertWatch(start)
+	down := peerAnswer{clustered: true, name: "gw2", known: true}
+	up := down
+	up.ok = true
+	from := start.Add(StartGrace)
+	w.memberAlert("gw1", down, from)
+	w.memberAlert("gw1", down, from.Add(DownAfter))
+	back := from.Add(4 * time.Minute)
+	want := "It did not answer for 4 minutes, from " + when(from) + " to " + when(back) + "."
+	for _, look := range []time.Duration{0, AlertEvery, 5 * time.Minute} {
+		if a := w.memberAlert("gw1", up, back.Add(look)); a == nil || a.State != alerts.StateUp || !strings.Contains(a.Text, want) {
+			t.Errorf("up, %v after it answered again: %+v", look, a)
+		}
+	}
+}
+
 // The other member of a cluster that does not answer for DownAfter is down;
 // it answers again: up. Without a cluster nothing is said.
 func TestClusterMemberAlerts(t *testing.T) {

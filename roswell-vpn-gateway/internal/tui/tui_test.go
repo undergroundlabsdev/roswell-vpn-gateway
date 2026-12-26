@@ -206,3 +206,26 @@ func TestBackground(t *testing.T) {
 		t.Fatalf("%b", st)
 	}
 }
+
+// A field that a choice shows or hides does not move the others: the label
+// column is as wide with it hidden as shown (seen on the Date and time
+// screen of the setup wizard, D386).
+func TestTheLabelColumnDoesNotMove(t *testing.T) {
+	how := &Choice{Label: "Time servers", Options: []string{"ntp.org", "These time servers", "Off"}}
+	extra := &Field{Label: "Secondary time server", Hide: Hide{Hidden: true}}
+	f := &Form{Widgets: []Widget{how, extra}}
+	col := func() int {
+		for _, line := range strings.Split(f.Render(80, 24).String(), "\n") {
+			if i := strings.Index(line, "ntp.org"); i >= 0 {
+				return i
+			}
+		}
+		t.Fatalf("no choice drawn:\n%s", f.Render(80, 24))
+		return 0
+	}
+	hidden := col()
+	extra.Hidden = false
+	if shown := col(); shown != hidden {
+		t.Errorf("the choice is at column %d with the field hidden, %d with it shown", hidden, shown)
+	}
+}

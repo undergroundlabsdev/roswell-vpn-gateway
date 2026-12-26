@@ -12,7 +12,7 @@
 {{template "top" .}}
 {{template "mainttabs" .}}
 {{with .Maint}}
-{{if .Refresh}}<meta http-equiv="refresh" content="15">{{end}}
+{{if .Refresh}}<span hidden data-reload-every="15"></span>{{end}}
 <p class="lead">The gateway runs Debian 13 with the packages of the product. Updates of these packages contain the fixes of strongSwan, OpenSSL, the routing daemon and the kernel. The gateway looks for updates one time each day.</p>
 {{if $.Over.Other}}<p class="note">This tab shows the updates of <strong>{{$.Over.OwnName}}</strong>, the gateway that you are logged in to. The part "In the cluster" shows {{$.Over.Other.Name}}.</p>{{end}}
 {{$sub := $.Sub}}{{if ne $sub "schedule"}}{{$sub = "status"}}{{end}}
@@ -46,7 +46,7 @@
   <div class="card">
     <h2>Install Updates</h2>
     <p class="note warn">The gateway installs all waiting updates now. An update of strongSwan, OpenSSL or the routing daemon restarts it: tunnels and routing sessions can stop for a short time. The gateway does not restart itself after these updates.{{if .Peer}} In the cluster, {{.Peer.Name}} installs its updates after this gateway is back and its tunnels are up.{{end}}</p>
-    <label class="check"><input type="checkbox" name="confirm" value="1" required><span>Install the updates on {{$.Over.OwnName}} now.</span></label>
+    <label class="check"><input type="checkbox" name="confirm" value="1" data-seg-yes><span>Install the updates on {{$.Over.OwnName}} now.</span></label>
     <label for="password">Password of your account</label>
     <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" required>
     <div class="actions"><button type="submit" name="do" value="install">Install Updates</button></div>

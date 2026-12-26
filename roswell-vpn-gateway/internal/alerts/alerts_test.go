@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -85,7 +86,7 @@ func TestTheMessage(t *testing.T) {
 	if s := a.Subject(); s != "[Roswell gw1] VPN Connection site-b is down" {
 		t.Errorf("subject %q", s)
 	}
-	m := string(a.Mail("gateway@lab.test", []string{"noc@lab.test", "ops@lab.test"}))
+	m := string(a.Mail("gw1.lab.test", "gateway@lab.test", []string{"noc@lab.test", "ops@lab.test"}))
 	for _, w := range []string{"From: gateway@lab.test\r\n", "To: noc@lab.test, ops@lab.test\r\n", "Subject: [Roswell gw1] VPN Connection site-b is down\r\n",
 		"Content-Type: text/plain; charset=utf-8\r\n", "Date: Wed, 23 Dec 2026 14:05:00 +0000\r\n", "Message-ID: <", "\r\n\r\nVPN Connection site-b is down.",
 		"Gateway: gw1", "Event:   vpn", "Object:  site-b", "State:   down", "Time:    2026-12-23 14:05:00 UTC"} {
@@ -98,7 +99,7 @@ func TestTheMessage(t *testing.T) {
 	if s := a.Subject(); strings.ContainsAny(s, "\r\n") {
 		t.Errorf("subject %q", s)
 	}
-	if m := string(a.Mail("gateway@lab.test", []string{"noc@lab.test"})); strings.Contains(m, "\r\nBcc:") {
+	if m := string(a.Mail("gw1.lab.test", "gateway@lab.test", []string{"noc@lab.test"})); strings.Contains(m, "\r\nBcc:") {
 		t.Errorf("a header was added:\n%s", m)
 	}
 }
@@ -162,7 +163,9 @@ type smtpServer struct {
 	tls       *tls.Config
 	noTLS     bool // offers no STARTTLS
 	implicit  bool // TLS from the start
+	quitFails bool // answers QUIT with an error, after it took the mail
 	mu        sync.Mutex
+	hello     string
 	auth      string
 	from      string
 	rcpt      []string
@@ -196,6 +199,9 @@ func (s *smtpServer) conn(c net.Conn) {
 		cmd := strings.ToUpper(strings.Fields(ln + " x")[0])
 		switch cmd {
 		case "EHLO", "HELO":
+			s.mu.Lock()
+			s.hello = ln
+			s.mu.Unlock()
 			ext := []string{"250-test"}
 			if !secure && !s.noTLS {
 				ext = append(ext, "250-STARTTLS")
@@ -235,6 +241,10 @@ func (s *smtpServer) conn(c net.Conn) {
 			s.mu.Unlock()
 			_ = tp.PrintfLine("250 queued")
 		case "QUIT":
+			if s.quitFails {
+				_ = tp.PrintfLine("421 gone")
+				return
+			}
 			_ = tp.PrintfLine("221 bye")
 			return
 		default:
@@ -271,7 +281,7 @@ func TestEmail(t *testing.T) {
 	s, p := newSMTP(t, false, false)
 	e := &config.AlertEmail{Server: "127.0.0.1", Port: s.port(), TrustedCA: "mail-ca", User: "roswell", Password: "the-password",
 		From: "gateway@lab.test", To: []string{"noc@lab.test", "ops@lab.test"}}
-	if err := SendEmail(ctx, e, trustOnly("mail-ca", p), downAlert()); err != nil {
+	if err := SendEmail(ctx, e, trustOnly("mail-ca", p), "gw1.lab.test", downAlert()); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
@@ -284,7 +294,7 @@ func TestEmail(t *testing.T) {
 	s2, p2 := newSMTP(t, true, false)
 	e2 := *e
 	e2.Port = s2.port()
-	if err := SendEmail(ctx, &e2, trustOnly("mail-ca", p2), downAlert()); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
+	if err := SendEmail(ctx, &e2, trustOnly("mail-ca", p2), "gw1.lab.test", downAlert()); err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Errorf("no STARTTLS: %v", err)
 	}
 	s2.mu.Lock()
@@ -296,13 +306,13 @@ func TestEmail(t *testing.T) {
 	s3, p3 := newSMTP(t, false, true)
 	e3 := *e
 	e3.Port, e3.Security = s3.port(), config.AlertTLS
-	if err := SendEmail(ctx, &e3, trustOnly("mail-ca", p3), downAlert()); err != nil || s3.got() == "" {
+	if err := SendEmail(ctx, &e3, trustOnly("mail-ca", p3), "gw1.lab.test", downAlert()); err != nil || s3.got() == "" {
 		t.Errorf("TLS: %v", err)
 	}
 	// Without TLS and without a login, to a relay of the network.
 	s4, _ := newSMTP(t, true, false)
 	e4 := &config.AlertEmail{Server: "127.0.0.1", Port: s4.port(), Security: config.AlertNoTLS, From: "gateway@lab.test", To: []string{"noc@lab.test"}}
-	if err := SendEmail(ctx, e4, nil, downAlert()); err != nil || s4.got() == "" {
+	if err := SendEmail(ctx, e4, nil, "gw1.lab.test", downAlert()); err != nil || s4.got() == "" {
 		t.Errorf("no TLS: %v", err)
 	}
 	// Nobody answers: an error in time, not a wait.
@@ -311,22 +321,24 @@ func TestEmail(t *testing.T) {
 	ln.Close()
 	e5 := *e4
 	e5.Port = port
-	if err := SendEmail(ctx, &e5, nil, downAlert()); err == nil {
+	if err := SendEmail(ctx, &e5, nil, "gw1.lab.test", downAlert()); err == nil {
 		t.Error("no server, no error")
 	}
 }
 
 // fakeSend records what would be sent and fails while told to.
 type fakeSend struct {
-	mu   sync.Mutex
-	sent []Alert
-	fail int // the next tries that fail
-	ch   chan struct{}
+	mu    sync.Mutex
+	sent  []Alert
+	fail  int // the next tries that fail
+	tries int // all tries
+	ch    chan struct{}
 }
 
 func (f *fakeSend) send(_ context.Context, channel string, _ *config.Alerts, a Alert) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.tries++
 	if f.fail > 0 {
 		f.fail--
 		return errors.New("connection refused")
@@ -519,5 +531,239 @@ func TestAnAlertBeforeTheSettingsWaits(t *testing.T) {
 	a.SetSettings(onSettings)
 	if st := a.Status(); len(st) != 1 {
 		t.Errorf("held while off: %+v", st)
+	}
+}
+
+// A server that took the mail (250 after DATA) has it: an error of QUIT
+// after it does not make the gateway send the mail again (D386).
+func TestAnEmailThatTheServerTookIsSent(t *testing.T) {
+	s, p := newSMTP(t, false, false)
+	s.quitFails = true
+	e := &config.AlertEmail{Server: "127.0.0.1", Port: s.port(), TrustedCA: "mail-ca", From: "gateway@lab.test", To: []string{"noc@lab.test"}}
+	if err := SendEmail(context.Background(), e, trustOnly("mail-ca", p), "gw1.lab.test", downAlert()); err != nil || s.got() == "" {
+		t.Errorf("the server took the mail, but: %v", err)
+	}
+}
+
+// An alert that vgwd did not send before it stopped is sent after the
+// next start, when it is recent; an older one gets a result that says
+// so, and is not "being sent" for ever (D386).
+func TestAlertsNotSentBeforeAStopAreSentAfterTheStart(t *testing.T) {
+	dir := t.TempDir()
+	now := at
+	a, _ := testAlerter(t, dir, &now)
+	a.Raise(Alert{Event: config.AlertVPN, Object: "old", State: StateDown, Text: "old is down."})
+	now = now.Add(2 * time.Hour)
+	a.Raise(Alert{Event: config.AlertVPN, Object: "new", State: StateDown, Text: "new is down."})
+	// vgwd stops before Run took them.
+	b, f := testAlerter(t, dir, &now)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.Run(ctx)
+	waitFor(t, func() bool {
+		st := b.Status()
+		return len(st) == 2 && len(st[0].Results) > 0 && len(st[1].Results) > 0
+	})
+	if f.count() != 1 || f.sent[0].Object != "new" {
+		t.Errorf("sent %+v", f.sent)
+	}
+	st := b.Status()
+	if r := st[0].Results[0]; st[0].Object != "new" || r.Error != "" {
+		t.Errorf("new: %+v", st[0])
+	}
+	if r := st[1].Results[0]; st[1].Object != "old" || !strings.Contains(r.Error, "vgwd stopped before it sent this alert") {
+		t.Errorf("old: %+v", st[1])
+	}
+}
+
+// vgwd stops while an alert waits for its next try: the alert has no
+// result, and the next start sends it (D386).
+func TestAnAlertInARetryWaitIsSentAfterTheStart(t *testing.T) {
+	dir := t.TempDir()
+	now := at
+	a, f := testAlerter(t, dir, &now)
+	a.waits = []time.Duration{time.Hour}
+	f.fail = 10
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	a.Raise(downAlert())
+	waitFor(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.tries == 1 })
+	cancel()
+	<-done
+	if st := a.Status(); len(st) != 1 || len(st[0].Results) != 0 {
+		t.Fatalf("status after the stop: %+v", st)
+	}
+	b, f2 := testAlerter(t, dir, &now)
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	go b.Run(ctx2)
+	waitFor(t, func() bool { return f2.count() == 1 })
+	waitFor(t, func() bool {
+		st := b.Status()
+		return len(st) == 1 && len(st[0].Results) == 1 && st[0].Results[0].Error == ""
+	})
+}
+
+// Settings that send nothing when Run takes an alert give the alert a
+// result: it is not "being sent" for ever (D386).
+func TestAnAlertWithoutSettingsGetsAResult(t *testing.T) {
+	now := at
+	a, f := testAlerter(t, t.TempDir(), &now)
+	a.Raise(downAlert())
+	a.SetSettings(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go a.Run(ctx)
+	waitFor(t, func() bool { st := a.Status(); return len(st) == 1 && len(st[0].Results) == 1 })
+	if r := a.Status()[0].Results[0]; r.Error == "" || f.count() != 0 {
+		t.Errorf("%+v, sent %d", r, f.count())
+	}
+}
+
+// An id whose record is no longer in the history (only MaxHistory are
+// kept) sends nothing: not an empty alert (D386).
+func TestAnIdWithoutARecordSendsNothing(t *testing.T) {
+	now := at
+	a, f := testAlerter(t, t.TempDir(), &now)
+	a.queue <- 999
+	a.Raise(downAlert())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go a.Run(ctx)
+	waitFor(t, func() bool { st := a.Status(); return len(st) == 1 && len(st[0].Results) == 1 })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.sent) != 1 || f.sent[0].Event != config.AlertVPN {
+		t.Errorf("sent %+v", f.sent)
+	}
+}
+
+// An alert that is said once (a scheduled update that failed) and that
+// the storm limit or a full queue holds is sent later: vgwd raises it
+// only once (D386).
+func TestAHeldOnceAlertIsSentLater(t *testing.T) {
+	now := at
+	a, _ := testAlerter(t, t.TempDir(), &now)
+	for i := 0; i < StormMax; i++ {
+		a.Raise(Alert{Event: config.AlertVPN, Object: fmt.Sprintf("vpn-%d", i), State: StateDown, Text: "down"})
+	}
+	failed := Alert{Event: config.AlertUpdateFailed, Object: "2026-12-23T03:00:00Z", State: StateFailed, Text: "failed"}
+	if a.Raise(failed) {
+		t.Fatal("sent above the storm limit")
+	}
+	a.SetSettings(onSettings) // the next look of vgwd, in the same window
+	has := func() bool {
+		for _, r := range a.Status() {
+			if r.Event == config.AlertUpdateFailed {
+				return true
+			}
+		}
+		return false
+	}
+	if has() {
+		t.Fatal("sent in the same window")
+	}
+	now = now.Add(StormWindow)
+	a.SetSettings(onSettings)
+	if !has() {
+		t.Error("the held alert is not sent after the window")
+	}
+	a.SetSettings(onSettings)
+	n := 0
+	for _, r := range a.Status() {
+		if r.Event == config.AlertUpdateFailed {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("sent %d times", n)
+	}
+
+	// A full queue holds it too, and it gets no result "too many".
+	b, _ := testAlerter(t, t.TempDir(), &now)
+	b.queue = make(chan int, 1)
+	b.Raise(downAlert())
+	if b.Raise(failed) {
+		t.Fatal("queued in a full queue")
+	}
+	for _, r := range b.Status() {
+		if r.Event == config.AlertUpdateFailed {
+			t.Fatalf("recorded with a full queue: %+v", r)
+		}
+	}
+	<-b.queue
+	b.SetSettings(onSettings)
+	if st := b.Status(); len(st) != 2 || st[0].Event != config.AlertUpdateFailed || len(st[0].Results) != 0 {
+		t.Errorf("not sent when the queue had space: %+v", st)
+	}
+}
+
+// The error of a webhook does not contain its URL: the path of a webhook
+// of Slack or Teams is its key, and the error goes to the log and the
+// status (D386).
+func TestAWebhookErrorDoesNotShowTheURL(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := ln.Addr().String()
+	ln.Close()
+	w := &config.AlertWebhook{URL: "https://" + addr + "/services/T0/B0/the-key-of-the-hook"}
+	err := SendWebhook(context.Background(), w, nil, downAlert())
+	if err == nil || strings.Contains(err.Error(), "the-key-of-the-hook") {
+		t.Errorf("%v", err)
+	}
+}
+
+// A file of the alerts that does not parse is replaced, with a line in
+// the log (D386).
+func TestABrokenFileOfTheAlertsIsLogged(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	New(dir, nil)
+	if !strings.Contains(buf.String(), FileName) {
+		t.Errorf("log: %q", buf.String())
+	}
+}
+
+// The gateway names itself by its full name (host name and domain, as
+// /etc/hosts gives it, D376) in EHLO and in the Message-ID; a name without
+// a domain gives localhost and roswell.invalid, as before (D386).
+func TestEmailGivesTheFullNameOfTheGateway(t *testing.T) {
+	dir := t.TempDir()
+	hosts := filepath.Join(dir, "hosts")
+	if err := os.WriteFile(hosts, []byte("127.0.0.1\tlocalhost\n127.0.1.1\tgw1.lab.test\tgw1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New(dir, func() string { return "gw1" })
+	a.hostsPath = hosts
+	if got := a.fullName("gw1"); got != "gw1.lab.test" {
+		t.Errorf("full name %q", got)
+	}
+	if got := a.fullName("vpn.example.net"); got != "vpn.example.net" {
+		t.Errorf("a name with a domain: %q", got)
+	}
+	_ = os.WriteFile(hosts, []byte("127.0.0.1\tlocalhost\n127.0.1.1\tgw1\n"), 0o644)
+	if got := a.fullName("gw1"); got != "gw1" {
+		t.Errorf("no domain: %q", got)
+	}
+	for host, want := range map[string]string{"gw1.lab.test": "gw1.lab.test", "gw1": ""} {
+		s, p := newSMTP(t, false, false)
+		e := &config.AlertEmail{Server: "127.0.0.1", Port: s.port(), TrustedCA: "mail-ca", From: "gateway@lab.test", To: []string{"noc@lab.test"}}
+		if err := SendEmail(context.Background(), e, trustOnly("mail-ca", p), host, downAlert()); err != nil {
+			t.Fatal(err)
+		}
+		hello, id := "EHLO "+want, "@"+want+">"
+		if want == "" {
+			hello, id = "EHLO localhost", "@roswell.invalid>"
+		}
+		s.mu.Lock()
+		if s.hello != hello || !strings.Contains(s.data, id) {
+			t.Errorf("%s: %q, mail:\n%s", host, s.hello, s.data)
+		}
+		s.mu.Unlock()
 	}
 }

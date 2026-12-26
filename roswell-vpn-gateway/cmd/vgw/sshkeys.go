@@ -113,7 +113,7 @@ func keyReport(list []sshAccount) string {
 	}
 	if len(without) > 0 {
 		fmt.Fprintf(&b, "SSH accepts a public key and no password. These superusers have no key, so they cannot use SSH: %s.\n", strings.Join(without, ", "))
-		fmt.Fprintf(&b, "  Add a key in the web interface (click your name at the bottom of the menu, then SSH keys), or here on the gateway:\n    vgw admin key add %s\n", without[0])
+		fmt.Fprintf(&b, "  Add a key in the web interface (System, Users, select the name, then the tab SSH Keys), or here on the gateway:\n    vgw admin key add %s\n", without[0])
 		fmt.Fprintf(&b, "  The web interface, the console and sudo accept the same password as before.\n")
 	} else if supers > len(never) {
 		fmt.Fprintln(&b, "SSH accepts a public key and no password. Each superuser who can log in over SSH has a key.")

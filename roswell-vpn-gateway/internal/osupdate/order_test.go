@@ -116,6 +116,16 @@ func TestScheduledInACluster(t *testing.T) {
 		// A member of a release without scheduled updates says nothing of
 		// them: the one that does installs by itself.
 		{"the other member does not know", false, &Peer{Name: "gw1", Seen: now.Add(-10 * time.Second)}, now, "start", ""},
+		// D386: the set time is in each member's own time zone. The run of
+		// the first member for the same set time counts when its time zone
+		// is another one.
+		{"the first, 3 hours east, is back", false, peer(&Run{ID: 7, Trigger: TriggerSchedule, Slot: slot.Add(-3 * time.Hour).Unix(), Phase: PhaseDone, End: slot.Add(-150 * time.Minute).Unix(), TunnelsUp: 1}), now, "start", "after gw1"},
+		{"the first, 1 hour west, is back", false, &Peer{Name: "gw1", Seen: slot.Add(100 * time.Minute), Knows: true,
+			Run: &Run{ID: 7, Trigger: TriggerSchedule, Slot: slot.Add(time.Hour).Unix(), Phase: PhaseDone, End: slot.Add(90 * time.Minute).Unix(), TunnelsUp: 1}}, slot.Add(100 * time.Minute), "start", "after gw1"},
+		{"the first, 1 hour west, installs", false, &Peer{Name: "gw1", Seen: slot.Add(70 * time.Minute), Knows: true,
+			Run: &Run{ID: 7, Trigger: TriggerSchedule, Slot: slot.Add(time.Hour).Unix(), Phase: PhaseRunning}}, slot.Add(70 * time.Minute), "wait", "waits for gw1"},
+		{"the first, 1 hour west, failed", false, &Peer{Name: "gw1", Seen: slot.Add(70 * time.Minute), Knows: true,
+			Run: &Run{ID: 7, Trigger: TriggerSchedule, Slot: slot.Add(time.Hour).Unix(), Phase: PhaseFailed}}, slot.Add(70 * time.Minute), "skip", "The update of gw1 failed"},
 	} {
 		in := Input{Now: c.now, Schedule: u, Clustered: true, First: c.first, Peer: c.peer}
 		got := Scheduled(in)
@@ -196,8 +206,17 @@ func TestOneMemberAtATime(t *testing.T) {
 	}
 	// What a member that does not answer said long ago is not believed.
 	gone := &Peer{Name: "gw1", Seen: now.Add(-time.Hour), Knows: true, Run: &Run{Phase: PhaseRunning}}
-	if err := CanStart(now, &Run{Phase: PhaseDone}, gone); err != nil {
+	if err := CanStart(now, &Run{Phase: PhaseDone, TunnelsUp: now.Unix()}, gone); err != nil {
 		t.Errorf("a member away: %v", err)
+	}
+	// D386 (D374): nor while this member is not back with its tunnels up.
+	if err := CanStart(now, &Run{Phase: PhaseDone, End: now.Add(-time.Minute).Unix()}, nil); err == nil || !strings.Contains(err.Error(), "tunnels") {
+		t.Errorf("own tunnels not up: %v", err)
+	}
+	for _, r := range []*Run{{Phase: PhaseDone, TunnelsUp: now.Unix()}, {Phase: PhaseDone, GaveUp: true}, {Phase: PhaseFailed}} {
+		if err := CanStart(now, r, nil); err != nil {
+			t.Errorf("%+v: %v", r, err)
+		}
 	}
 }
 

@@ -1337,7 +1337,7 @@ vgw admin key check
 ```
 # vgw admin key check
 SSH accepts a public key and no password. These superusers have no key, so they cannot use SSH: admin.
-  Add a key in the web interface (click your name at the bottom of the menu, then SSH keys), or here on the gateway:
+  Add a key in the web interface (System, Users, select the name, then the tab SSH Keys), or here on the gateway:
     vgw admin key add admin
   The web interface, the console and sudo accept the same password as before.
 ```
@@ -2029,7 +2029,8 @@ The gateway looks for updates one time each day. The count includes the new pack
 - `Restart the gateway. An installed update makes a restart necessary.`: a package said so, or a new kernel is installed and does not run yet. Restart the gateway with [`vgw system restart`](#vgw-system-restart) at a time of your choice.
 - `Problem:` tells why the gateway could not refresh the lists.
 - `Last update:` the state of the last update: `starts`, `installs now`, `restarts the gateway`, `done`, `done, waits for the tunnels` or `failed`, what it installed and who started it. If it failed, the command shows the error and the last lines of apt.
-- `Not up again yet:` the VPN Connections that were up before the update and are not up again yet.
+- `Restarted:` the time when the gateway restarted itself in the update window after this update.
+- `Not up again yet:` the VPN Connections that were up before the update and are not up again yet. A Failover tunnel and a VPN Connection that starts on demand do not count: the other member can have the Failover tunnel, and a VPN Connection on demand waits for traffic.
 - `Scheduled updates: off`, or the next set time of the schedule. Under it, what the schedule did last, or why it waits.
 
 An update of strongSwan, OpenSSL or the routing daemon restarts it: tunnels and routing sessions can stop for a short time. Install updates at a time with little traffic.
@@ -2048,7 +2049,7 @@ vgw update [--yes]
 
 **Changes:** immediately. The service `roswell-update.service` installs the updates with apt. The command does not wait until the update is done. To see its progress, use [`vgw show updates`](#vgw-show-updates). The gateway does not restart itself after this update. If a restart is necessary, `vgw show updates` and the Overview tell you.
 
-**In a cluster:** this gateway installs its updates first. The other member installs its updates when this gateway is back and the VPN Connections that were up before the update are up again. If this does not occur in 2 hours, or if the update fails, the other member does not install updates. The command is refused while the other member installs updates, or is not back with its tunnels up.
+**In a cluster:** this gateway installs its updates first. The other member installs its updates when this gateway is back and the VPN Connections that were up before the update are up again. If this does not occur in 2 hours, or if the update fails, the other member does not install updates. The command is refused while a member installs updates, or is not back with its tunnels up.
 
 ```
 # vgw update
@@ -2063,7 +2064,7 @@ If the answer is not `y` or `yes`, the command does not change anything. It show
 
 **Errors:** `the gateway installs updates now. Wait until the update is done`. `gw2 installs updates now, or is not back with its tunnels up yet. Wait until it is back. In a cluster, only one member installs updates at a time`. `the update service could not start: ...`: look at `journalctl -u roswell-update.service`.
 
-In the web interface: Maintenance, Updates, Install Updates. A superuser must select the box to confirm and type the password of the account.
+In the web interface: Maintenance, Updates, Install Updates. A superuser must select Yes to confirm and type the password of the account.
 
 ### `vgw update check`
 
@@ -2407,7 +2408,7 @@ If the answer is not `y` or `yes`, the command does not change anything. It show
 
 **Errors:** `the gateway installs updates now. Wait until the update is done`.
 
-In the web interface: Maintenance, Restart and Shut Down. A superuser must select the box to confirm and type the password of the account. The audit record gets each restart and shut down.
+In the web interface: Maintenance, Restart and Shut Down. A superuser must select Yes to confirm and type the password of the account. The audit record gets each restart and shut down.
 
 ### `vgw system shutdown`
 
@@ -2582,7 +2583,7 @@ Installs the updates of the operating system that `vgwd` asked for. The service 
 vgw-init update
 ```
 
-**Changes:** it runs `apt-get update`, then `apt-get upgrade --with-new-pkgs` without questions. It keeps the configuration files that you changed. It removes no package. For security updates only, apt uses only Debian's security repository and the product's own repository, with the preferences in `/usr/share/roswell-vpn-gateway/apt-security`. Packages that you hold with `apt-mark hold` stay as they are. The output of apt is in `/var/lib/roswell/update/output.log`, and in `journalctl -u roswell-update.service`.
+**Changes:** it runs `apt-get update`, then `apt-get upgrade --with-new-pkgs` without questions. It keeps the configuration files that you changed. It removes no package. For security updates only, apt uses only Debian's security repository and the product's own repository, with the preferences in `/usr/share/roswell-vpn-gateway/apt-security`. Packages that you hold with `apt-mark hold` stay as they are. If another program has the lock of the package lists, the command tries again every 30 seconds, for a maximum of 5 minutes. The command does not stop apt during an installation. If the installation takes more than 90 minutes, `vgw show updates` tells you. The output of apt is in `/var/lib/roswell/update/output.log`, and in `journalctl -u roswell-update.service`. The output of the update before is in `output.log.1`.
 
 ### `vgw-init version`
 
@@ -3289,7 +3290,9 @@ The events:
 | `update_failed` | A scheduled update failed. | One time for each update. |
 | `watchdog` | The watchdog left a task for an admin. | One time for each task. |
 
-In the first 3 minutes after the gateway starts, no tunnel and no member counts as down. The gateway sends a maximum of 20 alerts in 10 minutes. It sends the other alerts later. It tries each alert three times (after 10 seconds, then after 1 minute). Then it writes the failure in its log and in the list of `vgw alerts status`.
+In the first 3 minutes after the gateway starts, no tunnel and no member counts as down. The gateway sends a maximum of 20 alerts in 10 minutes. It sends the other alerts later. It tries each alert three times (after 10 seconds, then after 1 minute). Then it writes the failure in its log and in the list of `vgw alerts status`. If the gateway program stops before it sent an alert (for example, an update of the product restarts it), it sends the alerts of the last hour when it starts again. Thus an alert can come two times.
+
+The alert of a VPN Connection that is up again tells how long it was down, for example `It was down for 6 minutes, from 2026-01-15 19:04:00 UTC to 2026-01-15 19:10:00 UTC.` The alert of a member that answers again tells how long it did not answer.
 
 To monitor a VPN Connection, select Monitored on its Alerting tab, or add `monitored: true` to the VPN Connection. A VPN Connection that starts on demand (`negotiation: on_demand`) cannot be monitored, because it is down while no traffic goes through it.
 
@@ -3349,11 +3352,11 @@ updates:
 The schedule is common to the cluster. Each member installs its own updates:
 
 1. At the set time, the member with the lower gateway UUID installs its updates. `vgw show updates` tells which member is first.
-2. The other member waits until the first member is back after its update, and the VPN Connections that were up before its update are up again. The members tell each other this on the cluster channel.
+2. The other member waits until the first member is back after its update, and the VPN Connections that were up before its update are up again. A Failover tunnel and a VPN Connection that starts on demand do not count. The members tell each other this on the cluster channel.
 3. Then the other member installs its updates.
 4. If the first member does not tell this in 2 hours, or if its update fails, the other member does not install updates at this set time. `vgw show updates` and the Updates tab tell why.
 
-If the other member runs a release before 1.13.0, this member installs its updates at the set time without the order. A gateway that is off during the whole update window installs nothing until the next set time.
+Each member uses its own time zone for the set time. If the set times of the two members are less than 12 hours apart, the members follow the order. If the other member runs a release before 1.13.0, this member installs its updates at the set time without the order. A gateway that is off during the whole update window installs nothing until the next set time.
 
 **Errors:** `vgw validate` and `vgw commit` show these problems:
 

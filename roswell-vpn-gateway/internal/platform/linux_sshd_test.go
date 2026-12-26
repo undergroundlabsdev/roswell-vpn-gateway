@@ -374,6 +374,31 @@ func TestKeysWhereSshdReadsNone(t *testing.T) {
 	}
 }
 
+// The comment names the page where the keys are since D382 (System, Users;
+// the SSH Keys tab of a user), not the Accounts page of before (D386). A
+// gateway that has the text of before has the rules in force: when sshd
+// cannot read the keys, that is said and SSH is not stopped by it.
+func TestTheRulesNameTheUsersPage(t *testing.T) {
+	if strings.Contains(sshdAuthText, "Accounts page") || !strings.Contains(sshdAuthText, "System, Users") {
+		t.Errorf("the comment names the page of before:\n%s", sshdAuthText)
+	}
+	ctx := context.Background()
+	m, _ := sshMachine(t, map[string]string{"-T": good})
+	m.file(pamSSHD, pam111, 0o644)
+	m.file(sshdAuth, sshdAuthText1130, 0o644)
+	if err := os.Chmod(m.l.path("etc"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(m.l.path("etc"), 0o755) }()
+	notes, err := m.l.KeysOnlySSH(ctx)
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "chmod go-w /etc") {
+		t.Errorf("the text of 1.13.0, keys not read: %v %v", notes, err)
+	}
+	if m.read(sshdAuth) != sshdAuthText {
+		t.Errorf("the text of 1.13.0 was not replaced:\n%s", m.read(sshdAuth))
+	}
+}
+
 // All that sshd looks at on the way to an account's keys, at any time: the
 // four directories and the file, the owner as well as the mode.
 func TestWhySshdReadsNoKeys(t *testing.T) {

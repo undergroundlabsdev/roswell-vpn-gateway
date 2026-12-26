@@ -6,6 +6,7 @@ package osupdate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -280,5 +281,117 @@ func TestARunIsSettledAfterARestart(t *testing.T) {
 	c := &Run{Phase: PhaseRunning, Start: now.Unix()}
 	if c.Settle(now, "boot-2", true) || c.Phase != PhaseRunning {
 		t.Fatalf("running: %+v", c)
+	}
+}
+
+// D386: vgwd's own refresh of the package lists (Check Now, the daily count)
+// holds the lock of the lists for a time. The service waits for it and
+// tries again; it does not fail. It stops after some tries.
+func TestTheServiceWaitsForTheListsLock(t *testing.T) {
+	for _, locked := range []int{2, 1000} {
+		f := newFake(t)
+		exec := f.m.Exec
+		left := locked
+		var waits []time.Duration
+		f.m.Wait = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+		f.m.Exec = func(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
+			if args[0] == "update" && left > 0 {
+				left--
+				f.ran = append(f.ran, name+" "+strings.Join(args, " "))
+				return []byte("Reading package lists...\nE: Could not get lock /var/lib/apt/lists/lock. It is held by process 4242 (apt-get)\nE: Unable to lock directory /var/lib/apt/lists/\n"), errors.New("exit status 100")
+			}
+			return exec(ctx, env, name, args...)
+		}
+		f.ask(Run{ID: 6, Trigger: TriggerSchedule, Kind: KindSecurity})
+		err := Execute(context.Background(), f.m)
+		r := f.last()
+		if locked == 2 {
+			if err != nil || r.Phase != PhaseDone || len(waits) != 2 || len(f.ran) != 5 || f.ran[2] != "apt-get update -q" {
+				t.Fatalf("locked two times: %v %+v %v %v", err, r, waits, f.ran)
+			}
+			continue
+		}
+		if err == nil || r.Phase != PhaseFailed || !strings.Contains(r.Error, "Unable to lock directory /var/lib/apt/lists/") || len(waits) != listsLockTries-1 || len(f.ran) != listsLockTries {
+			t.Fatalf("always locked: %v %+v %d waits %d runs", err, r, len(waits), len(f.ran))
+		}
+	}
+}
+
+// D386: nothing kills apt and dpkg in the middle of the installation: no
+// time limit, and not the end of the service's context. An installation
+// that takes very long is said in the run. The unit has no time limit
+// either: at its end systemd would stop vgw-init, and the run would show
+// as failed while dpkg continues.
+func TestTheInstallationIsNeverKilled(t *testing.T) {
+	f := newFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	exec := f.m.Exec
+	var deadline bool
+	var ended error
+	f.m.Exec = func(c context.Context, env []string, name string, args ...string) ([]byte, error) {
+		if args[0] == "-y" {
+			cancel()
+			_, deadline = c.Deadline()
+			ended = c.Err()
+			f.now = f.now.Add(100 * time.Minute)
+		}
+		return exec(c, env, name, args...)
+	}
+	f.ask(Run{ID: 9, Trigger: TriggerManual, Kind: KindAll})
+	if err := Execute(ctx, f.m); err != nil {
+		t.Fatal(err)
+	}
+	if deadline || ended != nil {
+		t.Fatalf("the installation can be stopped: deadline %v, %v", deadline, ended)
+	}
+	if r := f.last(); r.Phase != PhaseDone || !strings.Contains(r.Note, "more than 90 minutes") {
+		t.Fatalf("%+v", r)
+	}
+	b, err := os.ReadFile("../../packaging/roswell-update.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "\nTimeoutStartSec=infinity\n") {
+		t.Error("the unit stops the service after a time")
+	}
+}
+
+// D386: output.log keeps apt's output of the last run and of the run
+// before it, not of every run since the installation.
+func TestTheLogKeepsTwoRuns(t *testing.T) {
+	f := newFake(t)
+	log := filepath.Join(f.m.StateDir, Dir, LogFile)
+	write(t, log, strings.Repeat("old output\n", 1000))
+	exec := f.m.Exec
+	run := 0
+	f.m.Exec = func(c context.Context, env []string, name string, args ...string) ([]byte, error) {
+		out, err := exec(c, env, name, args...)
+		return append([]byte(fmt.Sprintf("run %d\n", run)), out...), err
+	}
+	for run = 1; run <= 2; run++ {
+		f.ask(Run{ID: int64(run), Trigger: TriggerManual, Kind: KindAll})
+		if err := Execute(context.Background(), f.m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now, err := os.ReadFile(log)
+	if err != nil || strings.Contains(string(now), "run 1") || !strings.Contains(string(now), "run 2") {
+		t.Fatalf("the last run: %v %q", err, now)
+	}
+	before, err := os.ReadFile(log + ".1")
+	if err != nil || strings.Contains(string(before), "old output") || !strings.Contains(string(before), "run 1") {
+		t.Fatalf("the run before: %v %.200q", err, before)
+	}
+}
+
+// The last lines of apt that a run keeps leave out dpkg's progress
+// ("(Reading database ... 45%"), which filled them (lab test of D386).
+func TestTheLastLinesLeaveOutTheProgress(t *testing.T) {
+	f := newFake(t)
+	var r Run
+	keepOutput(f.m, &r, []byte("Unpacking roswell-vpn-gateway (1.13.1-1) over (1.13.0-1) ...\n(Reading database ... \r(Reading database ... 5%\r(Reading database ... 100%\r(Reading database ... 31337 files and directories currently installed.)\nSetting up roswell-vpn-gateway (1.13.1-1) ...\n"))
+	if strings.Join(r.Output, "|") != "Unpacking roswell-vpn-gateway (1.13.1-1) over (1.13.0-1) ...|(Reading database ... 31337 files and directories currently installed.)|Setting up roswell-vpn-gateway (1.13.1-1) ..." {
+		t.Errorf("%q", r.Output)
 	}
 }

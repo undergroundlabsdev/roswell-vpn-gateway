@@ -45,6 +45,28 @@ UsePAM yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 # The superusers of the gateway, now or before: the keys are the ones the
+# gateway holds for the account (System, Users, the SSH Keys tab of the
+# user; "vgw admin key"), not those of a home directory.
+Match Group ` + KeyGroup + `
+    AuthorizedKeysFile /` + keyDir + `/%u
+    AuthorizedKeysCommand none
+    TrustedUserCAKeys none
+Match all
+    PubkeyAuthentication yes
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AuthenticationMethods publickey
+`
+
+// sshdAuthText1130 is the text of 1.12.0 to 1.13.0, which named the
+// Accounts page of before (D386). Its rules are the same: a gateway that has
+// it has them in force.
+const sshdAuthText1130 = `# Roswell VPN Gateway (D362): SSH takes a public key and nothing else, for
+# every name alike. Written by vgw-init; do not edit.
+UsePAM yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+# The superusers of the gateway, now or before: the keys are the ones the
 # gateway holds for the account (the Accounts page, "vgw admin key"), not
 # those of a home directory.
 Match Group ` + KeyGroup + `
@@ -125,7 +147,7 @@ func (l *Linux) KeysOnlySSH(ctx context.Context) (notes []string, err error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	if unread != nil && bytes.Equal(before, []byte(sshdAuthText)) {
+	if unread != nil && (bytes.Equal(before, []byte(sshdAuthText)) || bytes.Equal(before, []byte(sshdAuthText1130))) {
 		// The rules are in force already, and were right to be.
 		notes = append(notes, unread.Error())
 	} else if unread != nil {

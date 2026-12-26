@@ -20,5 +20,8 @@ ExecStart=/usr/sbin/vgw-init update
 # As apt-daily-upgrade.service: a stop does not kill dpkg half way.
 KillMode=process
 TimeoutStopSec=900
-TimeoutStartSec=2h
+# No time limit (D386): at the limit systemd stops vgw-init, and the run
+# would show as failed while dpkg continues. A run that takes more than
+# 90 minutes says so.
+TimeoutStartSec=infinity
 Nice=10

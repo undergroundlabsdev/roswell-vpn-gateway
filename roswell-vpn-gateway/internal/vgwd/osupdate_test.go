@@ -5,6 +5,8 @@ package vgwd
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/engine"
 	"roswell-vpn-gateway/internal/osupdate"
 )
 
@@ -30,11 +33,15 @@ type updMachine struct {
 	other     *osupdate.Peer
 	recounts  int
 	alerts    []string
+	// unknown: systemctl gives no clear answer.
+	unknown bool
+	// held: schedule() waits until hold is closed, and says so on held.
+	hold, held chan struct{}
 }
 
-func (m *updMachine) stateDir() string { return m.dir }
-func (m *updMachine) boot() string     { return m.bootID }
-func (m *updMachine) active() bool     { return m.running }
+func (m *updMachine) stateDir() string     { return m.dir }
+func (m *updMachine) boot() string         { return m.bootID }
+func (m *updMachine) active() (bool, bool) { return m.running && !m.unknown, !m.unknown }
 func (m *updMachine) start() error {
 	m.starts++
 	if m.startErr == nil {
@@ -42,8 +49,14 @@ func (m *updMachine) start() error {
 	}
 	return m.startErr
 }
-func (m *updMachine) upTunnels() []string                { return m.up }
-func (m *updMachine) schedule() *config.UpdateSchedule   { return m.sched }
+func (m *updMachine) upTunnels() []string { return m.up }
+func (m *updMachine) schedule() *config.UpdateSchedule {
+	if m.hold != nil {
+		m.held <- struct{}{}
+		<-m.hold
+	}
+	return m.sched
+}
 func (m *updMachine) peer() (*osupdate.Peer, bool, bool) { return m.other, m.clustered, m.first }
 func (m *updMachine) recount()                           { m.recounts++ }
 func (m *updMachine) failed(run, why string)             { m.alerts = append(m.alerts, run+": "+why) }
@@ -217,5 +230,163 @@ func TestAFailedScheduledUpdateAlertsOnce(t *testing.T) {
 	u.tick(b, slot.Add(2*time.Minute))
 	if len(b.alerts) != 0 {
 		t.Fatalf("the button: %q", b.alerts)
+	}
+}
+
+// D386: after an update the member is back when the VPN Connections that it
+// brings up by itself are up again. A Failover VPN Connection is on the
+// member that holds the cluster addresses: after a restart that is the other
+// member (with no Preferred Member it keeps them), and here it is "standby".
+// A VPN Connection that starts on demand stays down until traffic goes
+// through it. The run does not wait for either.
+func TestOnlyTunnelsOfThisMemberCountForBack(t *testing.T) {
+	c := &config.Config{
+		ClusterAddresses: &config.ClusterAddresses{Interfaces: []config.ClusterInterface{{Label: "OUT-0001", Addresses: []string{"172.30.104.10/24"}}}},
+		VPNConnections: []config.VPNConnection{
+			{Name: "own", OutsideInterface: "OUT-0001", LocalAddress: "172.30.104.11"},
+			{Name: "failover", OutsideInterface: "OUT-0001", LocalAddress: "172.30.104.10"},
+			{Name: "on-demand", OutsideInterface: "OUT-0001", LocalAddress: "172.30.104.11", Negotiation: "on_demand"},
+			{Name: "waits", OutsideInterface: "OUT-0001", LocalAddress: "172.30.104.11", Negotiation: "wait"},
+			{Name: "down", OutsideInterface: "OUT-0001", LocalAddress: "172.30.104.11"},
+		}}
+	ts := []engine.TunnelStatus{{Name: "own", State: engine.StateUp}, {Name: "failover", State: engine.StateUp},
+		{Name: "on-demand", State: engine.StateUp}, {Name: "waits", State: engine.StateUp}, {Name: "down", State: engine.StateDown}}
+	if got := countedTunnels(c, ts); !slices.Equal(got, []string{"own", "waits"}) {
+		t.Fatalf("counted: %q", got)
+	}
+}
+
+// D386: the cluster hello reads what the schedule waits for at every visit
+// (updatesMember). A look at the schedule that waits for vgwd's lock or for
+// the IKE daemon must not hold the hello past the cluster's time limit.
+func TestTheNoteDoesNotWaitForALook(t *testing.T) {
+	m := &updMachine{dir: t.TempDir(), bootID: "b1", hold: make(chan struct{}), held: make(chan struct{}, 1)}
+	var u osUpdates
+	done := make(chan struct{})
+	go func() { u.tick(m, time.Now()); close(done) }()
+	<-m.held
+	got := make(chan string, 1)
+	go func() { got <- u.note() }()
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		t.Error("the note waits for the look at the schedule")
+	}
+	close(m.hold)
+	<-done
+}
+
+// D386: when systemctl gives no clear answer, a run that runs is not marked
+// as failed; a restart of the gateway is still seen.
+func TestAnUnclearServiceStateFailsNoRun(t *testing.T) {
+	now := time.Date(2026, 12, 23, 14, 0, 0, 0, time.Local)
+	m := &updMachine{dir: t.TempDir(), bootID: "b1", unknown: true}
+	if err := osupdate.SaveRun(m.dir, &osupdate.Run{ID: 1, Trigger: osupdate.TriggerManual, Phase: osupdate.PhaseRunning, Asked: now.Add(-10 * time.Minute).Unix(), Start: now.Add(-10 * time.Minute).Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	var u osUpdates
+	u.tick(m, now)
+	if r := m.run(t); r.Phase != osupdate.PhaseRunning {
+		t.Fatalf("not known, marked: %+v", r)
+	}
+	m.unknown = false
+	u.tick(m, now.Add(time.Minute))
+	if r := m.run(t); r.Phase != osupdate.PhaseFailed {
+		t.Fatalf("stopped, not marked: %+v", r)
+	}
+	// A restart: another boot, whatever systemctl says.
+	m2 := &updMachine{dir: t.TempDir(), bootID: "b2", unknown: true}
+	if err := osupdate.SaveRun(m2.dir, &osupdate.Run{ID: 2, Trigger: osupdate.TriggerSchedule, Phase: osupdate.PhaseRestarting, Boot: "b1", End: now.Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	u.tick(m2, now.Add(time.Minute))
+	if r := m2.run(t); r.Phase != osupdate.PhaseDone || r.Restarted == 0 {
+		t.Fatalf("after the restart: %+v", r)
+	}
+}
+
+// D386 (D374): the button is refused while this member is not back with
+// its tunnels up after its own update.
+func TestTheButtonWaitsForTheTunnelsHere(t *testing.T) {
+	now := time.Date(2026, 12, 23, 14, 0, 0, 0, time.Local)
+	m := &updMachine{dir: t.TempDir(), bootID: "b1", up: []string{"site-b"}}
+	var u osUpdates
+	if _, err := u.install(m, now, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	m.serviceDone(t, now.Add(time.Minute), osupdate.PhaseDone)
+	m.up = nil
+	u.tick(m, now.Add(2*time.Minute))
+	if _, err := u.install(m, now.Add(3*time.Minute), "bob"); err == nil || m.starts != 1 {
+		t.Fatalf("started while the tunnels are not up: %v", err)
+	}
+	m.up = []string{"site-b"}
+	u.tick(m, now.Add(4*time.Minute))
+	if _, err := u.install(m, now.Add(5*time.Minute), "bob"); err != nil || m.starts != 2 {
+		t.Fatalf("back: %v", err)
+	}
+}
+
+// unwritableOrder makes order.json a directory: it cannot be written, as
+// on a full disk.
+func unwritableOrder(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, osupdate.Dir, osupdate.OrderFile, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// D386: when the order cannot be kept (a full disk), a scheduled run or a
+// run that follows the other member does not start again after each run.
+func TestAnOrderThatCannotBeKeptStartsOnce(t *testing.T) {
+	m := &updMachine{dir: t.TempDir(), bootID: "b1", sched: &config.UpdateSchedule{Enabled: true, Schedule: "daily", Time: "03:30"}}
+	unwritableOrder(t, m.dir)
+	var u osUpdates
+	slot := time.Date(2026, 12, 23, 3, 30, 0, 0, time.Local)
+	u.tick(m, slot.Add(time.Minute))
+	m.serviceDone(t, slot.Add(5*time.Minute), osupdate.PhaseDone)
+	u.tick(m, slot.Add(6*time.Minute))
+	u.tick(m, slot.Add(7*time.Minute))
+	if m.starts != 1 {
+		t.Fatalf("the schedule: %d starts", m.starts)
+	}
+
+	now := time.Date(2026, 12, 23, 14, 0, 0, 0, time.Local)
+	theirs := &osupdate.Run{ID: 99, Trigger: osupdate.TriggerManual, Follow: true, Phase: osupdate.PhaseDone,
+		Asked: now.Add(-10 * time.Minute).Unix(), End: now.Add(-time.Minute).Unix(), TunnelsUp: now.Unix()}
+	f := &updMachine{dir: t.TempDir(), bootID: "b1", clustered: true, other: &osupdate.Peer{Name: "gw1", Seen: now, Knows: true, Run: theirs}}
+	unwritableOrder(t, f.dir)
+	u.tick(f, now)
+	f.serviceDone(t, now.Add(5*time.Minute), osupdate.PhaseDone)
+	u.tick(f, now.Add(6*time.Minute))
+	u.tick(f, now.Add(7*time.Minute))
+	if f.starts != 1 {
+		t.Fatalf("the follow: %d starts", f.starts)
+	}
+}
+
+// D386: a scheduled run that could not be recorded did not start: the set
+// time is not used up, and the next look starts it.
+func TestARunThatCouldNotBeRecordedStartsLater(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a directory without write permission")
+	}
+	m := &updMachine{dir: t.TempDir(), bootID: "b1", sched: &config.UpdateSchedule{Enabled: true, Schedule: "daily", Time: "03:30"}}
+	d := filepath.Join(m.dir, osupdate.Dir)
+	if err := os.MkdirAll(d, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	var u osUpdates
+	slot := time.Date(2026, 12, 23, 3, 30, 0, 0, time.Local)
+	u.tick(m, slot.Add(time.Minute))
+	if m.starts != 0 {
+		t.Fatal("started without a record")
+	}
+	if err := os.Chmod(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u.tick(m, slot.Add(2*time.Minute))
+	if r := m.run(t); m.starts != 1 || r.Slot != slot.Unix() {
+		t.Fatalf("%d %+v", m.starts, r)
 	}
 }

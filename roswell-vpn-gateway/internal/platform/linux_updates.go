@@ -115,16 +115,24 @@ func (l *Linux) StartUpdate(ctx context.Context) error {
 	return nil
 }
 
-// UpdateActive reports whether the update service runs.
-func (l *Linux) UpdateActive(ctx context.Context) bool {
+// UpdateActive reports whether the update service runs. An error: the
+// answer is not known (D386), as when the context ended and systemctl was
+// stopped, or systemd did not answer; that is not "stopped".
+func (l *Linux) UpdateActive(ctx context.Context) (bool, error) {
 	// A oneshot service is "activating" while it runs; is-active then
 	// ends with a status that is not 0.
-	out, _ := l.run(ctx, "systemctl", "is-active", osupdate.Unit)
-	switch strings.TrimSpace(string(out)) {
+	out, err := l.run(ctx, "systemctl", "is-active", osupdate.Unit)
+	switch s := strings.TrimSpace(string(out)); s {
 	case "active", "activating", "deactivating", "reloading":
-		return true
+		return true, nil
+	case "inactive", "failed":
+		return false, nil
+	default:
+		if err == nil {
+			err = fmt.Errorf("unknown state %q", s)
+		}
+		return false, fmt.Errorf("the state of %s is not known: %s", osupdate.Unit, lastLine(string(out), err))
 	}
-	return false
 }
 
 // Power restarts ("restart") or shuts down ("shutdown") the machine through

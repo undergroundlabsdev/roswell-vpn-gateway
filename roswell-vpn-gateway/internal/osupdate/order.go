@@ -45,6 +45,21 @@ func Slot(u *config.UpdateSchedule, now time.Time) (time.Time, bool) {
 	return s, true
 }
 
+// sameSetTime reports whether r is the other member's scheduled run of the
+// set time slot (Unix seconds) of this member. The schedule is the same on
+// both, but each member reads its time in its own time zone (D374), so the
+// two set times can be hours apart (D386). Two set times of one member are
+// at least 23 hours apart (one day with a change of summer time), so the
+// other member's set time that is less than 12 hours from this one is the
+// same set time.
+func sameSetTime(r *Run, slot int64) bool {
+	if r == nil || r.Trigger != TriggerSchedule {
+		return false
+	}
+	d := time.Duration(r.Slot-slot) * time.Second
+	return d > -12*time.Hour && d < 12*time.Hour
+}
+
 // Peer is the other member of a cluster as this member knows it.
 type Peer struct {
 	Name string
@@ -105,6 +120,11 @@ func Scheduled(in Input) Decision {
 	if !ok || !in.Now.Before(slot.Add(Window)) || in.Order.Slot == slot.Unix() {
 		return Decision{}
 	}
+	// D386: the run of this set time is decided also when order.json could
+	// not be written (a full disk): no second run after the first ends.
+	if in.Own != nil && in.Own.Trigger == TriggerSchedule && in.Own.Slot == slot.Unix() {
+		return Decision{}
+	}
 	d := Decision{Slot: slot.Unix()}
 	if in.Own.Active() {
 		d.Action, d.Note = Wait, "An update runs now."
@@ -116,7 +136,7 @@ func Scheduled(in Input) Decision {
 		return d
 	}
 	p := in.Peer
-	if p.fresh(in.Now) && p.Run.busy() && !(p.Run.Trigger == TriggerSchedule && p.Run.Slot == d.Slot) {
+	if p.fresh(in.Now) && p.Run.busy() && !sameSetTime(p.Run, d.Slot) {
 		if late {
 			d.Action, d.Note = Skip, p.Name+" installed updates at the set time. This gateway did not install updates."
 			return d
@@ -134,7 +154,7 @@ func Scheduled(in Input) Decision {
 		d.Action = Start
 		return d
 	}
-	if r := p.Run; r != nil && r.Trigger == TriggerSchedule && r.Slot == d.Slot {
+	if r := p.Run; sameSetTime(r, d.Slot) {
 		switch {
 		case r.Phase == PhaseFailed:
 			d.Action, d.Note = Skip, "The update of "+p.Name+" failed. This gateway did not install updates."
@@ -158,6 +178,10 @@ func Scheduled(in Input) Decision {
 // after the other's run was asked.
 func Follow(now time.Time, p *Peer, o Order, own *Run) Decision {
 	if p == nil || p.Run == nil || !p.Run.Follow || p.Run.ID == o.Followed {
+		return Decision{}
+	}
+	// D386: followed already, also when order.json could not be written.
+	if own != nil && own.Followed == p.Run.ID {
 		return Decision{}
 	}
 	r := p.Run
@@ -184,12 +208,16 @@ func Follow(now time.Time, p *Peer, o Order, own *Run) Decision {
 	return d
 }
 
-// CanStart says why an admin cannot start a run now: one runs here, or the
+// CanStart says why an admin cannot start a run now: one runs here, this
+// member is not back with its tunnels up yet (D386, as D374 says), or the
 // other member is not there for its tunnels. In a cluster one member must
 // always be there.
 func CanStart(now time.Time, own *Run, p *Peer) error {
 	if own.Active() {
 		return errors.New("the gateway installs updates now. Wait until the update is done")
+	}
+	if own.busy() {
+		return errors.New("the gateway is not back with its tunnels up after its last update. Wait until its tunnels are up, or until 2 hours after the update")
 	}
 	if p.fresh(now) && p.Run.busy() {
 		return errors.New(p.Name + " installs updates now, or is not back with its tunnels up yet. Wait until it is back. In a cluster, only one member installs updates at a time")

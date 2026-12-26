@@ -221,7 +221,7 @@ func (s *Server) maintUpdatesPost(w http.ResponseWriter, r *http.Request) {
 		s.maintAct(tok, &p, "/api/v1/updates/check", map[string]any{})
 	case "install":
 		if f("confirm") == "" {
-			p.Error = "Select the box to confirm that the gateway installs the updates now."
+			p.Error = "Select Yes to confirm that the gateway installs the updates now."
 			break
 		}
 		if s.maintAct(tok, &p, "/api/v1/updates/install", map[string]any{"password": r.PostFormValue("password")}) {
@@ -255,7 +255,7 @@ func (s *Server) maintPowerPost(w http.ResponseWriter, r *http.Request) {
 	case action != "restart" && action != "shutdown":
 		p.Error = "Select Restart or Shut Down."
 	case r.PostFormValue("confirm") == "":
-		p.Error = "Select the box to confirm."
+		p.Error = "Select Yes to confirm."
 	default:
 		s.maintAct(tok, &p, "/api/v1/system/power", map[string]any{"action": action, "password": r.PostFormValue("password")})
 	}

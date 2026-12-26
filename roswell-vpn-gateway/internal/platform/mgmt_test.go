@@ -157,6 +157,33 @@ func TestHostsFile(t *testing.T) {
 	}
 }
 
+// HostsFile changes only the names of the machine on the first line of
+// 127.0.1.1 (D376): other names on that line (aliases) stay after them,
+// and every other line stays as it is, also blank lines and another line
+// of 127.0.1.1 (D386).
+func TestHostsFileKeepsTheOtherLinesAndAliases(t *testing.T) {
+	const old = "# The hosts of this machine.\n127.0.0.1\tlocalhost\n\n\n127.0.1.1\tgw1.lab.test\tgw1\tvpn.lab.test vpn # the VPN name\n127.0.1.1\tother-name\n\n::1\tlocalhost ip6-localhost\n"
+	got := HostsFile(old, "gw1", "example.net")
+	want := "# The hosts of this machine.\n127.0.0.1\tlocalhost\n\n\n127.0.1.1\tgw1.example.net\tgw1\tvpn.lab.test\tvpn # the VPN name\n127.0.1.1\tother-name\n\n::1\tlocalhost ip6-localhost\n"
+	if got != want {
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+	if again := HostsFile(got, "gw1", "example.net"); again != got {
+		t.Fatalf("a second run differs: %q", again)
+	}
+	// No domain now, and a new host name: the old names go, the aliases stay.
+	if got := HostsFile(old, "gw9", ""); got != strings.Replace(old, "127.0.1.1\tgw1.lab.test\tgw1\tvpn.lab.test vpn", "127.0.1.1\tgw9\tvpn.lab.test\tvpn", 1) {
+		t.Fatalf("%q", got)
+	}
+	// A file without a line break at its end gets the new line with one.
+	if got := HostsFile("127.0.0.1\tlocalhost", "vpn1", ""); got != "127.0.0.1\tlocalhost\n127.0.1.1\tvpn1\n" {
+		t.Fatalf("%q", got)
+	}
+	if got := HostsFile("", "vpn1", "lab.test"); got != "127.0.1.1\tvpn1.lab.test\tvpn1\n" {
+		t.Fatalf("empty: %q", got)
+	}
+}
+
 // One wizard runs setup at a time; another learns which console has it,
 // and can take it once it is let go (D308).
 func TestSetupLock(t *testing.T) {

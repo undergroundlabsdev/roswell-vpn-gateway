@@ -33,6 +33,12 @@ negotiated again). Record the release's directory again in the same commit.
 
 ## What is here
 
+- `1.13.1`: the configuration of `1.13.0`, and its output is 1.13.0's to
+  the letter. 1.13.1 has only fixes (D386); no IKE daemon and no routing
+  daemon restarts at the upgrade.
+- `1.13.0`: the configuration of `1.12.3`, and its output is 1.12.3's to
+  the letter. The updates, alerts and domain of 1.13.0 (D374 to D376) are
+  not in the configuration that the engine writes out.
 - `1.12.3`: the configuration of `1.12.2`, with time servers on
   `roswell-gw1` (`time_servers`, D372); `roswell-gw2` has none set and
   gets the ntp.org pool. `expected-roswell-gw*.txt` is 1.12.2's to the

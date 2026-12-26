@@ -117,15 +117,17 @@ func (e *AlertEmail) PortOf() int {
 }
 
 // SameDestination reports whether the password kept for e may be sent
-// where o sends it: the same server, port and account.
+// where o sends it: the same server, port and account, met the same way
+// (the same security and trusted CA, as D293 for LDAP; D386).
 func (e *AlertEmail) SameDestination(o *AlertEmail) bool {
-	return e != nil && o != nil && strings.EqualFold(e.Server, o.Server) && e.PortOf() == o.PortOf() && e.User == o.User
+	return e != nil && o != nil && strings.EqualFold(e.Server, o.Server) && e.PortOf() == o.PortOf() && e.User == o.User &&
+		e.SecurityOf() == o.SecurityOf() && e.TrustedCA == o.TrustedCA
 }
 
 // SameDestination reports whether the secret kept for w may be used with
-// o: the same address, as typed.
+// o: the same address, as typed, and the same trusted CA (D386).
 func (w *AlertWebhook) SameDestination(o *AlertWebhook) bool {
-	return w != nil && o != nil && w.URL == o.URL
+	return w != nil && o != nil && w.URL == o.URL && w.TrustedCA == o.TrustedCA
 }
 
 // mailbox reports whether s is one email address alone, without a name.

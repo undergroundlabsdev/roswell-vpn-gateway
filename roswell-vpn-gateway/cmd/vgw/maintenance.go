@@ -166,6 +166,9 @@ func showUpdates() int {
 				fmt.Println("                         " + plain.Line(p))
 			}
 		}
+		if r.Restarted > 0 {
+			fmt.Printf("Restarted:               %s, in the update window\n", when(r.Restarted))
+		}
 		if len(r.Down) > 0 {
 			fmt.Println("Not up again yet:        " + plain.Line(strings.Join(r.Down, " ")))
 		}

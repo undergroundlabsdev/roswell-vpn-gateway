@@ -103,7 +103,13 @@ type Run struct {
 	// followed.
 	Follow bool   `json:"follow,omitempty"`
 	After  string `json:"after,omitempty"`
-	// Before are the VPN Connections that were up when the run was asked.
+	// Followed is the ID of the other member's run that this run followed
+	// (D386): with order.json not written (a full disk), it stops a second
+	// run for the same run.
+	Followed int64 `json:"followed,omitempty"`
+	// Before are the VPN Connections that were up when the run was asked,
+	// and that this member brings up again by itself (D386: no Failover
+	// VPN Connection, none that starts on demand).
 	Before []string `json:"before,omitempty"`
 
 	Asked int64  `json:"asked"`

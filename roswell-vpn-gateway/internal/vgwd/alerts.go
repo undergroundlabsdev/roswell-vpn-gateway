@@ -44,10 +44,33 @@ type alertWatch struct {
 	started   time.Time
 	downSince map[string]time.Time
 	peerDown  time.Time
+	// The last outage that counted, of each VPN Connection and of the other
+	// member: the alert "up" says it at each look, as Raise can hold it for
+	// MinGap and the next look raises it again (D386).
+	wasDown map[string]outage
+	peerWas outage
 }
 
+// outage is from the first look that saw something down to the first look
+// that saw it up again.
+type outage struct{ from, to time.Time }
+
 func newAlertWatch(started time.Time) *alertWatch {
-	return &alertWatch{started: started, downSince: map[string]time.Time{}}
+	return &alertWatch{started: started, downSince: map[string]time.Time{}, wasDown: map[string]outage{}}
+}
+
+// ended keeps an outage that ends now, if it counted (it lasted DownAfter)
+// or nothing is kept: a short drop after an outage does not take its place.
+func ended(kept outage, from, now time.Time) outage {
+	if now.Sub(from) >= DownAfter || kept.from.IsZero() {
+		return outage{from: from, to: now}
+	}
+	return kept
+}
+
+// span says an outage for an alert's text.
+func (o outage) span() string {
+	return downFor(o.to.Sub(o.from)) + ", from " + when(o.from) + " to " + when(o.to) + "."
 }
 
 // when writes a time for an alert's text, in the gateway's time zone.
@@ -81,11 +104,13 @@ func (w *alertWatch) vpnAlerts(host string, run *config.Config, tunnels []engine
 		var why string
 		switch state[v.Name] {
 		case engine.StateUp:
-			since, was := w.downSince[v.Name]
-			delete(w.downSince, v.Name)
+			if since, was := w.downSince[v.Name]; was {
+				w.wasDown[v.Name] = ended(w.wasDown[v.Name], since, now)
+				delete(w.downSince, v.Name)
+			}
 			text := "VPN Connection " + v.Name + " is up again on " + host + "."
-			if was {
-				text += " It was down for " + downFor(now.Sub(since)) + ", since " + when(since) + "."
+			if o, ok := w.wasDown[v.Name]; ok {
+				text += " It was down for " + o.span()
 			}
 			out = append(out, alerts.Alert{Event: config.AlertVPN, Gateway: host, Object: v.Name, State: alerts.StateUp, Time: now, Text: text})
 			continue
@@ -99,6 +124,7 @@ func (w *alertWatch) vpnAlerts(host string, run *config.Config, tunnels []engine
 			// Disabled, standby, not on this member, or not known: this
 			// member says nothing about it.
 			delete(w.downSince, v.Name)
+			delete(w.wasDown, v.Name)
 			continue
 		}
 		since, ok := w.downSince[v.Name]
@@ -115,6 +141,11 @@ func (w *alertWatch) vpnAlerts(host string, run *config.Config, tunnels []engine
 	for name := range w.downSince {
 		if !keep[name] {
 			delete(w.downSince, name)
+		}
+	}
+	for name := range w.wasDown {
+		if !keep[name] {
+			delete(w.wasDown, name)
 		}
 	}
 	return out, keep
@@ -144,13 +175,19 @@ func (c *clusterCtl) peerAnswerNow() peerAnswer {
 // memberAlert gives the state of the other member, when it is known.
 func (w *alertWatch) memberAlert(host string, p peerAnswer, now time.Time) *alerts.Alert {
 	if !p.clustered || !p.known {
-		w.peerDown = time.Time{}
+		w.peerDown, w.peerWas = time.Time{}, outage{}
 		return nil
 	}
 	if p.ok {
-		w.peerDown = time.Time{}
-		return &alerts.Alert{Event: config.AlertCluster, Gateway: host, Object: p.name, State: alerts.StateUp, Time: now,
-			Text: "The cluster member " + p.name + " answers " + host + " again."}
+		if !w.peerDown.IsZero() {
+			w.peerWas = ended(w.peerWas, w.peerDown, now)
+			w.peerDown = time.Time{}
+		}
+		text := "The cluster member " + p.name + " answers " + host + " again."
+		if !w.peerWas.from.IsZero() {
+			text += " It did not answer for " + w.peerWas.span()
+		}
+		return &alerts.Alert{Event: config.AlertCluster, Gateway: host, Object: p.name, State: alerts.StateUp, Time: now, Text: text}
 	}
 	if w.peerDown.IsZero() {
 		w.peerDown = now

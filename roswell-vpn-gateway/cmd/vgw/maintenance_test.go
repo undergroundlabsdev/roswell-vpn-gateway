@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/osupdate"
@@ -163,5 +164,20 @@ func TestUpdateAndPowerCommands(t *testing.T) {
 	if rc != 0 || !strings.Contains(out, "Not installed:           3 package(s), 1 of them security updates") ||
 		!strings.Contains(out, "To install them, use: vgw update") || !strings.Contains(out, "This gateway installs updates first.") {
 		t.Fatalf("show: %d %s", rc, out)
+	}
+}
+
+// "vgw show updates" says that the last run restarted the gateway, as the
+// web page does (seen in the lab test of D386: the note said only "No
+// update was waiting.").
+func TestShowUpdatesSaysTheRestart(t *testing.T) {
+	at := time.Date(2026, 12, 25, 6, 22, 53, 0, time.Local).Unix()
+	fakeVgwd(t, func(r control.Request) control.Response {
+		return control.Response{OK: true, Updates: &control.Updates{Run: &osupdate.Run{Phase: osupdate.PhaseDone, Kind: "security", Trigger: "schedule",
+			Note: "No update was waiting.", RestartNecessary: true, Restarted: at}}}
+	})
+	rc, out := runWith(t, "", "show", "updates")
+	if rc != 0 || !strings.Contains(out, "Restarted:               "+time.Unix(at, 0).Local().Format("2006-01-02 15:04")) || !strings.Contains(out, "in the update window") {
+		t.Fatalf("%d %s", rc, out)
 	}
 }

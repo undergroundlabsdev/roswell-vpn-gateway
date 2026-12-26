@@ -249,3 +249,39 @@ func TestAuthenticationSubTabs(t *testing.T) {
 		}
 	}
 }
+
+// A filter that matches no line on the tabs BGP, OSPF and BFD says so, as
+// on the tab VPN Connections; the page was empty below the filter (D386).
+func TestOverviewFilterMatchesNothing(t *testing.T) {
+	b, _, _ := newBrowser(t, true)
+	b.in()
+	for tab, want := range map[string]string{"bgp": "No BGP neighbor matches.", "ospf": "No OSPF neighbor matches."} {
+		page := b.do("GET", "/status?tab="+tab+"&q=no-such-thing", nil, "").Body.String()
+		if !strings.Contains(page, want) || !strings.Contains(page, `href="/status?tab=`+tab+`" aria-current="page"`) {
+			t.Errorf("tab %s: %q is not said", tab, want)
+		}
+	}
+}
+
+// A Failover tunnel on standby is not up: when nothing needs action, the
+// strip says how many are up and how many are on standby (D386).
+func TestOverviewStandbyIsNotUp(t *testing.T) {
+	b, f, _ := newBrowser(t, true)
+	b.in()
+	vpns := []map[string]any{{"name": "a", "state": "up", "parts": 1, "parts_up": 1}, {"name": "b", "state": "up", "parts": 1, "parts_up": 1},
+		{"name": "c", "state": "standby", "parts": 1}}
+	f.more = func(method, path string, body any) (int, any, bool) {
+		if path == "/api/v1/status" {
+			return 200, map[string]any{"tunnels": vpns, "port_list": []map[string]any{}}, true
+		}
+		return 0, nil, false
+	}
+	page := b.do("GET", "/status", nil, "").Body.String()
+	if !strings.Contains(page, `<section class="health ok" role="status">`) || !strings.Contains(page, "<strong>2 VPN Connections are up. 1 is on standby.</strong>") || strings.Contains(page, "All 3") {
+		t.Error("standby is counted as up")
+	}
+	vpns = vpns[2:]
+	if page := b.do("GET", "/status", nil, "").Body.String(); !strings.Contains(page, "<strong>The VPN Connection is on standby.</strong>") {
+		t.Error("one on standby")
+	}
+}

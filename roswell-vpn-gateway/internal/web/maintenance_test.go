@@ -5,8 +5,10 @@ package web
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -66,7 +68,7 @@ func TestMaintenanceUpdatesTab(t *testing.T) {
 		`<a href="/maintenance/updates" aria-current="page">Updates</a>`, `<a href="/maintenance/power">Restart and Shut Down</a>`,
 		"<code>libc6</code>", "A restart of the gateway is necessary", `href="/maintenance/power"`,
 		`<button class="quiet" type="submit" name="do" value="check">Check Now</button>`,
-		`<button type="submit" name="do" value="install">Install Updates</button>`, `name="confirm" value="1" required`, `name="password" type="password"`,
+		`<button type="submit" name="do" value="install">Install Updates</button>`, `name="confirm" value="1" data-seg-yes`, `name="password" type="password"`,
 		"failed", "E: Sub-process /usr/bin/dpkg returned an error code (1)", "dpkg: error processing package frr",
 		`<input type="checkbox" name="enabled" value="1"`, `<input type="radio" name="install" value="security" checked`,
 		`<input type="radio" name="restart" value="no" checked`, "Debian's security repository", "the product's own repository",
@@ -98,7 +100,7 @@ func TestMaintenanceUpdatesTab(t *testing.T) {
 	// Install Updates: not without the confirmation.
 	n := len(m.sent)
 	w = b.do("POST", "/maintenance/updates", url.Values{"csrf": {csrf}, "do": {"install"}, "password": {"right"}}, own)
-	if len(m.sent) != n || !strings.Contains(w.Body.String(), "Select the box") {
+	if len(m.sent) != n || !strings.Contains(w.Body.String(), "Select Yes to confirm") {
 		t.Fatalf("installed without the confirmation: %q", m.sent)
 	}
 	w = b.do("POST", "/maintenance/updates", url.Values{"csrf": {csrf}, "do": {"install"}, "confirm": {"1"}, "password": {"right"}}, own)
@@ -129,8 +131,16 @@ func TestMaintenanceUpdatesTab(t *testing.T) {
 	api.role = "superuser"
 	m.state["run"] = map[string]any{"id": 2, "trigger": "schedule", "kind": "security", "asked": 1766480000, "start": 1766480010, "phase": "running"}
 	body = b.do("GET", "/maintenance/updates", nil, "").Body.String()
-	if !strings.Contains(body, `<meta http-equiv="refresh" content="15">`) || !strings.Contains(body, "installs now") {
+	// The script reloads it (D386): a meta refresh threw away what was typed
+	// in the schedule, and left the sub-tab.
+	if !strings.Contains(body, `data-reload-every="15"`) || strings.Contains(body, `http-equiv="refresh"`) || !strings.Contains(body, "installs now") {
 		t.Error("a run in progress")
+	}
+	js := b.do("GET", "/static/form.js", nil, "").Body.String()
+	for _, want := range []string{"data-reload-every", "defaultValue", "defaultChecked", "location.replace("} {
+		if !strings.Contains(js, want) {
+			t.Errorf("form.js lacks %q", want)
+		}
 	}
 	// In a cluster: the order, and the other member's state.
 	m.state["order"] = "This gateway installs updates first. gw2 installs its updates when this gateway is back and its tunnels are up."
@@ -152,7 +162,7 @@ func TestMaintenancePowerTab(t *testing.T) {
 	body := b.do("GET", "/maintenance/power", nil, "").Body.String()
 	for _, want := range []string{`<a href="/maintenance/power" aria-current="page">Restart and Shut Down</a>`,
 		`<button class="danger" type="submit" name="do" value="restart">Restart</button>`, `<button class="danger" type="submit" name="do" value="shutdown">Shut Down</button>`,
-		"All tunnels of gw1 stop", "the other member takes the cluster addresses", `name="confirm" value="1" required`} {
+		"All tunnels of gw1 stop", "the other member takes the cluster addresses", `name="confirm" value="1" data-seg-yes`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the tab lacks %q", want)
 		}
@@ -200,5 +210,26 @@ func TestTheOverviewLeadsToTheUpdates(t *testing.T) {
 	body := b.do("GET", "/status", nil, "").Body.String()
 	if !strings.Contains(body, `<a href="/maintenance/updates">`) || strings.Contains(body, "use <code>apt upgrade</code>") {
 		t.Errorf("the Overview:\n%s", body)
+	}
+}
+
+// form.js shows a check box in a form as two buttons and hides the box
+// itself. A box that the browser must see checked ("required") then stops
+// the form, with no message: Restart, Shut Down and Install Updates did
+// nothing (D386). The gateway checks the confirmation itself.
+func TestNoRequiredBoxIsHidden(t *testing.T) {
+	re := regexp.MustCompile(`<input type="checkbox"[^>]*\brequired\b`)
+	files, err := fs.Glob(assets, "assets/*.html")
+	if err != nil || len(files) == 0 {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		b, err := fs.ReadFile(assets, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := re.Find(b); m != nil {
+			t.Errorf("%s: %s", f, m)
+		}
 	}
 }
