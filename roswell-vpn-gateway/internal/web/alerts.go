@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"roswell-vpn-gateway/internal/localzone"
 )
 
 // The Alerts tab of Management (D375): email and webhook settings, the
@@ -57,7 +59,7 @@ type sentAlert struct {
 }
 
 // When is the time of the alert, in the gateway's time zone.
-func (a sentAlert) When() string { return a.Time.Local().Format("2006-01-02 15:04:05") }
+func (a sentAlert) When() string { return localzone.In(a.Time).Format("2006-01-02 15:04:05") }
 
 type alertsData struct {
 	Alerts     alertSettings `json:"alerts"`

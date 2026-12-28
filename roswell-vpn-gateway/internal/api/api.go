@@ -248,6 +248,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/interfaces/{label}", s.auth(s.ifaceDelete))
 	mux.HandleFunc("PUT /api/v1/virtual-routers/{name}", s.auth(s.vrPut))
 	mux.HandleFunc("DELETE /api/v1/virtual-routers/{name}", s.auth(s.vrDelete))
+	mux.HandleFunc("POST /api/v1/virtual-routers/{name}/copy-routing", s.auth(s.vrCopyRouting))
 	mux.HandleFunc("PUT /api/v1/loopbacks/{id}", s.auth(s.loopPut))
 	mux.HandleFunc("DELETE /api/v1/loopbacks/{id}", s.auth(s.loopDelete))
 	mux.HandleFunc("PUT /api/v1/prefix-lists/{name}", s.auth(s.prefixListPut))
@@ -892,6 +893,9 @@ func (s *Server) localAccounts(w http.ResponseWriter, r *http.Request) {
 		err = s.Accounts.Create(req.Name, req.Role, req.Password)
 	case "password":
 		err = s.Accounts.SetPassword(req.Name, req.Password)
+	case "role":
+		// "vgw admin role" (D392): before, only the web interface could.
+		err = s.Accounts.SetRole(req.Name, req.Role)
 	case "reset-mfa":
 		err = s.Accounts.ResetMFA(req.Name)
 	case "delete":

@@ -103,8 +103,10 @@ type Fake struct {
 	Mgmt, MgmtNow MgmtSettings
 	// Time is what ApplyTime was last given; TimeSet says that it was
 	// given at all (D372).
-	Time     TimeSync
-	TimeSet  bool
+	Time    TimeSync
+	TimeSet bool
+	// TimeZone is what ApplyTimeZone was last given (D389).
+	TimeZone string
 	HostInfo FakeHost
 }
 
@@ -882,6 +884,18 @@ func (f *Fake) ApplyManagement(_ context.Context, port string, s MgmtSettings) (
 	}
 	f.Mgmt = s
 	return []string{"management settings applied"}, nil
+}
+
+// ApplyTimeZone implements Time.
+func (f *Fake) ApplyTimeZone(_ context.Context, zone string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.FailOn == "time zone" {
+		return false, fmt.Errorf("fake: time zone failed")
+	}
+	changed := f.TimeZone != zone
+	f.TimeZone = zone
+	return changed, nil
 }
 
 // ApplyTime implements Time.

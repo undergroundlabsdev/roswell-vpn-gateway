@@ -94,6 +94,9 @@ func Execute(ctx context.Context, m Machine) error {
 	}
 	fmt.Printf("Installs the %s updates, asked by %s.\n", kindWord(r.Kind), whoOf(r))
 	err = install(ctx, m, r)
+	if err == nil {
+		tidy(ctx, m, r)
+	}
 	r.End, r.Boot = m.Now().Unix(), readLine(filepath.Join(m.Root, "proc/sys/kernel/random/boot_id"))
 	if err != nil {
 		r.Phase, r.Error = PhaseFailed, err.Error()
@@ -183,6 +186,56 @@ func install(ctx context.Context, m Machine, r *Run) error {
 	}
 	r.Installed = plan
 	return nil
+}
+
+// tidy removes the kernels that apt no longer keeps, and empties the
+// package cache (D388). Without it each kernel update of Debian added a
+// kernel, until /boot was full and the next kernel update failed. apt
+// keeps the kernel that runs and the newest ones. Nothing else that apt
+// could remove by itself is removed: an admin can want it. A failure here
+// does not fail the update: its packages are installed.
+func tidy(ctx context.Context, m Machine, r *Run) {
+	// Not stopped with ctx, as the installation (D386): dpkg must not stop
+	// half way.
+	ctx = context.WithoutCancel(ctx)
+	out, err := m.Exec(ctx, aptEnv, "apt-get", "-s", "-q", "autoremove")
+	if err != nil {
+		fmt.Println("The gateway could not look for old kernels: " + lastLine(out, err))
+	} else if old := oldKernels(string(out), readLine(filepath.Join(m.Root, "proc/sys/kernel/osrelease"))); len(old) > 0 {
+		fmt.Printf("Removes %d package(s) of old kernels: %s\n", len(old), strings.Join(old, " "))
+		out, err = m.Exec(ctx, aptEnv, "apt-get", append([]string{"-y", "-q", "-o", "DPkg::Lock::Timeout=600", "purge"}, old...)...)
+		keepOutput(m, r, out)
+		if err != nil {
+			why := "The old kernels could not be removed: " + lastLine(out, err)
+			fmt.Println(why)
+			r.Note = strings.TrimSpace(r.Note + " " + why)
+		} else {
+			r.Removed = old
+		}
+	}
+	if out, err := m.Exec(ctx, aptEnv, "apt-get", "clean"); err != nil {
+		fmt.Println("The package cache could not be emptied: " + lastLine(out, err))
+	}
+}
+
+// oldKernels reads the simulation of an autoremove ("Remv name [version]")
+// and gives the packages of kernels in it: images and headers. It gives
+// none of the kernel that runs, and none when that kernel is not known.
+func oldKernels(out, running string) []string {
+	if running == "" {
+		return nil
+	}
+	var list []string
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != "Remv" {
+			continue
+		}
+		if name := f[1]; (strings.HasPrefix(name, "linux-image-") || strings.HasPrefix(name, "linux-headers-")) && !strings.Contains(name, running) {
+			list = append(list, name)
+		}
+	}
+	return list
 }
 
 // refresh runs apt-get update. When another apt holds the lock of the

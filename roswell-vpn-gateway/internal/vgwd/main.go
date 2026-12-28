@@ -40,6 +40,7 @@ import (
 	"roswell-vpn-gateway/internal/filterrender"
 	"roswell-vpn-gateway/internal/identity"
 	"roswell-vpn-gateway/internal/localstate"
+	"roswell-vpn-gateway/internal/localzone"
 	"roswell-vpn-gateway/internal/pkistore"
 	"roswell-vpn-gateway/internal/pkisync"
 	"roswell-vpn-gateway/internal/plain"
@@ -503,7 +504,7 @@ func Main() {
 	log.Printf("version %s running", version)
 	if deadline, pending, _ := confirm.Pending(lx.StateDir); pending {
 		log.Printf("the conversion must be confirmed with \"vgw-init confirm\" before %s, or it is undone and the machine reboots",
-			deadline.Local().Format("15:04:05"))
+			localzone.In(deadline).Format("15:04:05"))
 		switch confirm.Wait(ctx, lx.StateDir, time.Now, 2*time.Second) {
 		case confirm.Confirmed:
 			log.Print("conversion confirmed")
@@ -1271,7 +1272,7 @@ func (d *daemon) opOverview(req control.Request, st *localstate.State) control.R
 	o.Committed = len(run.VPNConnections) > 0
 	if m, _ := trial.Pending(d.lx.StateDir); m != nil {
 		if left := int(time.Until(m.Deadline).Seconds()); left > 0 {
-			o.ConfirmSeconds, o.ConfirmUntil = left, m.Deadline.Local().Format("15:04:05")
+			o.ConfirmSeconds, o.ConfirmUntil = left, localzone.In(m.Deadline).Format("15:04:05")
 		}
 	}
 	o.Updates = d.updatesOverview()
@@ -1322,6 +1323,7 @@ func (d *daemon) opSystem(req control.Request, st *localstate.State) control.Res
 	tn := d.lx.TimeNow(d.ctx)
 	out.TimeKnown, out.TimeFollows, out.TimeSources = tn.Known, tn.Follows, tn.Sources
 	out.TimeFromSetup = d.lx.SetupSourcesOfEarlierRelease()
+	out.TimeZone, out.TimeZones = d.lx.TimeZone(), d.lx.ZoneNames()
 	return control.Response{OK: true, System: out}
 
 }

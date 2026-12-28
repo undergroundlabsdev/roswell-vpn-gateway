@@ -18,6 +18,7 @@ import (
 	"roswell-vpn-gateway/internal/backup"
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
+	"roswell-vpn-gateway/internal/localzone"
 	"roswell-vpn-gateway/internal/platform"
 )
 
@@ -195,7 +196,7 @@ func (d *daemon) backupLoop() {
 		d.mu.Lock()
 		run, err := d.store.Running()
 		d.mu.Unlock()
-		if err != nil || !backup.Due(run.Backups, time.Now(), backup.Load(d.lx.StateDir)) {
+		if err != nil || !backup.Due(run.Backups, localzone.Now(), backup.Load(d.lx.StateDir)) {
 			continue
 		}
 		req := control.Request{By: "the schedule"}

@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"roswell-vpn-gateway/internal/localzone"
 	"roswell-vpn-gateway/internal/ratelimit"
 )
 
@@ -65,7 +66,7 @@ type Server struct {
 
 // New prepares the templates and the key that signs form tokens.
 func New(api API) (*Server, error) {
-	t, err := template.New("").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }, "inView": inView, "hasPrefix": strings.HasPrefix, "ifaceKind": ifaceKind, "listbox": listBox, "listboxSuggest": listBoxSuggest, "chipOf": chipOf, "tagPicks": tagPicks, "tagChips": tagChips, "tagNote": tagNote, "find": findText, "opts": optFields, "asset": assetMark}).ParseFS(assets, "assets/*.html")
+	t, err := template.New("").Funcs(template.FuncMap{"inc": func(i int) int { return i + 1 }, "inView": inView, "hasPrefix": strings.HasPrefix, "ifaceKind": ifaceKind, "listbox": listBox, "listboxSuggest": listBoxSuggest, "chipOf": chipOf, "tagPicks": tagPicks, "tagChips": tagChips, "tagNote": tagNote, "find": findText, "opts": optFields, "optsFrom": optFieldsFrom, "asset": assetMark, "zoneNow": zoneNow}).ParseFS(assets, "assets/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +154,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /discard", s.discard)
 	mux.HandleFunc("POST /confirm", s.confirm)
 	mux.HandleFunc("GET /filter", s.filterPage)
-	mux.HandleFunc("POST /filter", s.filterPost)
+	// The admin networks are a tab of Management (D391); a form of the
+	// page of before, still open in a browser, saves there.
+	mux.HandleFunc("POST /filter", s.adminNetworksPost)
+	mux.HandleFunc("GET /management/admin-networks", s.adminNetworksPage)
+	mux.HandleFunc("POST /management/admin-networks", s.adminNetworksPost)
 	mux.HandleFunc("GET /interfaces/edit", s.ifaceEdit)
 	mux.HandleFunc("POST /interfaces/edit", s.ifaceSave)
 	mux.HandleFunc("GET /routing", s.routing)
@@ -414,11 +419,17 @@ type page struct {
 	SSHProblem     string      // why sshd takes none of their keys (D366)
 	NewKey         newKey
 	Again          again
-	Roles          []string
-	QR             template.HTML
-	Over           overview
-	Tiles          tiles
-	Tunnels        []tunnelRow
+	// Confirm is the question before an act that cannot be undone (D391).
+	Confirm *confirmAsk
+	// RouteForm is the static route whose form is open to change it, and
+	// RouteIndex its place in the list (D393); none: the form adds a route.
+	RouteForm  *netRoute
+	RouteIndex int
+	Roles      []string
+	QR         template.HTML
+	Over       overview
+	Tiles      tiles
+	Tunnels    []tunnelRow
 	// Query is what a list is narrowed to by its filter box, and
 	// FilterPath the page the box is on (D204, D206).
 	Query, FilterPath string
@@ -739,6 +750,12 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The auditor may not see the status (SPEC §9): its first page is the
+	// logs, which are its work (D389).
+	if p.Role == "auditor" {
+		http.Redirect(w, r, "/logs", http.StatusSeeOther)
+		return
+	}
 	tunnels, ports := s.liveStatus(tok, &p)
 	p.UpdatesStale = p.Over.Updates.Stale(s.Now())
 	p.PortList = ports
@@ -791,7 +808,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	// from all the lines; and the time of this look, for a page that
 	// reloads itself.
 	sortAndJudge(&p)
-	p.Updated = s.Now().Local().Format("15:04:05")
+	p.Updated = localzone.In(s.Now()).Format("15:04:05")
 	// The lists are on tabs (D377). BGP, OSPF, BFD and Watchdog are there
 	// only when they have something to show; any other tab is the first.
 	events := 0

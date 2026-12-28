@@ -74,6 +74,8 @@ func Render(c *config.Config, n Names) (text string, skipped []string) {
 			}
 			// The route's metric is its preference among routes to the
 			// same destination: the routing daemon calls that distance.
+			// Validation refuses a number above 255 (D389); the cut
+			// below is for a running configuration of before.
 			distance := r.Metric
 			if distance == 0 {
 				distance = 10
@@ -420,8 +422,21 @@ func Render(c *config.Config, n Names) (text string, skipped []string) {
 				if strings.HasPrefix(oi.Interface, "TUN-") && !ifopt.Has("mtu_ignore") {
 					l = append(l, fmt.Sprintf(" %s mtu-ignore", kw))
 				}
-				if oi.Passive {
+				// The interface's own word (D389). With the instance's
+				// "Passive by Default", an active interface needs the
+				// routing daemon's "no". OSPFv3 has no such default in the
+				// routing daemon: there, an interface with no word of its
+				// own gets the line itself (D393), so that the two
+				// versions of OSPF do the same on one interface.
+				switch {
+				case oi.Passive == nil:
+					if fam == config.FamilyIPv6 && bgpopt.Set(o.Options).Bool("passive_default") {
+						l = append(l, " ipv6 ospf6 passive")
+					}
+				case *oi.Passive:
 					l = append(l, fmt.Sprintf(" %s passive", kw))
+				case fam == config.FamilyIPv4 && bgpopt.Set(o.Options).Bool("passive_default"):
+					l = append(l, " no ip ospf passive")
 				}
 				if oi.Hello > 0 {
 					l = append(l, fmt.Sprintf(" %s hello-interval %d", kw, oi.Hello), fmt.Sprintf(" %s dead-interval %d", kw, oi.Dead))
@@ -558,6 +573,14 @@ func Render(c *config.Config, n Names) (text string, skipped []string) {
 		if v.BGP != nil {
 			for i := range v.BGP.Neighbors {
 				nameBFD(&v.BGP.Neighbors[i].BGPPeer)
+			}
+		}
+		// An OSPF interface names one too (D389).
+		if v.OSPF != nil {
+			for _, oi := range v.OSPF.Interfaces {
+				if name := bgpopt.Set(oi.Options).Str("bfd_profile"); name != "" {
+					named[name] = true
+				}
 			}
 		}
 	}

@@ -7,11 +7,12 @@
     <span class="muted small">{{if .LocalAS}}AS {{.LocalAS}}{{end}}{{if .RouterID}} · router ID {{.RouterID}}{{end}} · {{.Up}} of {{len .Peers}} peers established · what runs now, not the candidate configuration</span></p></div>
   <a class="button small quiet" href="/routing/bgp/status?vr={{$vr}}&amp;tab={{$.Tab}}">Refresh</a></div>
 {{template "notes" $}}
-<nav class="tabs" aria-label="Parts of the BGP status">
+{{template "vrtabs" $}}
+{{template "bgptabs" $}}
+<nav class="tabs subtabs" aria-label="Parts of the BGP status">
   <a href="/routing/bgp/status?vr={{$vr}}&amp;tab=peers"{{if eq $.Tab "peers"}} aria-current="page"{{end}}>Peers <span class="count">{{len .Peers}}</span></a>
   <a href="/routing/bgp/status?vr={{$vr}}&amp;tab=ipv4"{{if eq $.Tab "ipv4"}} aria-current="page"{{end}}>IPv4 Routes <span class="count">{{.Networks "ipv4"}}</span></a>
   <a href="/routing/bgp/status?vr={{$vr}}&amp;tab=ipv6"{{if eq $.Tab "ipv6"}} aria-current="page"{{end}}>IPv6 Routes <span class="count">{{.Networks "ipv6"}}</span></a>
-  <a href="/routing/bgp?vr={{$vr}}">Configuration</a>
 </nav>
 {{if eq $.Tab "peers"}}
 <div class="card flush">
@@ -77,7 +78,9 @@
   <a class="button small quiet" href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;ask=reset">Reset Session</a>
 </form>
 <p class="muted small">These buttons change the running gateway immediately. They do not go through the candidate configuration.</p>{{end}}{{end}}{{end}}
-<nav class="tabs" aria-label="Parts of the peer's status">
+{{template "vrtabs" $}}
+{{template "bgptabs" $}}
+<nav class="tabs subtabs" aria-label="Parts of the peer's status">
   <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;tab=summary"{{if eq $.Tab "summary"}} aria-current="page"{{end}}>Summary</a>
   <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes <span class="count">{{len .Accepted}}</span></a>
   <a href="/routing/bgp/status?vr={{$vr}}&amp;neighbor={{$nb}}&amp;tab=advertised"{{if eq $.Tab "advertised"}} aria-current="page"{{end}}>Advertised <span class="count">{{with .PeerRoutes}}{{len .Sent}}{{else}}0{{end}}</span></a>

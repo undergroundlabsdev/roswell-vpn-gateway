@@ -204,6 +204,7 @@ func (s *Server) vpnGet(w http.ResponseWriter, _ *http.Request, sess *session) {
 		ID            uint32   `json:"id"`
 		VirtualRouter string   `json:"virtual_router"`
 		Addresses     []string `json:"addresses"`
+		MTU           int      `json:"mtu"` // 0: the default
 		Comment       string   `json:"comment"`
 		Tags          []string `json:"tags"`
 		UsedBy        string   `json:"used_by"`
@@ -235,7 +236,7 @@ func (s *Server) vpnGet(w http.ResponseWriter, _ *http.Request, sess *session) {
 	}
 	tuns := []tunnel{}
 	for _, t := range c.TunnelInterfaces {
-		tn := tunnel{Label: t.Label(), ID: t.ID, VirtualRouter: t.VirtualRouter, Addresses: t.Addresses, Comment: t.Comment, Tags: list(t.Tags)}
+		tn := tunnel{Label: t.Label(), ID: t.ID, VirtualRouter: t.VirtualRouter, Addresses: t.Addresses, MTU: t.MTU, Comment: t.Comment, Tags: list(t.Tags)}
 		if tn.Addresses == nil {
 			tn.Addresses = []string{}
 		}
@@ -416,6 +417,9 @@ func (s *Server) tunnelPut(w http.ResponseWriter, r *http.Request, sess *session
 		Addresses     []string `json:"addresses"`
 		Comment       string   `json:"comment"`
 		Tags          []string `json:"tags"` // sent: they replace; left out: those there stay
+		// MTU (D389): sent, it replaces, and 0 is the default; left out, as
+		// by the form of a VPN Connection, what is set stays.
+		MTU *int `json:"mtu"`
 	}
 	if !read(w, r, &in) {
 		return
@@ -425,14 +429,18 @@ func (s *Server) tunnelPut(w http.ResponseWriter, r *http.Request, sess *session
 		return
 	}
 	t := config.TunnelInterface{ID: uint32(id), VirtualRouter: in.VirtualRouter, Addresses: in.Addresses, Comment: in.Comment, Tags: in.Tags}
+	if in.MTU != nil {
+		t.MTU = *in.MTU
+	}
 	replaced := false
 	for i := range c.TunnelInterfaces {
 		if c.TunnelInterfaces[i].ID == t.ID {
 			if in.Tags == nil {
 				t.Tags = c.TunnelInterfaces[i].Tags
 			}
-			// The MTU is not on this form; what is set stays.
-			t.MTU = c.TunnelInterfaces[i].MTU
+			if in.MTU == nil {
+				t.MTU = c.TunnelInterfaces[i].MTU
+			}
 			c.TunnelInterfaces[i], replaced = t, true
 		}
 	}

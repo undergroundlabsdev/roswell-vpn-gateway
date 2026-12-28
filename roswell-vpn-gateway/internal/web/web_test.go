@@ -42,6 +42,8 @@ type fakeAPI struct {
 	legacyNAT    []map[string]any
 	put          map[string]any
 	gone         string
+	goneBody     string // what the last request to a Tunnel Interface held
+	newVR        string // set: the network is one Virtual Router of this name, with nothing in it
 	sshProblem   string
 	// The time servers as set, and those of an earlier setup in use (D372).
 	timeServers, timeFromSetup []string
@@ -71,6 +73,9 @@ type fakeAPI struct {
 	mismatch                 bool
 	// more answers a request before the rest, when it says so (D374).
 	more func(method, path string, body any) (status int, answer any, ok bool)
+	// otherMembers is what the routing of VR-01 has different on the
+	// other member of a cluster (D393); nil: a gateway by itself.
+	otherMembers []map[string]any
 }
 
 func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
@@ -182,9 +187,14 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 		return set(200, map[string]bool{"ok": true})
 	}
 	if path == "/api/v1/network" {
+		vr := "VR-01"
+		if f.newVR != "" {
+			// Only a Virtual Router that has nothing yet: no BGP, no OSPF.
+			return set(200, map[string]any{"interfaces": []any{}, "virtual_routers": []map[string]any{{"name": f.newVR, "static_routes": []any{}}}})
+		}
 		return set(200, map[string]any{
 			"interfaces": []map[string]any{{"label": "OUT-0001", "virtual_router": "", "addresses": []string{"192.0.2.1/24"}, "gateways": []string{"192.0.2.254"}}},
-			"virtual_routers": []map[string]any{{"name": "VR-01", "static_routes": []map[string]any{{"destination": "10.9.0.0/16", "next_hop": "interface", "interface": "TUN-0001"}, {"destination": "10.8.0.0/16", "next_hop": "discard"}},
+			"virtual_routers": []map[string]any{{"name": vr, "other_members": f.otherMembers, "static_routes": []map[string]any{{"destination": "10.9.0.0/16", "next_hop": "interface", "interface": "TUN-0001"}, {"destination": "10.8.0.0/16", "next_hop": "discard"}},
 				"tunnel_nat": []map[string]any{{"name": "hide", "type": "port", "interface": "TUN-0001", "side": "local", "real": "10.50.0.0/16", "seen_as": "169.254.1.1", "vpn": "site-b"},
 					{"name": "theirs", "type": "static", "interface": "TUN-0001", "side": "peer", "real": "10.1.0.0/24", "seen_as": "172.16.2.0/24", "vpn": "site-b"}},
 				"nat": f.legacyNAT,
@@ -194,7 +204,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 				"ospf": map[string]any{"enabled": true, "router_id": "", "redistribute": []string{"bgp"}, "areas": []map[string]any{{"area": "0.0.0.10", "type": "stub", "no_summary": true, "ranges": []string{}},
 					{"area": "0", "ranges": []string{"10.1.0.0/16"}}}, "interfaces": []map[string]any{
 					{"interface": "TUN-0001", "area": "0", "address_families": []string{"ipv4", "ipv6"}, "bfd": true, "key": "********"},
-					{"interface": "IN-0001", "area": "0.0.0.10", "address_families": []string{"ipv4"}, "passive": true}}},
+					{"interface": "IN-0001", "area": "0.0.0.10", "address_families": []string{"ipv4"}, "passive": true, "is_passive": true}}},
 				"interfaces": []string{"IN-0001", "TUN-0001", "LO-0001"}}},
 			"prefix_lists": []map[string]any{{"name": "BRANCH", "used_by": []string{"FROM-PEER"}, "entries": []map[string]any{
 				{"action": "permit", "prefix": "10.2.0.0/16", "ge": 0, "le": 24}, {"action": "deny", "prefix": "10.3.3.0/24"}}}},
@@ -406,6 +416,8 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 	}
 	if strings.HasPrefix(path, "/api/v1/tunnel-interfaces/") {
 		f.gone = method + " " + strings.TrimPrefix(path, "/api/v1/tunnel-interfaces/")
+		sent, _ := json.Marshal(body)
+		f.goneBody = string(sent)
 		return set(200, map[string]any{"saved": true, "problems": []string{}})
 	}
 	switch path {
@@ -483,7 +495,8 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			"set": false, "gateway": "gw1", "other": false, "clustered": f.cluster["mode"] == "clustered",
 			"now": map[string]any{"hostname": "gw1", "device": "enX0", "addresses": []string{"172.30.10.111/24"}, "gateways": []string{"172.30.10.1"},
 				"routes": []map[string]any{{"destination": "10.99.0.0/16", "gateway": "172.30.10.9"}}, "dns": []string{"172.31.10.31"}, "search": []string{"lab.example"},
-				"time_known": true, "time_follows": "192.0.2.123", "time_sources": 1, "time_from_setup": f.timeFromSetup, "domain": f.nowDomain}})
+				"time_known": true, "time_follows": "192.0.2.123", "time_sources": 1, "time_from_setup": f.timeFromSetup, "domain": f.nowDomain, "time_zone": "America/New_York"},
+			"time_zones": []string{"UTC", "America/New_York", "Europe/Berlin"}})
 	case "/api/v1/status":
 		return set(200, map[string]any{"pending": true,
 			"tunnels": []map[string]any{{"name": "site-b", "state": "up", "peer": "192.0.2.3", "outside": "OUT-0001", "tunnel_interface": "TUN-0001",
@@ -653,7 +666,7 @@ func (f *fakeAPI) Do(method, path, token string, body, out any) (int, error) {
 			"connections": f.conns,
 			"outside":     []map[string]any{{"label": "OUT-0001", "addresses": []string{"192.0.2.1", "192.0.2.9"}}, {"label": "OUT-0002", "addresses": []string{"198.51.100.1"}}},
 			"tunnel_interfaces": []map[string]any{{"label": "TUN-0001", "id": 1, "virtual_router": "VR-01", "addresses": []string{}, "used_by": "site-b"},
-				{"label": "TUN-0002", "id": 2, "virtual_router": "VR-01", "addresses": []string{}, "used_by": ""}},
+				{"label": "TUN-0002", "id": 2, "virtual_router": "VR-01", "addresses": []string{}, "mtu": 1380, "used_by": ""}},
 			"addresses": fakeAddresses, "tags": fakeTags,
 			"certificates": []string{"gw1"}, "trusted_cas": []string{"partner-ca"}, "peer_certificates": []string{"branch"},
 			"ike_profiles": []string{"p1-default"}, "ipsec_profiles": []string{"p2-default"}, "virtual_routers": []string{"VR-01"}, "pending": f.pending})
@@ -1385,7 +1398,7 @@ func TestInterfaceAndRoutingForms(t *testing.T) {
 	page = b.do("GET", "/routing", nil, "").Body.String()
 	for _, want := range []string{`<nav class="tabs" aria-label="Parts of the routing">`,
 		`<a href="/routing" aria-current="page">Virtual Routers <span class="count">`, `<a href="/routing?tab=outside">Outside Interfaces</a>`,
-		`<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`, "AS 65001 · 1 of 2 neighbors up", "2 interfaces", "Add a Virtual Router"} {
+		`<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`, "AS 65001 · 1 of 2 neighbors up", "2 interfaces", "Add Virtual Router"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the Virtual Routers tab lacks %q", want)
 		}
@@ -1400,7 +1413,7 @@ func TestInterfaceAndRoutingForms(t *testing.T) {
 			t.Errorf("the Outside Interfaces tab lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "Add a Virtual Router") || strings.Contains(page, `<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`) || strings.Contains(page, "<h2>VR-01</h2>") {
+	if strings.Contains(page, "Add Virtual Router") || strings.Contains(page, `<a href="/routing/vr?name=VR-01"><strong>VR-01</strong></a>`) || strings.Contains(page, "<h2>VR-01</h2>") {
 		t.Error("the Outside Interfaces tab shows the Virtual Routers")
 	}
 	// The tables of the Outside interfaces line up: each has the same fixed
@@ -1539,7 +1552,7 @@ func TestCertificatesPage(t *testing.T) {
 	if !strings.Contains(api.gone, `"key_type":"mldsa65"`) {
 		t.Fatalf("%s", api.gone)
 	}
-	b.do("POST", "/objects/certificates", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"gw3"}, "key_type": {"mldsa87"}}, own)
+	b.do("POST", "/objects/certificates", url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"gw3"}, "key_type": {"mldsa87"}, "sure": {"1"}}, own)
 	if strings.Contains(api.gone, "key_type") {
 		t.Fatalf("%s", api.gone)
 	}
@@ -1565,7 +1578,7 @@ func TestCertificatesPage(t *testing.T) {
 	}
 	// Delete, from the shown certificate (D262): the page says what kind it is.
 	for path, want := range map[string]string{"/objects/certificates": `"kind":"cert"`, "/objects/cas": `"kind":"ca"`, "/objects/trusted-cas": `"kind":"trusted"`} {
-		gone := b.do("POST", path, url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"old"}}, own).Body.String()
+		gone := b.do("POST", path, url.Values{"csrf": {csrf}, "action": {"delete"}, "name": {"old"}, "sure": {"1"}}, own).Body.String()
 		if !strings.Contains(api.gone, `"action":"delete"`) || !strings.Contains(api.gone, want) || !strings.Contains(api.gone, `"name":"old"`) || !strings.Contains(gone, "old was deleted.") {
 			t.Errorf("delete on %s: asked %s", path, api.gone)
 		}
@@ -1889,36 +1902,69 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
-func TestPacketFilterPage(t *testing.T) {
+// The admin networks, which say who can reach the web interface and SSH,
+// are a tab of Management (D391): before, they were the one setting of the
+// page Packet filter. The rules that are in force are a page to read, with
+// the tools of Troubleshooting.
+func TestAdminNetworksAreATabOfManagement(t *testing.T) {
 	b, api, _ := newBrowser(t, true)
 	csrf := b.in()
-	body := b.do("GET", "/filter", nil, "").Body.String()
-	for _, want := range []string{"Admin networks", "Management interface", "Web interface and SSH, from &lt;any&gt; address",
-		"1\u00a0234\u00a0567", "2.0 KB", "tcp dport { 22, 443 } accept", `iifname &#34;lo&#34; accept`, "You are connected from"} {
+	body := b.do("GET", "/management/admin-networks", nil, "").Body.String()
+	for _, want := range []string{"<h1>Management</h1>", `<a href="/management/admin-networks" aria-current="page">Admin Networks</a>`, `<form method="post" action="/management/admin-networks">`,
+		`name="networks"`, "You are connected from", `<a href="/filter">Active Filter Rules</a>`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the page lacks %q", want)
+			t.Errorf("the tab Admin Networks lacks %q", want)
 		}
 	}
+	// The tab stands after IP Address, and the Services of an interface lead to it.
+	names := b.do("GET", "/management/names", nil, "").Body.String()
+	if i, j := strings.Index(names, `href="/management/address"`), strings.Index(names, `href="/management/admin-networks"`); i < 0 || j < i || j > strings.Index(names, `href="/management/routes"`) {
+		t.Error("the tab Admin Networks is not after IP Address")
+	}
+	if strings.Contains(names, `<svg class="icon"><use href="#i-lock"/></svg>Packet filter</a>`) {
+		t.Error("the menu still has the entry Packet filter")
+	}
+	// The rules that are in force: a page to read, beside the tools.
+	rules := b.do("GET", "/filter", nil, "").Body.String()
+	for _, want := range []string{"<h1>Active Filter Rules</h1>", "Management interface", "Web interface and SSH, from &lt;any&gt; address", "1\u00a0234\u00a0567", "2.0 KB",
+		"tcp dport { 22, 443 } accept", `iifname &#34;lo&#34; accept`, `<a href="/filter" aria-current="page">Active Filter Rules</a>`, `<a href="/troubleshooting/ping">Ping</a>`,
+		`<a href="/management/admin-networks">Admin Networks</a>`} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("the page of the active rules lacks %q", want)
+		}
+	}
+	if strings.Contains(rules, `name="networks"`) || strings.Contains(rules, "<form method=\"post\" action=\"/filter\"") {
+		t.Error("the page of the active rules has a form")
+	}
+	if tools := b.do("GET", "/troubleshooting/ping", nil, "").Body.String(); !strings.Contains(tools, `<a href="/filter">Active Filter Rules</a>`) {
+		t.Error("Troubleshooting has no tab Active Filter Rules")
+	}
 	// Saving goes to the candidate, split on lines, commas and spaces.
-	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"172.30.0.0/16\r\n192.0.2.0/24, 2001:db8::/32"}}, own).Body.String()
-	if len(api.nets) != 3 || api.nets[2] != "2001:db8::/32" || !strings.Contains(body, "The change is saved.") || !strings.Contains(body, "These networks are not active yet") {
+	body = b.do("POST", "/management/admin-networks", url.Values{"csrf": {csrf}, "networks": {"172.30.0.0/16\r\n192.0.2.0/24, 2001:db8::/32"}}, own).Body.String()
+	if len(api.nets) != 3 || api.nets[2] != "2001:db8::/32" || !strings.Contains(body, "The change is saved.") || !strings.Contains(body, "These networks are not active yet") ||
+		!strings.Contains(body, `aria-current="page">Admin Networks</a>`) {
 		t.Fatalf("%v\n%s", api.nets, body)
 	}
 	// The test browser's own address (192.0.2.1 by httptest) is in them: no warning.
 	if strings.Contains(body, "Your own address is not in these networks") {
 		t.Error("warned although the client is inside")
 	}
-	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"10.99.0.0/16"}}, own).Body.String()
+	body = b.do("POST", "/management/admin-networks", url.Values{"csrf": {csrf}, "networks": {"10.99.0.0/16"}}, own).Body.String()
 	if !strings.Contains(body, "Your own address is not in these networks") {
 		t.Error("no warning although the client is outside the networks")
 	}
 	// A problem is shown and nothing is called saved.
-	body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"bad"}}, own).Body.String()
+	body = b.do("POST", "/management/admin-networks", url.Values{"csrf": {csrf}, "networks": {"bad"}}, own).Body.String()
 	if !strings.Contains(body, "is not a network") || strings.Contains(body, "The change is saved.") {
 		t.Fatalf("%s", body)
 	}
-	if w := b.do("POST", "/filter", url.Values{"networks": {"10.0.0.0/8"}}, own); w.Code != http.StatusForbidden {
+	if w := b.do("POST", "/management/admin-networks", url.Values{"networks": {"10.0.0.0/8"}}, own); w.Code != http.StatusForbidden {
 		t.Fatalf("without the form token: %d", w.Code)
+	}
+	// A form of the page of before, still open in a browser, saves too.
+	api.nets = nil
+	if body = b.do("POST", "/filter", url.Values{"csrf": {csrf}, "networks": {"172.30.0.0/16"}}, own).Body.String(); len(api.nets) != 1 || !strings.Contains(body, "The change is saved.") {
+		t.Errorf("a save from the page of before: %v", api.nets)
 	}
 }
 
@@ -1984,7 +2030,7 @@ func TestVirtualRouterTabsShowTheirContentOnce(t *testing.T) {
 	b.in()
 	own := map[string][]string{
 		"general": {"<h2>Interfaces</h2>", "<h2>Loopbacks</h2>", `value="vr-delete"`},
-		"static":  {"<th>Destination</th><th>Next hop</th>", `value="route-add"`, "Add a route to VR-01"},
+		"static":  {"<th>Destination</th><th>Next hop</th>", `value="route-add"`, `<summary class="addbutton">Add Route</summary>`},
 		"nat":     {"<th>Rule</th><th>VPN Connection</th>", "open its VPN Connection. Then go to the NAT tab"},
 		"routes":  {"Where does an address go?", `value="routes"`},
 		"tags":    {`value="vr-tags"`, `name="tab" value="tags"`},
@@ -2225,7 +2271,7 @@ func TestBGPOnThePages(t *testing.T) {
 	// A neighbor has a page of its own, with a tab for each family.
 	body = b.do("GET", "/routing/bgp/neighbor?vr=VR-01&new=1", nil, "").Body.String()
 	for _, want := range []string{"<h1>Add BGP neighbor</h1>", `data-tab="ipv4"`, `data-tab="capabilities"`, `name="v4.route_map_in"`, `name="v4.allow_as_in"`, `name="v6.activate"`, `name="connect_retry"`, `name="enabled" value="1" checked`,
-		`name="o.ttl_security_hops"`, `<select id="pg" name="peer_profile"><option value="">none</option><option>AWS</option></select>`, `<option value="FAST">FAST</option>`, `name="v4.max_prefix_threshold"`, `<div class="dep" data-when="v4.max_prefix">`} {
+		`name="o.ttl_security_hops"`, `<select id="pg" name="peer_profile"><option value="">none</option><option>AWS</option></select>`, `<option value="profile:FAST">On, with the BFD profile FAST</option>`, `name="v4.max_prefix_threshold"`, `<div class="dep" data-when="v4.max_prefix">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page of a new neighbor lacks %q", want)
 		}
@@ -2308,7 +2354,7 @@ func TestPeerAndBFDProfiles(t *testing.T) {
 	// neighbor or one Virtual Router.
 	body = b.do("GET", "/routing-profiles/bgp-peer-profile?name=AWS&tab=ipv4", nil, "").Body.String()
 	for _, want := range []string{"<h1>BGP peer profile AWS</h1>", `name="v4.activate" value="1" checked`, `name="v4.max_prefix" type="text" spellcheck="false" inputmode="numeric" placeholder="no limit" value="100"`,
-		`name="v4.route_reflector_client"`, `action="/routing-profiles/bgp-peer-profile"`, "Used by: VR-01: BGP neighbor 169.254.1.6.", `name="o.bfd_profile"`} {
+		`name="v4.route_reflector_client"`, `action="/routing-profiles/bgp-peer-profile"`, "Used by: VR-01: BGP neighbor 169.254.1.6.", `name="bfd_choice"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page of the profile lacks %q", want)
 		}
@@ -2456,7 +2502,7 @@ func TestOSPFOnThePages(t *testing.T) {
 		}
 	}
 	iface(url.Values{"action": {"save"}, "new": {"1"}, "interface": {"LO-0001"}, "area": {""}, "family_ipv6": {"1"}, "key": {"k"}, "algorithm": {"md5"}, "cost": {"20"}, "bfd": {"1"}, "o.priority": {"5"}})
-	lacks("add", `{"interface":"LO-0001","area":"0","address_families":["ipv6"],"cost":20,"passive":false,"network":"","hello":0,"dead":0,"bfd":true,"key":"k","key_id":0,"algorithm":"md5","options":{"priority":"5"}}`,
+	lacks("add", `{"interface":"LO-0001","area":"0","address_families":["ipv6"],"cost":20,"passive":null,"network":"","hello":0,"dead":0,"bfd":true,"key":"k","key_id":0,"algorithm":"md5","options":{"priority":"5"}}`,
 		// what was there is kept, the placeholder key and BGP included
 		`"interface":"TUN-0001","area":"0","address_families":["ipv4","ipv6"]`, `"key":"********"`, `"asn":65001`)
 	// An interface needs a name and a version, said in words, and nothing is sent.
@@ -2470,9 +2516,9 @@ func TestOSPFOnThePages(t *testing.T) {
 	// Without a key no algorithm is sent. The key of one that has it stays
 	// when the box is left empty.
 	iface(url.Values{"action": {"save"}, "new": {"1"}, "interface": {"LO-0001"}, "area": {"3"}, "family_ipv4": {"1"}, "algorithm": {"md5"}})
-	lacks("add without key", `{"interface":"LO-0001","area":"3","address_families":["ipv4"],"cost":0,"passive":false,"network":"","hello":0,"dead":0,"bfd":false,"key":"","key_id":0,"algorithm":"","options":{}}`)
+	lacks("add without key", `{"interface":"LO-0001","area":"3","address_families":["ipv4"],"cost":0,"passive":null,"network":"","hello":0,"dead":0,"bfd":false,"key":"","key_id":0,"algorithm":"","options":{}}`)
 	iface(url.Values{"action": {"save"}, "index": {"0"}, "interface": {"TUN-0001"}, "area": {"0"}, "family_ipv4": {"1"}, "hello": {"5"}, "dead": {"20"}})
-	lacks("change", `{"interface":"TUN-0001","area":"0","address_families":["ipv4"],"cost":0,"passive":false,"network":"","hello":5,"dead":20,"bfd":false,"key":"********"`)
+	lacks("change", `{"interface":"TUN-0001","area":"0","address_families":["ipv4"],"cost":0,"passive":null,"network":"","hello":5,"dead":20,"bfd":false,"key":"********"`)
 	iface(url.Values{"action": {"delete"}, "index": {"0"}})
 	if strings.Contains(api.gone, `"interface":"TUN-0001","area"`) || !strings.Contains(api.gone, `"interface":"IN-0001","area":"0.0.0.10"`) {
 		t.Errorf("delete: %s", api.gone)
@@ -2493,7 +2539,7 @@ func TestOSPFOnThePages(t *testing.T) {
 	}
 	// An area has a page: its type, its ranges and its settings.
 	body = b.do("GET", "/routing/ospf?vr=VR-01&tab=areas", nil, "").Body.String()
-	for _, want := range []string{`<a href="/routing/ospf/area?vr=VR-01&amp;index=0"><strong>0.0.0.10</strong></a>`, "<td>stub, default route only</td>", "<td>ordinary</td>", "<code>10.1.0.0/16</code>", "Add area settings"} {
+	for _, want := range []string{`<a href="/routing/ospf/area?vr=VR-01&amp;index=0"><strong>0.0.0.10</strong></a>`, "<td>Totally stubby</td>", "<td>Normal</td>", "<code>10.1.0.0/16</code>", "Add area settings"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the Areas tab lacks %q", want)
 		}
@@ -2679,7 +2725,7 @@ func TestAddressAndTagPages(t *testing.T) {
 	body := b.do("GET", "/objects/addresses", nil, "").Body.String()
 	for _, want := range []string{"<h1>Addresses</h1>", `<a href="/objects/addresses" aria-current="page">`, `href="/objects/tags"`, "<strong>site-b-gw</strong>", "their &lt;gateway&gt;",
 		"<td>host</td>", "<td>network</td>", "<td>host name</td>", `<a class="tag tag-red" href="/objects/addresses?tag=prod">prod</a>`, `<span class="chip plain">site-b</span>`,
-		`<a href="/objects/addresses?edit=site-b-gw#form"><strong>site-b-gw</strong></a>`, "Add an address", `<span class="tag tag-green">lab</span>`} {
+		`<a href="/objects/addresses?edit=site-b-gw#form"><strong>site-b-gw</strong></a>`, "Add Address", `<span class="tag tag-green">lab</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the Addresses page lacks %q", want)
 		}
@@ -2695,7 +2741,7 @@ func TestAddressAndTagPages(t *testing.T) {
 	}
 	// Editing: the form is open with the object in it, its name fixed.
 	body = b.do("GET", "/objects/addresses?edit=site-b-gw", nil, "").Body.String()
-	if !strings.Contains(body, `<details id="form" open><summary>Change site-b-gw</summary>`) || !strings.Contains(body, `value="site-b-gw" spellcheck="false" autocapitalize="none" required readonly`) ||
+	if !strings.Contains(body, `<details id="form" open><summary class="addbutton">Change site-b-gw</summary>`) || !strings.Contains(body, `value="site-b-gw" spellcheck="false" autocapitalize="none" required readonly`) ||
 		!strings.Contains(body, `name="tags" value="prod" checked`) || strings.Contains(body, `name="tags" value="lab" checked`) || !strings.Contains(body, `value="delete"`) {
 		t.Errorf("edit form:\n%s", body)
 	}
@@ -2720,7 +2766,7 @@ func TestAddressAndTagPages(t *testing.T) {
 	// follows, whose form is for a new one (D365).
 	api.problems = []string{"VPN Connection site-b: the peer has a different address now, thus the gateway removed its pre-shared key"}
 	if w := post("/objects/addresses", url.Values{"action": {"delete"}, "name": {"site-b-gw"}, "value": {"192.0.2.3"}}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "the gateway removed its pre-shared key") ||
-		!strings.Contains(w.Body.String(), "The object is removed from the candidate configuration.") || !strings.Contains(w.Body.String(), "<summary>Add an address</summary>") || strings.Contains(w.Body.String(), `name="value" type="text" value="192.0.2.3"`) {
+		!strings.Contains(w.Body.String(), "The object is removed from the candidate configuration.") || !strings.Contains(w.Body.String(), `<summary class="addbutton">Add Address</summary>`) || strings.Contains(w.Body.String(), `name="value" type="text" value="192.0.2.3"`) {
 		t.Errorf("delete, with a key taken out: %d %s", w.Code, w.Header().Get("Location"))
 	}
 	api.problems = nil
@@ -2950,7 +2996,7 @@ func TestRouteMapPages(t *testing.T) {
 	// A rule: four tabs, what it has filled in, and every further setting.
 	body = b.do("GET", "/routing-profiles/route-map/rule?name=BY-MARK&index=2", nil, "").Body.String()
 	has("the rule", body, "<h1>Rule 3 of BY-MARK</h1>", ">General</button>", ">Match</button>", ">Set</button>", ">Flow</button>", `name="place" type="text" inputmode="numeric" value="3"`,
-		`name="set_communities" type="text" spellcheck="false" placeholder="none" value="65001:1"`, `name="replace_communities" value="1" data-seg-yes checked`,
+		`name="set_communities" type="text" spellcheck="false" placeholder="none" value="65001:1"`, `<option value="replace" selected>Replace them</option>`,
 		`<option value="FROM-64512" selected>FROM-64512</option>`, `<option value="GOLD" selected>GOLD</option>`, `name="o.community_exact" value="1" checked`, `name="o.set_weight"`, `value="200"`,
 		`name="o.large_community_list"`, `name="o.match_source_protocol"`, `name="o.set_next_hop_ipv4"`, `name="o.set_large_communities"`, `name="o.call"`, `name="o.description"`)
 	// Only the lists of the right kind are offered.
@@ -3199,7 +3245,7 @@ func TestClusterPage(t *testing.T) {
 			t.Errorf("conflict: the page lacks %q", want)
 		}
 	}
-	if w := post(url.Values{"action": {"keep-theirs"}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster?done=theirs" ||
+	if w := post(url.Values{"action": {"keep-theirs"}, "sure": {"1"}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster?done=theirs" ||
 		api.gone != `POST /api/v1/cluster {"action":"resolve","address":"","fingerprint":"","keep":"theirs","password":""}` {
 		t.Errorf("keep theirs: %d %s", w.Code, api.gone)
 	}
@@ -3245,7 +3291,7 @@ func TestClusterPage(t *testing.T) {
 	if body := b.do("GET", "/cluster", nil, "").Body.String(); !strings.Contains(body, `<span class="state down">does not answer</span>`) || !strings.Contains(body, "connection refused") {
 		t.Error("a member that does not answer is not shown as such")
 	}
-	if w := post(url.Values{"action": {"leave"}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster?done=left" {
+	if w := post(url.Values{"action": {"leave"}, "sure": {"1"}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/cluster?done=left" {
 		t.Errorf("leave: %d", w.Code)
 	}
 }
@@ -4203,7 +4249,7 @@ func TestSignARequestPage(t *testing.T) {
 	if !strings.Contains(api.gone, `"action":"show"`) || !strings.Contains(api.gone, `"ca":"site-ca"`) || !strings.Contains(api.gone, `"name":"1F"`) {
 		t.Errorf("show a signed certificate: sent %s", api.gone)
 	}
-	done := b.do("POST", "/objects/cas", url.Values{"csrf": {csrf}, "action": {"revoke"}, "ca": {"site-ca"}, "serial": {"1F"}}, own).Body.String()
+	done := b.do("POST", "/objects/cas", url.Values{"csrf": {csrf}, "action": {"revoke"}, "ca": {"site-ca"}, "serial": {"1F"}, "sure": {"1"}}, own).Body.String()
 	if !strings.Contains(api.gone, `"action":"revoke"`) || !strings.Contains(api.gone, `"name":"1F"`) || !strings.Contains(done, "1F is revoked") {
 		t.Errorf("revoke: sent %s", api.gone)
 	}

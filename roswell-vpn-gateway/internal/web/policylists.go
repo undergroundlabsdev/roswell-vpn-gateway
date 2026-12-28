@@ -533,7 +533,9 @@ func (s *Server) routeRulePost(w http.ResponseWriter, r *http.Request) {
 	if ru.Communities == nil {
 		ru.Communities = []string{}
 	}
-	ru.ReplaceComms = f("replace_communities") != "" && len(ru.Communities) > 0
+	// Add to the communities of the route, or replace them (D390); the
+	// field of the form of before is read too.
+	ru.ReplaceComms = (f("communities_mode") == "replace" || f("replace_communities") != "") && len(ru.Communities) > 0
 	number := func(field, what string, min uint64) (uint32, bool) {
 		v := f(field)
 		if v == "" {

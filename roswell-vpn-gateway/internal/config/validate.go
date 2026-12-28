@@ -259,6 +259,11 @@ func (vd *validation) staticRoutes() {
 			if dst != dst.Masked() {
 				ps.add(where, "the destination has host bits set. Did you mean %s?", dst.Masked())
 			}
+			// The number of a route is the routing daemon's administrative
+			// distance (D129), which is 1 to 255. Not set: 10.
+			if r.Metric < 0 || r.Metric > 255 {
+				ps.add(where, "the administrative distance (the key metric) %d is not in the range 1 to 255", r.Metric)
+			}
 			inVR := func(label string) bool {
 				if t := tunnels[label]; t != nil {
 					return t.VirtualRouter == v.Name
@@ -739,7 +744,7 @@ func (vd *validation) routeMaps() {
 			if r.IsDeny() {
 				for _, o := range bgpopt.Options(bgpopt.ScopeRouteMap) {
 					if o.Tab == "set" && opt.Has(o.Key) {
-						ps.add(rw, "a rule that refuses routes cannot also change them")
+						ps.add(rw, "a Deny rule cannot have settings on the Set tab")
 						break
 					}
 				}
@@ -753,7 +758,7 @@ func (vd *validation) routeMaps() {
 				}
 			}
 			if r.IsDeny() && (r.LocalPreference != 0 || r.Metric != nil || len(r.Prepend) > 0 || len(r.Communities) > 0) {
-				ps.add(rw, "a rule that refuses routes cannot also change them")
+				ps.add(rw, "a Deny rule cannot have settings on the Set tab")
 			}
 			if r.Community != "" && !ValidCommunity(r.Community) {
 				ps.add(rw, "%q is not a community. Write two numbers, such as 65001:100, or no-export, no-advertise or local-AS", r.Community)
@@ -826,15 +831,15 @@ func (vd *validation) peerProfiles() {
 			ps.add(gw, "set the update source interface on each neighbor, not in the peer profile. An interface is in only one Virtual Router")
 		}
 		if (g.Keepalive == 0) != (g.Hold == 0) {
-			ps.add(gw, "set the keepalive and the hold time together, or set neither of them")
+			ps.add(gw, "set Keepalive and Hold Time together, or set neither of them")
 		} else if g.Hold != 0 && (g.Keepalive < 1 || g.Hold < 3 || g.Hold > 65535 || g.Keepalive*3 > g.Hold) {
-			ps.add(gw, "the hold time must be 3 to 65535 seconds and at least three times the keepalive")
+			ps.add(gw, "Hold Time must be 3 to 65535 seconds and at least three times Keepalive")
 		}
 		for _, msg := range g.Neighbor.Check() {
 			ps.add(gw, "%s", msg)
 		}
 		if g.Multihop < 0 || g.Multihop > 255 {
-			ps.add(gw, "multihop must be 0 to 255")
+			ps.add(gw, "eBGP Multihop must be 1 to 255")
 		}
 		if g.Password != "" && (len(g.Password) > 80 || strings.ContainsAny(g.Password, " \t\r\n")) {
 			ps.add(gw, "the password can have up to 80 characters and no spaces")
@@ -891,7 +896,7 @@ func (vd *validation) bgp() {
 		b := v.BGP
 		// BGP that is switched off may wait for its AS number (D210).
 		if b.ASN == 0 && b.IsEnabled() {
-			ps.add(where, "BGP is enabled. Give the AS number of this gateway (1 to 4294967295)")
+			ps.add(where, "BGP is enabled. Set Local AS (1 to 4294967295)")
 		}
 		if b.RouterID != "" {
 			if a, err := ParseAddr(b.RouterID); err != nil || !a.Is4() {
@@ -1027,18 +1032,18 @@ func (vd *validation) bgp() {
 			if internal {
 				switch {
 				case n.LocalAS != 0:
-					ps.add(nw, "an AS number shown to the neighbor is only for a neighbor in a different AS")
+					ps.add(nw, "Local AS is only for a neighbor in a different AS (eBGP)")
 				case opt.Has("ttl_security_hops"):
 					ps.add(nw, "TTL security is only for a neighbor in a different AS")
 				case opt.Has("connected_check"):
-					ps.add(nw, "the setting for a neighbor that is not directly connected is only for a neighbor in a different AS")
+					ps.add(nw, "Connected Check is only for a neighbor in a different AS (eBGP)")
 				}
 			}
 			if n.Multihop < 0 || n.Multihop > 255 {
-				ps.add(nw, "multihop must be 0 to 255")
+				ps.add(nw, "eBGP Multihop must be 1 to 255")
 			}
 			if n.Multihop > 0 && opt.Has("ttl_security_hops") {
-				ps.add(nw, "give a hop count or TTL security, not both")
+				ps.add(nw, "set eBGP Multihop or TTL Security Hops (GTSM), not both")
 			}
 			if n.UpdateSource != "" && !ifaceInVR[n.UpdateSource] {
 				ps.add(nw, "update source %q is not an interface of this Virtual Router", n.UpdateSource)
@@ -1047,22 +1052,22 @@ func (vd *validation) bgp() {
 				if _, err := ParseAddr(a); err != nil {
 					ps.add(nw, "the source address %q is not an IP address", a)
 				} else if n.UpdateSource != "" {
-					ps.add(nw, "give a source interface or a source address, not both")
+					ps.add(nw, "set Update Source or Update Source Address, not both")
 				}
 			}
 			if (n.Keepalive == 0) != (n.Hold == 0) {
-				ps.add(nw, "set the keepalive and the hold time together, or set neither of them")
+				ps.add(nw, "set Keepalive and Hold Time together, or set neither of them")
 			} else if n.Hold != 0 && (n.Keepalive < 1 || n.Hold < 3 || n.Hold > 65535 || n.Keepalive*3 > n.Hold) {
-				ps.add(nw, "the hold time must be 3 to 65535 seconds and at least three times the keepalive")
+				ps.add(nw, "Hold Time must be 3 to 65535 seconds and at least three times Keepalive")
 			}
 			for _, msg := range n.Neighbor.Check() {
 				ps.add(nw, "%s", msg)
 			}
 			if n.LocalAS != 0 && (n.LocalAS == b.ASN || (remoteAS != 0 && n.LocalAS == remoteAS)) {
-				ps.add(nw, "the AS number shown to the neighbor must not be the AS number of this gateway or of the neighbor")
+				ps.add(nw, "Local AS must not be the AS number of this Virtual Router or of the neighbor")
 			}
 			if n.LocalAS == 0 && opt.Bool("local_as_no_prepend") {
-				ps.add(nw, "the settings of the shown AS are set, but there is no AS number shown to this neighbor")
+				ps.add(nw, "a setting of Local AS is set (No Prepend or Replace AS), but Local AS is empty")
 			}
 			if n.Password != "" && (len(n.Password) > 80 || strings.ContainsAny(n.Password, " \t\r\n")) {
 				ps.add(nw, "the password can have up to 80 characters and no spaces")
@@ -1078,7 +1083,7 @@ func (vd *validation) bgp() {
 				set := n.Family(fam)
 				refs(nw+" "+fam, bgpopt.ScopePeerAF, set)
 				if set.Bool("as_override") && internal {
-					ps.add(nw, "you can replace the AS number of the neighbor only for a neighbor in a different AS")
+					ps.add(nw, "AS Override is only for a neighbor in a different AS (eBGP)")
 				}
 				if set.Has("remove_private_as") && internal {
 					ps.add(nw, "%s: private AS numbers are removed only for a neighbor in a different AS", fam)
@@ -1124,7 +1129,7 @@ func (vd *validation) bgp() {
 				remoteAS, byKind, kind = g.RemoteAS, g.Opt().Has("remote_as_type"), g.Opt().Str("remote_as_type")
 			}
 			if remoteAS == 0 && !byKind {
-				ps.add(nw, "give the AS of the neighbor as a number from 1 to 4294967295, or give its type")
+				ps.add(nw, "set Remote AS (1 to 4294967295) or Remote AS Type")
 			}
 			// The routing daemon takes one AS: the profile's, when it has one.
 			if g != nil && (g.RemoteAS != 0 || g.Opt().Has("remote_as_type")) &&
@@ -1206,8 +1211,8 @@ func (vd *validation) ospf() {
 		redMaps(where, o.Redistribute, o.RedistributeMaps, true)
 		seenRed := map[string]bool{}
 		for _, r := range o.Redistribute {
-			if (r != "connected" && r != "static" && r != "bgp") || seenRed[r] {
-				ps.add(where, "redistribute accepts connected, static and bgp, each one time only")
+			if (r != "connected" && r != "static" && r != "bgp" && r != "kernel") || seenRed[r] {
+				ps.add(where, "redistribute accepts connected, static, bgp and kernel, each one time only")
 			}
 			if r == "bgp" && v.BGP == nil {
 				ps.add(where, "redistribute bgp: this Virtual Router has no BGP")
@@ -1247,17 +1252,19 @@ func (vd *validation) ospf() {
 			switch a.Type {
 			case AreaNormal:
 				if a.NoSummary {
-					ps.add(aw, "only a stub or NSSA area can keep out the routes of the other areas")
+					ps.add(aw, "Totally stubby and Totally NSSA (no_summary) are only for an area of the Type Stub or NSSA")
 				}
 			case AreaStub, AreaNSSA:
 				if id == "0.0.0.0" {
-					ps.add(aw, "area 0 is the backbone and cannot be a %s area", a.Type)
+					ps.add(aw, "area 0 is the backbone. It cannot have the Type Stub or NSSA")
 				}
 			default:
-				ps.add(aw, "the type of area must be stub or nssa, or empty for an ordinary area")
+				ps.add(aw, "the Type must be Normal, Stub or NSSA. In the configuration text, write stub or nssa, or no type for Normal")
 			}
-			if a.Type == AreaNormal && len(a.Ranges) == 0 {
-				ps.add(aw, "nothing is set for this area. An entry is not necessary for an ordinary area")
+			// A further setting of the area, such as a filter, is a
+			// reason for an entry too (D389).
+			if a.Type == AreaNormal && len(a.Ranges) == 0 && len(a.Options) == 0 {
+				ps.add(aw, "nothing is set for this area. A Normal area without ranges and other settings needs no entry")
 			}
 			used := false
 			for _, oi := range o.Interfaces {

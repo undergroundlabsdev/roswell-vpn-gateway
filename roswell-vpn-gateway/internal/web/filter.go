@@ -134,21 +134,38 @@ func countText(n uint64) string {
 	return b.String()
 }
 
+// filterPage shows the rules of the packet filter that are in force: a
+// page to read, with the tools of Troubleshooting (D391).
 func (s *Server) filterPage(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.authed(w, r, "Packet filter", "filter")
+	tok, p, ok := s.authed(w, r, "Active Filter Rules", "troubleshooting")
 	if !ok {
 		return
 	}
+	p.Tab = "filter-rules"
 	s.loadFilter(tok, &p, r)
 	s.render(w, http.StatusOK, "filter.html", p)
 }
 
-// filterPost saves the admin networks into the candidate.
-func (s *Server) filterPost(w http.ResponseWriter, r *http.Request) {
-	tok, p, ok := s.action(w, r, "Packet filter", "filter")
+// adminNetworksPage is the tab Admin Networks of Management (D391): who
+// can reach the web interface and SSH.
+func (s *Server) adminNetworksPage(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.authed(w, r, "Management", "mgmt-network")
 	if !ok {
 		return
 	}
+	p.Tab = "admin"
+	s.loadSystem(tok, &p, r)
+	s.loadFilter(tok, &p, r)
+	s.render(w, http.StatusOK, "mgmtadmin.html", p)
+}
+
+// adminNetworksPost saves the admin networks into the candidate.
+func (s *Server) adminNetworksPost(w http.ResponseWriter, r *http.Request) {
+	tok, p, ok := s.action(w, r, "Management", "mgmt-network")
+	if !ok {
+		return
+	}
+	p.Tab = "admin"
 	var nets []string
 	for _, line := range strings.FieldsFunc(r.PostFormValue("networks"), func(c rune) bool { return c == '\n' || c == ',' || c == ' ' || c == '\r' || c == '\t' }) {
 		nets = append(nets, line)
@@ -170,8 +187,9 @@ func (s *Server) filterPost(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Over = s.loadOverview(tok)
 	p.Pending = p.Over.Pending
+	s.loadSystem(tok, &p, r)
 	s.loadFilter(tok, &p, r)
-	s.render(w, http.StatusOK, "filter.html", p)
+	s.render(w, http.StatusOK, "mgmtadmin.html", p)
 }
 
 // confirm keeps a commit on trial. It counts only over a connection made

@@ -244,7 +244,8 @@ func init() {
 	// ---- A neighbor or a peer group: the session --------------------------
 	add(ScopePeer, "general", "Neighbor Options",
 		pick("remote_as_type", "Remote AS Type", []Choice{{"internal", "Internal (iBGP)"}, {"external", "External (eBGP)"}, {"auto", "Auto"}}, "", "In place of a Remote AS number."),
-		ref("bfd_profile", "BFD Profile", RefBFD, "bfd profile %s", "default timers", "Used when BFD is selected. Create the profile at Routing Profiles, BFD Profiles."),
+		// On the pages, the profile is a choice of the one field BFD (D393).
+		ref("bfd_profile", "BFD Profile", RefBFD, "bfd profile %s", "default timers", "").hidden(),
 		yes("bfd_check_control_plane_failure", "BFD Check Control Plane Failure", "bfd check-control-plane-failure", "With graceful restart, the gateway keeps the routes when only BGP restarts on the neighbor."),
 		pick("local_role", "Local Role", []Choice{{"provider", "Provider"}, {"customer", "Customer"}, {"peer", "Peer"}, {"rs-server", "Route server"}, {"rs-client", "Route Server Client"}},
 			"", "The BGP role of this gateway toward the neighbor. It prevents route leaks (RFC 9234).").by(func(s Set, _ namer) []string {
@@ -463,9 +464,9 @@ func init() {
 
 	// ---- A BFD profile -----------------------------------------------------
 	add(ScopeBFD, "", "Timers",
-		num("detect_multiplier", "Detect Multiplier", 2, 255, "detect-multiplier %d", "3", "The number of missed packets after which the path is declared down."),
+		num("detect_multiplier", "Detect Multiplier", 2, 255, "detect-multiplier %d", "3", "The number of missed packets after which the path is declared down. The detection time is this number times the interval."),
 		num("receive_interval", "Receive Interval", 10, 60000, "receive-interval %d", "300", "Milliseconds. The minimum time between packets that this gateway accepts."),
-		num("transmit_interval", "Transmit Interval", 10, 60000, "transmit-interval %d", "300", "Milliseconds. The time between packets that this gateway sends."),
+		num("transmit_interval", "Transmit Interval", 10, 60000, "transmit-interval %d", "300", "Milliseconds. The minimum time between packets that this gateway sends. The session uses the higher of this value and the receive interval of the neighbor."),
 	)
 	add(ScopeBFD, "", "Echo Mode",
 		yes("echo_mode", "Echo Mode", "echo-mode", "The neighbor sends the packets back, so that only forwarding is tested. Only for a single hop."),

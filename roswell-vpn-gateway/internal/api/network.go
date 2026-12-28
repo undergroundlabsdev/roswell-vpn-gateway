@@ -245,11 +245,15 @@ type OSPFArea struct {
 
 // OSPFInterface is one interface that speaks OSPF.
 type OSPFInterface struct {
-	Interface string         `json:"interface"`
-	Area      string         `json:"area"`
-	Families  []string       `json:"address_families"`
-	Cost      int            `json:"cost"`
-	Passive   bool           `json:"passive"`
+	Interface string   `json:"interface"`
+	Area      string   `json:"area"`
+	Families  []string `json:"address_families"`
+	Cost      int      `json:"cost"`
+	// Passive is the interface's own setting: true, false, or null for
+	// "as the instance's Passive by Default says" (D389). IsPassive is
+	// what results; it is not read.
+	Passive   *bool          `json:"passive"`
+	IsPassive bool           `json:"is_passive"`
 	Network   string         `json:"network"`
 	Hello     int            `json:"hello"`
 	Dead      int            `json:"dead"`
@@ -497,11 +501,61 @@ func action(a string) string {
 func policyOf(c *config.Config) ([]PrefixList, []RouteMap) {
 	lists, rmaps := []PrefixList{}, []RouteMap{}
 	listUse, mapUse := map[string][]string{}, map[string][]string{}
+	// useList notes that who names a prefix list, one time for each.
+	useList := func(name, who string) {
+		if name != "" && !has(listUse[name], who) {
+			listUse[name] = append(listUse[name], who)
+		}
+	}
 	for _, m := range c.RouteMaps {
-		seen := map[string]bool{}
 		for _, r := range m.Rules {
-			if r.PrefixList != "" && !seen[r.PrefixList] {
-				listUse[r.PrefixList], seen[r.PrefixList] = append(listUse[r.PrefixList], m.Name), true
+			useList(r.PrefixList, "route map "+m.Name)
+		}
+	}
+	// A BGP neighbor or peer profile names prefix lists for the routes of
+	// a family, in or out (D389).
+	peerLists := func(who string, p *config.BGPPeer) {
+		for _, fam := range []string{config.FamilyIPv4, config.FamilyIPv6} {
+			set := p.Family(fam)
+			for _, o := range bgpopt.Options(bgpopt.ScopePeerAF) {
+				if o.Ref != bgpopt.RefPrefixList || !set.Has(o.Key) {
+					continue
+				}
+				way := ""
+				switch {
+				case strings.HasSuffix(o.Key, "_in"):
+					way = " in"
+				case strings.HasSuffix(o.Key, "_out"):
+					way = " out"
+				}
+				useList(set.Str(o.Key), who+", "+fam+" routes"+way)
+			}
+		}
+	}
+	for i := range c.BGPPeerProfiles {
+		peerLists("BGP peer profile "+c.BGPPeerProfiles[i].Name, &c.BGPPeerProfiles[i].BGPPeer)
+	}
+	for _, v := range c.VirtualRouters {
+		if v.BGP != nil {
+			for i := range v.BGP.Neighbors {
+				peerLists(v.Name+": BGP neighbor "+v.BGP.Neighbors[i].ID(), &v.BGP.Neighbors[i].BGPPeer)
+			}
+		}
+		// An OSPF area and an OSPF interface name prefix lists too.
+		if v.OSPF != nil {
+			for _, a := range v.OSPF.Areas {
+				for _, ref := range bgpopt.Refs(bgpopt.ScopeOSPFArea, bgpopt.Set(a.Options)) {
+					if ref[0] == bgpopt.RefPrefixList {
+						useList(ref[1], v.Name+": OSPF area "+a.Area)
+					}
+				}
+			}
+			for _, oi := range v.OSPF.Interfaces {
+				for _, ref := range bgpopt.Refs(bgpopt.ScopeOSPFIf, bgpopt.Set(oi.Options)) {
+					if ref[0] == bgpopt.RefPrefixList {
+						useList(ref[1], v.Name+": OSPF on "+oi.Interface)
+					}
+				}
 			}
 		}
 	}
@@ -556,8 +610,8 @@ func policyOf(c *config.Config) ([]PrefixList, []RouteMap) {
 				case ref[0] == bgpopt.RefRouteMap && !seen[ref[1]]:
 					seen[ref[1]] = true
 					mapUse[ref[1]] = append(mapUse[ref[1]], "called by route map "+m.Name)
-				case ref[0] == bgpopt.RefPrefixList && !has(listUse[ref[1]], m.Name):
-					listUse[ref[1]] = append(listUse[ref[1]], m.Name)
+				case ref[0] == bgpopt.RefPrefixList:
+					useList(ref[1], "route map "+m.Name)
 				}
 			}
 		}
@@ -743,6 +797,10 @@ type VRouter struct {
 	// Interfaces are the labels a route of this Virtual Router may leave
 	// through: its Inside interfaces, Tunnel Interfaces and loopbacks.
 	Interfaces []string `json:"interfaces"`
+	// OtherMembers says, read only, what the routing of this Virtual
+	// Router has different on each other gateway of the configuration
+	// (D393): the routing is each gateway's own (D24), so it drifts apart.
+	OtherMembers []config.MemberRouting `json:"other_members"`
 }
 
 // Loop is a loopback interface.
@@ -822,7 +880,7 @@ func (s *Server) networkGet(w http.ResponseWriter, _ *http.Request, sess *sessio
 				if len(fams) == 0 {
 					fams = []string{config.FamilyIPv4}
 				}
-				vr.OSPF.Interfaces = append(vr.OSPF.Interfaces, OSPFInterface{oi.Interface, oi.Area, fams, oi.Cost, oi.Passive, oi.Network,
+				vr.OSPF.Interfaces = append(vr.OSPF.Interfaces, OSPFInterface{oi.Interface, oi.Area, fams, oi.Cost, oi.Passive, o.IsPassive(oi), oi.Network,
 					oi.Hello, oi.Dead, oi.BFD, key, oi.KeyID, oi.Algorithm, setOut(bgpopt.Set(oi.Options))})
 			}
 		}
@@ -838,6 +896,10 @@ func (s *Server) networkGet(w http.ResponseWriter, _ *http.Request, sess *sessio
 		}
 		for _, r := range v.StaticRoutes {
 			vr.StaticRoutes = append(vr.StaticRoutes, Route{r.Destination, r.NextHop, r.Gateway, r.Interface, r.Metric, r.Comment})
+		}
+		vr.OtherMembers = c.RoutingOfOthers(v.Name)
+		if vr.OtherMembers == nil {
+			vr.OtherMembers = []config.MemberRouting{}
 		}
 		for _, in := range c.Interfaces {
 			if in.VirtualRouter == v.Name {
@@ -931,6 +993,32 @@ func (s *Server) ifaceDelete(w http.ResponseWriter, r *http.Request, sess *sessi
 
 // vrPut adds a Virtual Router or replaces its comment, static routes and
 // NAT rules.
+// vrCopyRouting gives the BGP or the OSPF of a Virtual Router the settings
+// and the redistribution that another gateway of the configuration has
+// (D393). What is each gateway's own stays: the router ID, the networks
+// and the neighbors of BGP, the interfaces of OSPF.
+func (s *Server) vrCopyRouting(w http.ResponseWriter, r *http.Request, sess *session) {
+	if !s.need(w, sess, canWrite) {
+		return
+	}
+	var in struct {
+		What string `json:"what"` // bgp | ospf
+		From string `json:"from"` // the UUID of the other gateway
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	c, _, ok := s.load(w, sess, "candidate")
+	if !ok {
+		return
+	}
+	if err := c.CopyRoutingFrom(r.PathValue("name"), in.What, in.From); err != nil {
+		reply(w, http.StatusOK, map[string]any{"saved": false, "problems": []string{err.Error()}})
+		return
+	}
+	s.store(w, r, sess, c)
+}
+
 func (s *Server) vrPut(w http.ResponseWriter, r *http.Request, sess *session) {
 	if !s.need(w, sess, canWrite) {
 		return
@@ -1111,6 +1199,14 @@ func profilesOut(c *config.Config) ([]BGPPeerProfile, []BFDProfile) {
 		}
 	}
 	for _, v := range c.VirtualRouters {
+		// An OSPF interface names a BFD profile too (D389).
+		if v.OSPF != nil {
+			for _, oi := range v.OSPF.Interfaces {
+				if name := bgpopt.Set(oi.Options).Str("bfd_profile"); name != "" {
+					bfdUse[name] = append(bfdUse[name], v.Name+": OSPF on "+oi.Interface)
+				}
+			}
+		}
 		if v.BGP == nil {
 			continue
 		}

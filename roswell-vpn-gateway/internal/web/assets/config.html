@@ -11,7 +11,7 @@
   <textarea class="big" id="text" name="text" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not .CanWrite}} readonly{{end}}>{{.Text}}</textarea>
   <p class="hint">The page shows pre-shared keys as <code>********</code>. To keep a key, do not change these characters. To change a key, type a new key. A key that you keep stays only for the peer addresses and identities that it was entered for.</p>
   {{if .CanWrite}}
-  {{if .AskPassword}}<label for="password">Password of your account</label>
+  {{if .AskPassword}}<label for="password">Your password</label>
   <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" autofocus>{{end}}
   <div class="actions">
     <button type="submit" name="action" value="save">Save</button>

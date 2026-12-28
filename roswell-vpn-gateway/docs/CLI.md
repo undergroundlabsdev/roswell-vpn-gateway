@@ -11,8 +11,8 @@ This document describes all the commands that an admin can type on a gateway. It
 - [7. Admin accounts](#7-admin-accounts)
 - [8. Cluster](#8-cluster)
 - [9. Backups and replacement hardware](#9-backups-and-replacement-hardware)
-- [10. Status](#10-status)
-- [11. Restart the IKE daemons](#11-restart-the-ike-daemons)
+- [10. Status and monitoring](#10-status-and-monitoring)
+- [11. Maintenance](#11-maintenance)
 - [12. Troubleshooting](#12-troubleshooting)
 - [13. Other `vgw` commands](#13-other-vgw-commands)
 - [14. `vgw-init`: examine and convert a machine](#14-vgw-init-examine-and-convert-a-machine)
@@ -70,7 +70,17 @@ The steps are always the same:
 
 When you commit, the gateway keeps the configuration that it replaces as a **revision**. The gateway keeps the last 50 revisions. You can load each of them again.
 
-Some commands do not use the candidate and **take effect immediately**: accounts, certificates, cluster, VLAN sub-interfaces, restarts and bundles. Each section below tells which type of command it is.
+Some commands do not use the candidate and **take effect immediately**: accounts, certificates, cluster, VLAN sub-interfaces, the label of one more management interface, updates, backups, alerts, restarts and bundles. Each section below tells which type of command it is, and each group of `vgw help` tells it in its heading.
+
+A command that changed something tells you which type it is, in its last line:
+
+| Last line | Meaning |
+|---|---|
+| `This change is in the candidate. To use it: vgw commit` | The gateway does not use the change yet. |
+| `The label is set. The gateway uses it at the next commit: vgw commit` | `vgw label set` for a data interface. The label is recorded immediately, and the gateway moves the interface at the next commit. |
+| `This change occurred immediately. It is not part of a commit.` | The gateway uses the change now. `vgw discard` does not undo it. |
+
+A command that starts something that continues (an update, a restart, a join) tells you how to see the result.
 
 ### 1.4 In a cluster
 
@@ -80,7 +90,9 @@ Status commands show the gateway that you are logged in to. [`vgw show status ot
 
 ### 1.5 Help and completion
 
-- `vgw help` (also `vgw -h` and `vgw --help`) shows all commands. If you type `vgw` with a command that it does not know, it shows the same text.
+- `vgw help` (also `vgw -h` and `vgw --help`) shows all commands, in groups: Configuration, Interfaces, Certificates, Users, Cluster, Status, Monitoring, Maintenance and Troubleshooting.
+- `vgw help <word>` shows only the commands that start with that word. For example, `vgw help pki` shows the commands for certificates. `vgw pki --help` does the same.
+- If you type `vgw` with a command that it does not know, it tells you so in one line. Then it shows the commands that start with the same word, and the line `For all commands: vgw help`. The exit status is 2.
 - In bash, the Tab key completes commands and options, also after `sudo`. The Debian package `bash-completion` is necessary for this. For root (for example after `sudo -i`), Tab also completes the names that the gateway has: VPN Connections, Virtual Routers, interfaces, BGP neighbors, revisions, certificates and accounts.
 
 ### 1.6 Exit status
@@ -117,7 +129,17 @@ Do not put a password on the command line. Other users of the machine can see it
 | `vgwd did not answer` | `vgwd` did not answer in time, or it stopped during the work. Look at `vgw show system-log`. |
 | `problem: ...` | Something in the configuration is wrong. The text gives the object and what to change. |
 
-### 1.9 Names used in this document
+### 1.9 What only one of the two can do
+
+The web interface and the command line do the same things, with these exceptions:
+
+| Only in the web interface | Only on the command line |
+|---|---|
+| The test of an LDAP, RADIUS or TACACS+ server (Users, Authentication, Test) | [`vgw restart ike`](#vgw-restart-ike): only root on the gateway can restart the IKE daemons. The watchdog's note in the web interface shows the command. |
+| The forms for each object: on the command line, an object is a part of the configuration text ([`vgw edit`](#vgw-edit), [`vgw load`](#vgw-load)) | [`vgw cluster rehome`](#vgw-rehome), [`vgw bundle import`](#vgw-bundle-import), [`vgw-init`](#14-vgw-init-examine-and-convert-a-machine) and [`vgw-setup`](#15-vgw-setup-the-setup-wizard) |
+| The BGP and OSPF status in full: the BGP table, the detail of one neighbor, the OSPF interfaces, routes and database | |
+
+### 1.10 Names used in this document
 
 | Word | Meaning |
 |---|---|
@@ -145,6 +167,7 @@ The column "Takes effect" has three values:
 | [`vgw show running`](#vgw-show-candidate-vgw-show-running) | The configuration that the gateway uses now | reads |
 | [`vgw show revisions`](#vgw-show-revisions) | The configurations that ran before | reads |
 | [`vgw show revision`](#vgw-show-revision) | One of them | reads |
+| [`vgw show changes`](#vgw-show-changes) | What a commit will change | reads |
 | [`vgw load`](#vgw-load) | Replace the candidate with a file | candidate |
 | [`vgw load revision`](#vgw-load-revision) | Replace the candidate with an earlier configuration | candidate |
 | [`vgw edit`](#vgw-edit) | Change the candidate in an editor | candidate |
@@ -152,8 +175,10 @@ The column "Takes effect" has three values:
 | [`vgw commit`](#vgw-commit) | Commit the candidate | immediately |
 | [`vgw discard`](#vgw-discard) | Discard the candidate | immediately |
 | [`vgw confirm`](#vgw-confirm) | Keep a commit that waits for a confirmation | immediately |
+| [`vgw mismatch`](#vgw-mismatch-vgw-mismatch-take-over) | Does the configuration belong to another gateway? | reads |
+| [`vgw mismatch take-over`](#vgw-mismatch-vgw-mismatch-take-over) | Make this gateway a gateway of the configuration | immediately |
 | [`vgw show ports`](#vgw-show-ports) | The Ethernet interfaces and their labels | reads |
-| [`vgw label set`](#vgw-label-set) | Give an interface its label | candidate |
+| [`vgw label set`](#vgw-label-set) | Give an interface its label | immediately (used at the next commit) |
 | [`vgw label clear`](#vgw-label-clear) | Remove a label | immediately |
 | [`vgw vlan add`](#vgw-vlan-add) | Make a VLAN sub-interface | immediately |
 | [`vgw vlan delete`](#vgw-vlan-delete) | Remove a VLAN sub-interface | immediately |
@@ -178,6 +203,7 @@ The column "Takes effect" has three values:
 | [`vgw admin list`](#vgw-admin-list) | The admin accounts | reads |
 | [`vgw admin create`](#vgw-admin-create) | Add an account | immediately |
 | [`vgw admin password`](#vgw-admin-password) | Set a new password | immediately |
+| [`vgw admin role`](#vgw-admin-role) | Give an account another role | immediately |
 | [`vgw admin reset-mfa`](#vgw-admin-reset-mfa) | Forget the second factor | immediately |
 | [`vgw admin delete`](#vgw-admin-delete) | Remove an account | immediately |
 | [`vgw admin allow`](#vgw-admin-allow) | Let a second name of a RADIUS or TACACS+ server log in | immediately |
@@ -190,9 +216,9 @@ The column "Takes effect" has three values:
 | [`vgw cluster join`](#vgw-cluster-join) | Join the first gateway | immediately |
 | [`vgw cluster leave`](#vgw-cluster-leave) | Leave the cluster | immediately |
 | [`vgw cluster resolve`](#vgw-cluster-resolve) | Select the member whose data stays | immediately |
-| [`vgw rehome`](#vgw-rehome) | Find the other member after its address changes | immediately |
-| [`vgw show failover`](#vgw-show-failover) | The cluster addresses | reads |
-| [`vgw failover release`](#vgw-failover-release) | Give the cluster addresses to the other member | immediately |
+| [`vgw cluster rehome`](#vgw-rehome) (also `vgw rehome`) | Find the other member after its address changes | immediately |
+| [`vgw show cluster-addresses`](#vgw-show-failover) (also `vgw show failover`) | The cluster addresses | reads |
+| [`vgw cluster release`](#vgw-failover-release) (also `vgw failover release`) | Give the cluster addresses to the other member | immediately |
 | [`vgw backup status`](#vgw-backup-status) | The last scheduled backup, and the key | reads |
 | [`vgw backup test`](#vgw-backup-test) | Test the backup server | reads |
 | [`vgw backup run`](#vgw-backup-run) | Make a backup now | immediately |
@@ -200,20 +226,23 @@ The column "Takes effect" has three values:
 | [`vgw bundle show`](#vgw-bundle-show) | What a bundle contains | reads |
 | [`vgw bundle import`](#vgw-bundle-import) | Become the gateway of a bundle | immediately |
 | [`vgw show status`](#vgw-show-status-vgw-show-status-other) | The VPN tunnels | reads |
-| [`vgw show status other`](#vgw-show-status-vgw-show-status-other) | The same on the other cluster member | reads |
+| [`vgw show status --other`](#vgw-show-status-vgw-show-status-other) | The same on the other cluster member | reads |
 | [`vgw show bgp`](#vgw-show-bgp) | BGP neighbors, and the routes exchanged with one | reads |
 | [`vgw show ospf`](#vgw-show-ospf) | OSPF neighbors | reads |
 | [`vgw show bfd`](#vgw-show-bfd) | BFD sessions | reads |
 | [`vgw show routes`](#vgw-show-routes) | The routing tables | reads |
+| [`vgw show lldp`](#vgw-show-lldp) | The devices heard over LLDP | reads |
 | [`vgw show filter`](#vgw-show-filter) | The packet filter | reads |
 | [`vgw alerts status`](#vgw-alerts-status) | The last alerts that this gateway sent | reads |
 | [`vgw alerts test`](#vgw-alerts-test) | Send a test alert | immediately |
 | [`vgw show watchdog`](#vgw-show-watchdog) | What the watchdog restarted | reads |
 | [`vgw show updates`](#vgw-show-updates) | Updates of the operating system | reads |
+| `vgw show admins`, `certificates`, `cluster`, `backup`, `alerts`, `web-certificate` | The same as `vgw admin list`, `vgw pki list`, `vgw cluster`, `vgw backup status`, `vgw alerts status` and `vgw web certificate`: you can read each subject with `vgw show` | reads |
 | [`vgw update`](#vgw-update) | Install all waiting updates now | immediately |
 | [`vgw update check`](#vgw-update-check) | Refresh the package lists now | immediately |
 | [`vgw system restart`](#vgw-system-restart) | Restart the gateway | immediately |
 | [`vgw system shutdown`](#vgw-system-shutdown) | Shut down the gateway | immediately |
+| [`vgw bgp refresh`, `resend`, `reset`](#vgw-bgp-refresh-vgw-bgp-resend-vgw-bgp-reset) | Ask a BGP neighbor for its routes again, send ours again, reset the session | immediately |
 | [`vgw restart ike`](#vgw-restart-ike) | Restart IKE daemons | immediately |
 | [`vgw ping`](#vgw-ping) | Ping | reads |
 | [`vgw traceroute`](#vgw-traceroute) | Trace the path to an address | reads |
@@ -349,6 +378,34 @@ vgw show revision 20260115T102031.420466514Z > before.yaml
 
 **Errors:** `no revision "..."`: the ID is wrong, or the gateway deleted the revision because more than 50 newer revisions exist.
 
+### `vgw show changes`
+
+Shows what the candidate changes: the lines that a commit adds to the running configuration and the lines that it removes. Keys, passwords and secrets show as `********`.
+
+```
+vgw show changes [<id>]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<id>` | The ID of a revision from `vgw show revisions`. The command then shows what is different in the running configuration since that revision. |
+
+```
+# vgw show changes
+      tunnel_interface: TUN-0001
+      ike_crypto: default
+-     peer_address: 192.0.2.3
++     peer_address: 192.0.2.33
+      psk: '********'
+      proxy_ids:
+...
+1 line(s) added, 1 removed. To use the candidate: vgw commit. To drop the changes: vgw discard.
+```
+
+A line that starts with `-` is in the running configuration only. A line that starts with `+` is in the candidate only. Two lines before and after each change show where it is, and `...` is in the place of lines that are the same. If there is no change, the command shows `The candidate is the same as the running configuration.`
+
+There is only one candidate, and the web interface changes the same one. Thus this command also shows the changes that another admin made and did not commit. In the web interface: Changes.
+
 ### `vgw load`
 
 Replaces the whole candidate with the configuration in a file.
@@ -468,7 +525,7 @@ problem: label IN-0002 ...
 | `label ...` | The configuration uses a label that no interface of this gateway has. Use [`vgw label set`](#vgw-label-set). |
 | `... is not in the PKI` | First, import or make the certificate or the CA. Refer to [section 5](#5-certificates). |
 | `the local ID ... is not in certificate ...` | The Local ID of the VPN Connection must be one of the names in its certificate. The message shows these names. |
-| `this configuration has values for ... and no values for this gateway` | The configuration is for other hardware. Correct this in the web interface, on System, Configuration Mismatch. |
+| `this configuration has values for ... and no values for this gateway` | The configuration is for other hardware. Correct this with [`vgw mismatch`](#vgw-mismatch-vgw-mismatch-take-over), or in the web interface, on System, Configuration Mismatch. |
 | `... You cannot change the management addresses of a member` | Leave the cluster on the two gateways. Change the addresses. Then form the cluster again. |
 
 ### `vgw commit`
@@ -539,7 +596,7 @@ Discards the candidate. The running configuration does not change.
 vgw discard
 ```
 
-**Changes:** the gateway deletes the candidate immediately and permanently. It does not ask a question. It also deletes the changes that other admins prepared in the web interface.
+**Changes:** the gateway deletes the candidate immediately and permanently. It also deletes the changes that other admins prepared in the web interface. If there are changes, the command asks first. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option: without an answer, the command changes nothing and its exit status is 1.
 
 ```
 # vgw discard
@@ -570,6 +627,26 @@ If no commit waits, the command shows `There is nothing to confirm.`
 With `sudo`, the command is `sudo vgw confirm`.
 
 This command is for commits. To confirm the first setup of a gateway, use [`vgw-init confirm`](#vgw-init-confirm).
+
+### `vgw mismatch`, `vgw mismatch take-over`
+
+Shows if the configuration belongs to another gateway, and makes this gateway a gateway of the configuration. This is necessary after you put a configuration on other hardware without a bundle.
+
+```
+vgw mismatch
+vgw mismatch take-over <uuid> [--yes]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<uuid>` | The UUID or the name of a gateway that `vgw mismatch` shows. |
+| `--yes`, `-y` | Do not ask before the change. |
+
+`vgw mismatch` shows `There is no configuration mismatch: the configuration belongs to this gateway.`, or each gateway of the configuration that is not a member, with its management addresses, interfaces and VPN Connections, and the command to take it over.
+
+**`take-over` changes:** immediately, after a question. All values of that gateway in the configuration become the values of this gateway. In a cluster, the other member gets them too. The gateway uses them when each interface label of the configuration is on an interface: see [`vgw label set`](#vgw-label-set).
+
+In the web interface: System, Configuration Mismatch.
 
 ---
 
@@ -948,7 +1025,7 @@ Revokes a certificate that a CA of this gateway issued, for example because a de
 vgw pki revoke <ca> <serial>
 ```
 
-**Changes:** immediately, without a question. The gateway signs the revocation list of the CA again and loads it.
+**Changes:** immediately, after a question. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option: without an answer, the command changes nothing and its exit status is 1. The gateway signs the revocation list of the CA again and loads it.
 
 **Interrupts:** the tunnel of the peer with that certificate, if it is up, on the two members of a cluster. The answer gives the tunnels that the gateway closed. The gateway also closes a tunnel if its peer uses an identity that the gateway does not know from this CA. If the certificate of that peer is good, the tunnel comes back automatically. Other tunnels do not change.
 
@@ -1025,7 +1102,7 @@ vgw pki ca delete <name>
 vgw pki trust delete <name>
 ```
 
-**Changes:** immediately, without a question. You cannot get a deleted private key back, except from a bundle.
+**Changes:** immediately, after a question. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option: without an answer, the command changes nothing and its exit status is 1. You cannot get a deleted private key back, except from a bundle.
 
 You cannot delete an item that a VPN Connection, LDAP authentication, remote syslog or a web interface uses. This rule is for the running configuration and for the candidate, on the two members of a cluster. Thus no tunnel is interrupted. The rule is also for LDAP authentication and remote syslog when they are disabled.
 
@@ -1210,6 +1287,21 @@ This command changes the account of the gateway. The operating system account `a
 
 **Errors:** `an account with that name does not exist`; `a server outside the gateway knows this admin. The password and the role are set on that server`.
 
+### `vgw admin role`
+
+Gives an account another role.
+
+```
+vgw admin role <name> <role>
+```
+
+| Argument | Meaning |
+|---|---|
+| `<name>` | The account. |
+| `<role>` | `superuser`, `admin`, `operator`, `read-only` or `auditor`. |
+
+**Changes:** immediately. The sessions of the account stop, because they had the role of before. An account that becomes a superuser needs an SSH key to use SSH: see [`vgw admin key add`](#vgw-admin-key-add). In the web interface: Users, the name, Set the role.
+
 ### `vgw admin reset-mfa`
 
 Makes the gateway forget the second factor of an account, for example if a person lost a phone. At the next login, the admin sets up a new second factor. The password does not change.
@@ -1237,7 +1329,7 @@ Removes an account.
 vgw admin delete <name>
 ```
 
-**Changes:** immediately, without a question. The sessions of the account stop. The gateway also deletes the SSH keys of the account, immediately and permanently. If you make an account with the same name later, it does not have these keys. The gateway stops the open SSH sessions of the account and all the processes that run under the login that the gateway made. The files in the home directory stay. The operating system account `admin` that the wizard made keeps its login on the console and its `sudo`. But SSH does not let it in after this. (`gpasswd -d admin roswell-logins` gives its SSH back to the machine, with the keys in its `~/.ssh`.)
+**Changes:** immediately, after a question. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option: without an answer, the command changes nothing and its exit status is 1. The sessions of the account stop. The gateway also deletes the SSH keys of the account, immediately and permanently. If you make an account with the same name later, it does not have these keys. The gateway stops the open SSH sessions of the account and all the processes that run under the login that the gateway made. The files in the home directory stay. The operating system account `admin` that the wizard made keeps its login on the console and its `sudo`. But SSH does not let it in after this. (`gpasswd -d admin roswell-logins` gives its SSH back to the machine, with the keys in its `~/.ssh`.)
 
 The same occurs when a superuser gets another role.
 
@@ -1494,7 +1586,7 @@ Makes this gateway a gateway that is not in a cluster again, or stops a join.
 vgw cluster leave
 ```
 
-**Changes:** immediately, without a question. The gateway keeps its configuration, certificates and accounts. But the two gateways do not keep them the same after this. The gateway gets a new cluster CA and a new gateway certificate. Thus it does not trust the data of the other gateway after this. The gateway does not tell the other member. **Run the command on the other member too.** If you do not, that gateway continues to trust the data of this gateway.
+**Changes:** immediately, after a question. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option: without an answer, the command changes nothing and its exit status is 1. The gateway keeps its configuration, certificates and accounts. But the two gateways do not keep them the same after this. The gateway gets a new cluster CA and a new gateway certificate. Thus it does not trust the data of the other gateway after this. The gateway does not tell the other member. **Run the command on the other member too.** If you do not, that gateway continues to trust the data of this gateway.
 
 **Interrupts:** nothing. Tunnels stay up.
 
@@ -1521,7 +1613,7 @@ vgw cluster resolve theirs
 | `mine` | The data of the gateway that you are on stays. It replaces the data of the other member. |
 | `theirs` | The data of the other member stays. It replaces the data of this gateway. |
 
-**Changes:** in some seconds. The selection is for all the data that is in conflict: configuration, certificates and accounts. The data that is not in conflict does not change. SSH keys alone are never in conflict. If the accounts are in conflict, the keys of the member that you select come with them, if the two members run release 1.12 or later. The command does not merge data. You must make the changes of the other member again. Each gateway keeps its replaced configuration as a revision.
+**Changes:** in some seconds, after a question. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option. The selection is for all the data that is in conflict: configuration, certificates and accounts. The data that is not in conflict does not change. SSH keys alone are never in conflict. If the accounts are in conflict, the keys of the member that you select come with them, if the two members run release 1.12 or later. The command does not merge data. You must make the changes of the other member again. Each gateway keeps its replaced configuration as a revision.
 
 **Interrupts:** the same as a commit, on the gateway whose configuration is replaced.
 
@@ -1535,6 +1627,8 @@ What this gateway has stays. The gateway sends it to the other member now. "vgw 
 **See also:** [Solve a conflict between the members](#179-solve-a-conflict-between-the-members)
 
 ### `vgw rehome`
+
+`vgw cluster rehome` is the same command, and the help shows it with that name. `vgw rehome` continues to work.
 
 Helps the members find each other after a management address changed outside the configuration of the gateway. For example, a DHCP server gave another address.
 
@@ -1562,6 +1656,8 @@ If the two addresses changed, run the command on the two members. On each member
 
 ### `vgw show failover`
 
+`vgw show cluster-addresses` is the same command, and the help shows it with that name: the web interface and the configuration call these addresses cluster addresses. `vgw show failover` continues to work.
+
 Shows the **cluster addresses**. These addresses are for the cluster. If the member that has them fails, they move to the other member.
 
 ```
@@ -1585,13 +1681,15 @@ The other states are `This member is on standby.` and `This member does not use 
 
 ### `vgw failover release`
 
+`vgw cluster release` is the same command, and the help shows it with that name. `vgw failover release` continues to work.
+
 Gives the cluster addresses to the other member, for example before maintenance. Run this command on the active member.
 
 ```
 vgw failover release
 ```
 
-**Changes:** immediately. **Interrupts:** the Failover tunnels go down on this member. The other member starts them again. Other tunnels stay up.
+**Changes:** immediately, after a question. The command says what it will do and asks `Continue? [y/N]`. With `--yes` or `-y`, in any place of the command, it does not ask. A script must use this option: without an answer, the command changes nothing and its exit status is 1. **Interrupts:** the Failover tunnels go down on this member. The other member starts them again. Other tunnels stay up.
 
 ```
 # vgw failover release
@@ -1771,20 +1869,21 @@ The command examines all the data before it changes anything.
 
 ---
 
-## 10. Status
+## 10. Status and monitoring
 
-These commands do not change anything.
+These commands show the state of the gateway. They do not change anything. The one exception is `vgw alerts test`, which sends a test alert.
 
 ### `vgw show status`, `vgw show status other`
 
 Shows the VPN tunnels for each Outside interface.
 
 ```
-vgw show status
-vgw show status other
+vgw show status [--other]
 ```
 
-With `other`, it shows the other member of the cluster and the age of the answer.
+With `--other`, it shows the other member of the cluster and the age of the answer. `vgw show status other`, the form of earlier releases, does the same.
+
+`--other` has this meaning in `vgw show status`, `vgw show bgp`, `vgw show ospf` and `vgw show bfd`, and in the tools and the logs of [section 12](#12-troubleshooting).
 
 ```
 # vgw show status
@@ -1825,7 +1924,7 @@ The number after the interface is the number of VPN Connections that are loaded 
 
 **Expiring** shows the items that expire in 30 days or less: certificates, CAs and revocation lists.
 
-`CONFIGURATION MISMATCH: the configuration is for a different gateway ...` at the top means that the configuration is for another gateway, and the gateway does not use it. Correct this in the web interface, on System, Configuration Mismatch.
+`CONFIGURATION MISMATCH: the configuration is for a different gateway ...` at the top means that the configuration is for another gateway, and the gateway does not use it. Correct this with [`vgw mismatch`](#vgw-mismatch-vgw-mismatch-take-over), or in the web interface, on System, Configuration Mismatch.
 
 **Errors with `other`:** `this gateway is not in a cluster`. `... did not give its status yet. It is possible that the cluster channel is down`.
 
@@ -1836,23 +1935,25 @@ The number after the interface is the number of VPN Connections that are loaded 
 Shows the BGP neighbors, or the routes that the gateway exchanges with one of them.
 
 ```
-vgw show bgp
+vgw show bgp [--instance <VR-nn>] [--other]
 vgw show bgp <VR-nn> <neighbor>
 ```
 
 | Argument | Meaning |
 |---|---|
+| `--instance <VR-nn>` | Only the neighbors of this Virtual Router. `vgw show ospf` and `vgw show bfd` have the same option. |
+| `--other` | The neighbors of the other member of the cluster, with the age of the answer. |
 | `<VR-nn>` | The Virtual Router of the neighbor. |
 | `<neighbor>` | The address of the neighbor. |
 
 ```
 # vgw show bgp
-ROUTER     NEIGHBOR                   REMOTE AS   STATE       FOR        PFXRCD PFXSNT
-VR-01      192.0.2.202                64501       up          2d03h10m        3      2
-VR-01      192.0.2.206                64502       down                        0      0
+INSTANCE   NEIGHBOR                   REMOTE AS   STATE       DETAIL        FOR        PFXRCD PFXSNT
+VR-01      192.0.2.202                64501       up          Established   2d03h10m        3      2
+VR-01      192.0.2.206                64502       down        Idle (PfxCt)  00:12:40        0      0
 ```
 
-**STATE** is `up`, `connecting`, `down` or `disabled`. **FOR** is the time in that state. **PFXRCD** and **PFXSNT** are the numbers of networks that the gateway received and sent.
+**STATE** is `up`, `connecting`, `down` or `disabled`. **DETAIL** is the state of the BGP session as the protocol names it: `Idle`, `Connect`, `Active`, `OpenSent`, `OpenConfirm` or `Established`. `Idle (Admin)` is a neighbor that is shut down, and `Idle (PfxCt)` is a neighbor that sent more prefixes than the maximum. **FOR** is the time in that state. **PFXRCD** and **PFXSNT** are the numbers of networks that the gateway received and sent.
 
 ```
 # vgw show bgp VR-01 192.0.2.202
@@ -1878,12 +1979,12 @@ Sent to 192.0.2.202 (no route map):
 Shows the OSPF neighbors for each interface.
 
 ```
-vgw show ospf
+vgw show ospf [--instance <VR-nn>] [--other]
 ```
 
 ```
 # vgw show ospf
-ROUTER     INTERFACE    FOR   NEIGHBOR         STATE       DETAIL     SINCE
+INSTANCE   INTERFACE    FOR   NEIGHBOR         STATE       DETAIL     SINCE
 VR-01      TUN-0001     IPv4  192.0.2.202      up          Full       2d03h10m
 VR-01      IN-0001      IPv4  -                down
 ```
@@ -1895,12 +1996,12 @@ VR-01      IN-0001      IPv4  -                down
 Shows the BFD sessions. If a neighbor is not available, BFD finds this in a very short time.
 
 ```
-vgw show bfd
+vgw show bfd [--instance <VR-nn>] [--other]
 ```
 
 ```
 # vgw show bfd
-ROUTER     PEER                         INTERFACE    STATE    FOR        SINCE
+INSTANCE   PEER                         INTERFACE    STATE    FOR        SINCE
 VR-01      192.0.2.202                  TUN-0001     up       BGP,OSPF   2d03h10m
 ```
 
@@ -1911,14 +2012,14 @@ VR-01      192.0.2.202                  TUN-0001     up       BGP,OSPF   2d03h10
 Shows the routing tables as they are now.
 
 ```
-vgw show routes [<VR-nn>|<OUT-nnnn>]
+vgw show routes [--instance <name>]
 ```
 
-Without an argument, it shows all Virtual Routers and all Outside interfaces. It does not show the routes of the management network.
+Without the option, it shows all Virtual Routers and all Outside interfaces. It does not show the routes of the management network. `--instance` takes the name of a Virtual Router (`VR-01`), of an Outside interface (`OUT-0001`) or `Management`. It also takes the names that [`vgw show ports`](#vgw-show-ports) shows in its column INSTANCE: `VR-OUT-0001` and `default`. The tools `vgw ping`, `vgw traceroute` and `vgw route-lookup` take the same names. `vgw show routes VR-01`, the form of earlier releases, does the same. The column of the routing instance is INSTANCE in each list.
 
 ```
 # vgw show routes VR-01
-TABLE      DESTINATION                  FROM               NEXT HOP                             PREF      AGE
+INSTANCE   DESTINATION                  FROM               NEXT HOP                             PREF      AGE
 VR-01      192.0.2.128/26               connected          on IN-0001                           0/0       2d03h10m
 VR-01      203.0.113.128/25             static             on TUN-0001                          1/0       2d03h10m
 VR-01      203.0.113.128/25             bgp (unused)       192.0.2.202 TUN-0002                 20/0      04:12:40
@@ -1929,6 +2030,23 @@ VR-01      203.0.113.128/25             bgp (unused)       192.0.2.202 TUN-0002 
 The command shows a maximum of 2000 routes for each table. A last line tells how many routes are missing. `There is no route.` also shows if the name does not exist.
 
 **See also:** [`vgw route-lookup`](#vgw-route-lookup). This command gives the answer for one address.
+
+### `vgw show lldp`
+
+Shows the devices that the gateway hears over LLDP on its interfaces: usually the switch port that each interface is connected to.
+
+```
+vgw show lldp
+```
+
+```
+# vgw show lldp
+DEVICE       LABEL      NEIGHBOR                 PORT               VLAN   MANAGEMENT
+enp2s0       OUT-0001   core-sw1                 Gi1/0/12           3104   192.0.2.2
+enp3s0       -          access-2                 Eth7               -      -
+```
+
+`No LLDP neighbor is heard.` shows if LLDP is not enabled (Management, LLDP in the web interface), or if no neighbor sends LLDP.
 
 ### `vgw show filter`
 
@@ -1943,7 +2061,7 @@ The gateway writes the filter itself from the configuration:
 - It accepts management traffic only from the admin networks. If there are no admin networks, it accepts management traffic from all addresses.
 - It accepts IKE and ESP only from the peers.
 
-Do not change the filter. If a counter on a `drop` rule increases, the filter refuses some traffic. The web interface shows the same data for each rule, on System, Packet filter.
+Do not change the filter. If a counter on a `drop` rule increases, the filter refuses some traffic. The web interface shows the same data for each rule, on Troubleshooting, Active Filter Rules.
 
 ### `vgw alerts status`
 
@@ -2029,11 +2147,18 @@ The gateway looks for updates one time each day. The count includes the new pack
 - `Restart the gateway. An installed update makes a restart necessary.`: a package said so, or a new kernel is installed and does not run yet. Restart the gateway with [`vgw system restart`](#vgw-system-restart) at a time of your choice.
 - `Problem:` tells why the gateway could not refresh the lists.
 - `Last update:` the state of the last update: `starts`, `installs now`, `restarts the gateway`, `done`, `done, waits for the tunnels` or `failed`, what it installed and who started it. If it failed, the command shows the error and the last lines of apt.
+- `Removed:` the packages of old kernels that this update removed. After each update, the gateway removes the kernels that are not necessary. apt keeps the kernel that runs and the two newest kernels. The gateway removes no other package. Then it empties the package cache of apt. Thus `/boot` does not become full.
 - `Restarted:` the time when the gateway restarted itself in the update window after this update.
 - `Not up again yet:` the VPN Connections that were up before the update and are not up again yet. A Failover tunnel and a VPN Connection that starts on demand do not count: the other member can have the Failover tunnel, and a VPN Connection on demand waits for traffic.
 - `Scheduled updates: off`, or the next set time of the schedule. Under it, what the schedule did last, or why it waits.
 
 An update of strongSwan, OpenSSL or the routing daemon restarts it: tunnels and routing sessions can stop for a short time. Install updates at a time with little traffic.
+
+---
+
+## 11. Maintenance
+
+These commands change the gateway immediately: they install updates, restart the IKE daemons, and restart or shut down the gateway. The backups and the gateway bundle are in [section 9](#9-backups-and-replacement-hardware).
 
 ### `vgw update`
 
@@ -2083,9 +2208,23 @@ To see the result, use "vgw show updates" in a few minutes.
 
 **Errors:** `the gateway installs updates now. It refreshes the package lists itself`.
 
----
+### `vgw bgp refresh`, `vgw bgp resend`, `vgw bgp reset`
 
-## 11. Restart the IKE daemons
+Three actions on the BGP session with one neighbor.
+
+```
+vgw bgp refresh <VR-nn> <neighbor>
+vgw bgp resend <VR-nn> <neighbor>
+vgw bgp reset <VR-nn> <neighbor> [--yes]
+```
+
+| Command | What it does |
+|---|---|
+| `refresh` | Asks the neighbor for its routes again. Use it after you change an inbound route map or prefix list. The session stays up. |
+| `resend` | Sends the routes of this gateway to the neighbor again. Use it after you change an outbound route map or prefix list. The session stays up. |
+| `reset` | Closes the session and makes it again. The routes of the neighbor go and come back. The command asks first; `--yes` or `-y` answers the question. |
+
+**Changes:** immediately. These commands do not change the configuration. In the web interface: Virtual Routers, the Virtual Router, BGP, Status, the neighbor.
 
 ### `vgw restart ike`
 
@@ -2116,6 +2255,43 @@ If the answer is not `y` or `yes`, the command does not change anything. It show
 If you give `--replaced` and no daemon must restart, the command shows `No IKE daemon runs a file that an upgrade replaced. There is nothing to restart.` Upgrades run this command automatically.
 
 **Errors:** `... is not an Outside interface (for example, OUT-0001), --replaced or --yes`. `OUT-0003 has no IKE daemon, because no VPN Connection uses it`. `no IKE daemon runs, because no Outside interface has a VPN Connection`.
+
+### `vgw system restart`
+
+Restarts this gateway.
+
+```
+vgw system restart [--yes]
+```
+
+| Argument | Meaning |
+|---|---|
+| `--yes`, `-y` | Do not ask a question. |
+
+**Changes:** immediately. The gateway restarts 3 seconds after it answers. **Interrupts:** all tunnels and routing sessions of this gateway stop until the gateway is on again. In a cluster, the other member takes the cluster addresses. The command acts only on the gateway where you run it.
+
+```
+# vgw system restart
+Restart this gateway now? All tunnels of this gateway stop. In a cluster, the other member takes the cluster addresses.
+Continue? [y/N] y
+The gateway restarts in a few seconds.
+```
+
+If the answer is not `y` or `yes`, the command does not change anything. It shows `Nothing was done.` and the exit status is 1.
+
+**Errors:** `the gateway installs updates now. Wait until the update is done`.
+
+In the web interface: Maintenance, Restart and Shut Down. A superuser must select Yes to confirm and type the password of the account. The audit record gets each restart and shut down.
+
+### `vgw system shutdown`
+
+Shuts down this gateway.
+
+```
+vgw system shutdown [--yes]
+```
+
+The same as [`vgw system restart`](#vgw-system-restart), but the gateway stays off. To start it again, you must have access to its power or to its virtual machine.
 
 ---
 
@@ -2377,48 +2553,22 @@ vgw version
 
 ### `vgw help`
 
-Shows all commands with a short description. `vgw -h` and `vgw --help` are the same.
+Shows all commands with a short description. `vgw -h` and `vgw --help` are the same. With a word, it shows only the commands that start with that word.
 
 ```
-vgw help
+vgw help [<word>]
 ```
 
-### `vgw system restart`
-
-Restarts this gateway.
-
 ```
-vgw system restart [--yes]
-```
-
-| Argument | Meaning |
-|---|---|
-| `--yes`, `-y` | Do not ask a question. |
-
-**Changes:** immediately. The gateway restarts 3 seconds after it answers. **Interrupts:** all tunnels and routing sessions of this gateway stop until the gateway is on again. In a cluster, the other member takes the cluster addresses. The command acts only on the gateway where you run it.
-
-```
-# vgw system restart
-Restart this gateway now? All tunnels of this gateway stop. In a cluster, the other member takes the cluster addresses.
-Continue? [y/N] y
-The gateway restarts in a few seconds.
+# vgw help label
+  vgw label set <label> <device>  gives an interface its label. OUT-nnnn or IN-nnnn: the label takes
+                                  effect at the next commit. Mgmt-nn (one more management interface):
+                                  the label takes effect immediately
+  vgw label clear <label>         removes a label from its interface immediately, if the running
+                                  configuration does not use the label
 ```
 
-If the answer is not `y` or `yes`, the command does not change anything. It shows `Nothing was done.` and the exit status is 1.
-
-**Errors:** `the gateway installs updates now. Wait until the update is done`.
-
-In the web interface: Maintenance, Restart and Shut Down. A superuser must select Yes to confirm and type the password of the account. The audit record gets each restart and shut down.
-
-### `vgw system shutdown`
-
-Shuts down this gateway.
-
-```
-vgw system shutdown [--yes]
-```
-
-The same as [`vgw system restart`](#vgw-system-restart), but the gateway stays off. To start it again, you must have access to its power or to its virtual machine.
+`vgw <word> --help` gives the same result. If no command starts with the word, the command tells you so, and the exit status is 2.
 
 ---
 
@@ -2583,7 +2733,7 @@ Installs the updates of the operating system that `vgwd` asked for. The service 
 vgw-init update
 ```
 
-**Changes:** it runs `apt-get update`, then `apt-get upgrade --with-new-pkgs` without questions. It keeps the configuration files that you changed. It removes no package. For security updates only, apt uses only Debian's security repository and the product's own repository, with the preferences in `/usr/share/roswell-vpn-gateway/apt-security`. Packages that you hold with `apt-mark hold` stay as they are. If another program has the lock of the package lists, the command tries again every 30 seconds, for a maximum of 5 minutes. The command does not stop apt during an installation. If the installation takes more than 90 minutes, `vgw show updates` tells you. The output of apt is in `/var/lib/roswell/update/output.log`, and in `journalctl -u roswell-update.service`. The output of the update before is in `output.log.1`.
+**Changes:** it runs `apt-get update`, then `apt-get upgrade --with-new-pkgs` without questions. It keeps the configuration files that you changed. After the upgrade, also when no update was waiting, it removes the packages of old kernels (`linux-image-` and `linux-headers-`) that `apt-get autoremove` would remove, with `apt-get purge`: apt keeps the kernel that runs and the two newest kernels. It removes no other package. Then it runs `apt-get clean`. If apt cannot remove the old kernels, the update is done all the same, and `vgw show updates` tells you. After an upgrade that failed, it removes nothing. For security updates only, apt uses only Debian's security repository and the product's own repository, with the preferences in `/usr/share/roswell-vpn-gateway/apt-security`. Packages that you hold with `apt-mark hold` stay as they are. If another program has the lock of the package lists, the command tries again every 30 seconds, for a maximum of 5 minutes. The command does not stop apt during an installation. If the installation takes more than 90 minutes, `vgw show updates` tells you. The output of apt is in `/var/lib/roswell/update/output.log`, and in `journalctl -u roswell-update.service`. The output of the update before is in `output.log.1`.
 
 ### `vgw-init version`
 
@@ -2766,7 +2916,13 @@ When you restart `roswell-vgwd.service`, the web interface stops for a short tim
    vgw edit
    ```
 
-3. Examine the candidate:
+3. Look at what the commit will change. The candidate can also hold changes that another admin made in the web interface:
+
+   ```
+   vgw show changes
+   ```
+
+   Then examine the candidate:
 
    ```
    vgw validate
@@ -3159,7 +3315,7 @@ Each gateway has its own time servers, also in a cluster. The gateway uses only 
 | These time servers | `time_servers`, with one to three servers | Only these servers, and not ntp.org. Each server is an IP address or a full host name in lower case. |
 | Off | `no_time_servers: true` | No time server. The clock can then become incorrect. |
 
-In the web interface, use Management, Time Servers. That page also shows the time server that the clock follows now.
+In the web interface, use Management, Date and Time. That page also shows the time server that the clock follows now.
 
 With the command line, do these steps:
 
@@ -3190,6 +3346,19 @@ With the command line, do these steps:
 | `the gateway uses a maximum of three time servers` | The list has more than three servers. |
 | `time server "..." is not an IP address or a full host name in lower case` | The value is not an address, or it is a name without a domain or with capital letters. |
 | `time server ... is in the list two times` | Remove the second one. |
+| `time zone "..." is not a name of the time zone database` | The gateway does not know a time zone with that name. Use a name such as `Europe/London`, `America/New_York` or `UTC`. |
+
+**The time zone:** each gateway has its own time zone, also in a cluster. The schedules of the updates and the backups use it, and the web interface shows times in it. The setup wizard sets the time zone. To change it later, use Management, Date and Time in the web interface. With the command line, add `time_zone` to the same `management:` part:
+
+```yaml
+gateways:
+  - uuid: cf61d42d-5d44-4c47-9bd8-63845817669d
+    name: gw1
+    management:
+      time_zone: Europe/London
+```
+
+Use a name of the time zone database. The change takes effect at the commit. If you remove the key, the gateway keeps the time zone that it has.
 | `time_servers and no_time_servers cannot be set together` | Remove one of the two keys. |
 
 **After an upgrade from a release before 1.12.3:** if the setup wizard of that release had time servers, the gateway keeps them. At its first start after the upgrade, the gateway writes them into its section as `time_servers`. In a cluster, the gateway does not change the configuration. It uses the servers until you set the time servers of that gateway. The page Management, Time Servers then shows them. A gateway without such servers uses ntp.org after the upgrade.

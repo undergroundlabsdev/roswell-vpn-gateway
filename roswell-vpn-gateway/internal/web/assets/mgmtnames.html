@@ -30,7 +30,8 @@
     <p class="hint">For example, with <code>example.com</code>, the gateway looks for <code>timeserver</code> as <code>timeserver.example.com</code>. The gateway tries the domains in the order of the list. The maximum is six domains.</p>
   </fieldset>
   </div>
-  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

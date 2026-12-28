@@ -209,6 +209,11 @@ pre.box { background: var(--panel); border: 1px solid var(--line); border-radius
 details { margin-bottom: 1.1rem; }
 details > summary { cursor: pointer; font-weight: 600; padding: .6rem 0; color: var(--accent); }
 details[open] > summary { margin-bottom: .4rem; }
+/* The opener of a form that is in the page of its list: the look of the
+   "Add" button of the other lists (D391). */
+details > summary.addbutton { display: inline-block; list-style: none; padding: .28rem .65rem; font-size: .9rem; font-weight: 500; color: var(--text); border: 1px solid var(--line); border-radius: 7px; }
+details > summary.addbutton::-webkit-details-marker { display: none; }
+details[open] > summary.addbutton { margin-bottom: .6rem; }
 
 /* ---- login ---- */
 body.plain { display: grid; place-items: start center; padding: 4rem 1rem; }

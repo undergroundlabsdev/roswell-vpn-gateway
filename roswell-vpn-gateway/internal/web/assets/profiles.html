@@ -5,7 +5,7 @@
   <p class="lead">These profiles protect the negotiation (phase 1). The gateway and the peer must have at least one choice in common.</p>
 {{else}}<h1>IPSec Crypto Profiles</h1>
   <p class="lead">These profiles protect the traffic in the tunnel (phase 2). The gateway and the peer must have at least one choice in common.</p>{{end}}</div>
-  {{if $.CanWrite}}<a class="button" href="/objects/{{.Kind}}-crypto/edit">New profile</a>{{end}}</div>
+</div>
 {{end}}
 {{template "notes" .}}
 {{with .Prof}}{{$d := .}}
@@ -34,6 +34,7 @@
     </tbody>
   {{end}}
   </table></div>
+  {{if $.CanWrite}}<div class="actions pad"><a class="button small quiet" href="/objects/{{.Kind}}-crypto/edit">Add {{if eq .Kind "ike"}}IKE{{else}}IPSec{{end}} Crypto Profile</a></div>{{end}}
 </div>
 <p class="hint">To change one of your own profiles, click its name. You cannot change a built-in profile. Copy it, and then select the copy in the VPN Connection.</p>
 {{end}}

@@ -1,3 +1,12 @@
+{{define "ospftabs"}}{{$vr := .VR.Name}}{{$cur := .Tab}}{{if .OSPFStatus}}{{$cur = "status"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of OSPF">
+  <a href="/routing/ospf/status?vr={{$vr}}"{{if eq $cur "status"}} aria-current="page"{{end}}>Status</a>
+  {{with .VR.OSPF}}<a href="/routing/ospf?vr={{$vr}}&amp;tab=interfaces"{{if eq $cur "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}</a>
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=areas"{{if eq $cur "areas"}} aria-current="page"{{end}}>Areas{{if .Areas}} <span class="count">{{len .Areas}}</span>{{end}}</a>
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=redistribution"{{if eq $cur "redistribution"}} aria-current="page"{{end}}>Redistribution{{if .Redistribute}} <span class="count">{{len .Redistribute}}</span>{{end}}</a>{{end}}
+  <a href="/routing/ospf?vr={{$vr}}&amp;tab=settings"{{if eq $cur "settings"}} aria-current="page"{{end}}>Settings</a>
+</nav>
+{{end}}
 {{template "top" .}}
 {{with .OSPFForm}}{{$vr := $.VR.Name}}
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> ›</p>
@@ -5,13 +14,9 @@
   <p class="lead">{{if .Enabled}}<span class="state up">enabled</span>{{else}}<span class="state disabled">disabled</span>{{end}}
     <span class="muted small">{{if .RouterID}}router ID {{.RouterID}}{{else}}router ID set automatically{{end}} · OSPFv2 for IPv4, OSPFv3 for IPv6</span></p></div></div>
 {{template "notes" $}}
-<nav class="tabs" aria-label="Parts of OSPF">
-  <a href="/routing/ospf?vr={{$vr}}&amp;tab=interfaces"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}</a>
-  <a href="/routing/ospf?vr={{$vr}}&amp;tab=areas"{{if eq $.Tab "areas"}} aria-current="page"{{end}}>Areas{{if .Areas}} <span class="count">{{len .Areas}}</span>{{end}}</a>
-  <a href="/routing/ospf?vr={{$vr}}&amp;tab=redistribution"{{if eq $.Tab "redistribution"}} aria-current="page"{{end}}>Redistribution{{if .Redistribute}} <span class="count">{{len .Redistribute}}</span>{{end}}</a>
-  <a href="/routing/ospf?vr={{$vr}}&amp;tab=settings"{{if eq $.Tab "settings"}} aria-current="page"{{end}}>Settings</a>
-  <a href="/routing/ospf/status?vr={{$vr}}">Status</a>
-</nav>
+{{template "vrtabs" $}}
+{{template "ospftabs" $}}
+{{template "othermember" ($.OtherMember $.VR "ospf")}}
 
 {{if eq $.Tab "interfaces"}}
 {{if $.CanWrite}}<form method="post" action="/routing/ospf">
@@ -27,7 +32,7 @@
     <thead><tr><th>Interface</th><th>Area</th><th>Version</th><th>Cost</th><th>Neighbors</th></tr></thead>
     <tbody>
     {{range $i, $o := .Interfaces}}
-      <tr><td>{{if $.CanWrite}}<a href="/routing/ospf/interface?vr={{$vr}}&amp;index={{$i}}"><span class="{{chipOf "chip" $o.Interface}}">{{$o.Interface}}</span></a>{{else}}<span class="{{chipOf "chip" $o.Interface}}">{{$o.Interface}}</span>{{end}}{{if $o.Passive}} <span class="chip plain">passive</span>{{end}}{{if $o.BFD}} <span class="chip plain">BFD</span>{{end}}{{if $o.Key}} <span class="chip plain">key</span>{{end}}</td>
+      <tr><td>{{if $.CanWrite}}<a href="/routing/ospf/interface?vr={{$vr}}&amp;index={{$i}}"><span class="{{chipOf "chip" $o.Interface}}">{{$o.Interface}}</span></a>{{else}}<span class="{{chipOf "chip" $o.Interface}}">{{$o.Interface}}</span>{{end}}{{if $o.IsPassive}} <span class="chip plain">passive</span>{{end}}{{if $o.BFD}} <span class="chip plain">BFD</span>{{end}}{{if $o.Key}} <span class="chip plain">key</span>{{end}}</td>
         <td>{{$o.Area}}</td><td>{{$o.FamilyText}}</td><td>{{if $o.Cost}}{{$o.Cost}}{{else}}<span class="muted">auto</span>{{end}}</td>
         <td>{{range $o.Live}}<div><span class="state {{.Class}}">{{.State}}</span> <code>{{.Neighbor}}</code>{{if .Detail}} <span class="muted small">{{.Detail}}</span>{{end}}{{if .Since}} <span class="muted small">{{.Since}}</span>{{end}}</div>{{else}}{{if $o.Passive}}<span class="muted">none: passive</span>{{else}}<span class="muted">none</span>{{end}}{{end}}</td></tr>
     {{end}}
@@ -73,7 +78,7 @@
       </tbody></table></div>
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 
@@ -92,8 +97,8 @@
     <label class="check"><input type="checkbox" name="enabled" value="1"{{if .Enabled}} checked{{end}}><span><strong>Administrative State</strong></span></label>
     <p class="hint">When OSPF is disabled, you can set up all of OSPF and OSPF does not run.</p>
     <label for="rid">Router ID</label>
-    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="set automatically" value="{{.RouterID}}">
-    <p class="hint">Type the router ID in the format of an IPv4 address, for OSPFv2 and for OSPFv3. Usually, it is a loopback address.</p>
+    <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="selected automatically" value="{{.RouterID}}">
+    <p class="hint">If this is empty, the routing daemon selects the router ID. Type the router ID in the format of an IPv4 address. Usually, it is a loopback address. OSPFv2 and OSPFv3 use the same router ID.</p>
   </fieldset>
 {{opts "ospf" "general" .Options "o." "" $.Net $vr}}
   </div>

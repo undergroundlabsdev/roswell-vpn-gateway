@@ -31,7 +31,7 @@
 </div>
 
 {{if .CanWrite}}
-<details><summary>Add a Virtual Router</summary>
+<details><summary class="addbutton">Add Virtual Router</summary>
   <form method="post" action="/routing" class="card">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="vrn">Name</label><input id="vrn" name="vr" type="text" spellcheck="false" autocapitalize="characters" required>

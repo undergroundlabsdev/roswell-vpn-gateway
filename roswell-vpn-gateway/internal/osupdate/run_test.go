@@ -23,13 +23,16 @@ Conf libc6 (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
 `
 
 type fakeMachine struct {
-	t        *testing.T
-	m        Machine
-	ran      []string
-	env      []string
-	fail     string // the command that fails: "update" or "upgrade"
-	rebooted bool
-	now      time.Time
+	t    *testing.T
+	m    Machine
+	ran  []string
+	env  []string
+	fail string // the command that fails: "update", "upgrade" or "purge"
+	// autoremove is what apt would remove by itself (the answer to the
+	// simulation of an autoremove).
+	autoremove string
+	rebooted   bool
+	now        time.Time
 }
 
 func newFake(t *testing.T) *fakeMachine {
@@ -50,6 +53,10 @@ func newFake(t *testing.T) *fakeMachine {
 			switch {
 			case strings.Contains(line, " update") && f.fail == "update":
 				return []byte("Err:1 http://deb.debian.org/debian trixie InRelease\nE: Some index files failed to download.\n"), errors.New("exit status 100")
+			case strings.Contains(line, " autoremove"):
+				return []byte(f.autoremove), nil
+			case strings.Contains(line, " purge ") && f.fail == "purge":
+				return []byte("dpkg: error processing package linux-image-6.12.107+deb13-amd64 (--purge):\nE: Sub-process /usr/bin/dpkg returned an error code (1)\n"), errors.New("exit status 100")
 			case strings.Contains(line, " -s "):
 				return []byte(simulation), nil
 			case strings.HasSuffix(line, "upgrade --with-new-pkgs") && f.fail == "upgrade":
@@ -109,10 +116,12 @@ func TestTheServiceRunsOnlyWhatWasAsked(t *testing.T) {
 	if err := Execute(context.Background(), f.m); err != nil || len(f.ran) != n {
 		t.Fatalf("a run was done two times: %v", f.ran[n:])
 	}
-	// The commands: refresh, look, install. Never a removal, never a
-	// question, the admin's changed files kept.
+	// The commands: refresh, look, install, then look for old kernels and
+	// empty the package cache (D388). Never a question, the admin's changed
+	// files kept. Nothing is removed here: apt has no old kernel to remove.
 	want := []string{"apt-get update -q", "apt-get -s -q upgrade --with-new-pkgs",
-		"apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 upgrade --with-new-pkgs"}
+		"apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 upgrade --with-new-pkgs",
+		"apt-get -s -q autoremove", "apt-get clean"}
 	if strings.Join(f.ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(f.ran, "\n"))
 	}
@@ -133,7 +142,7 @@ func TestSecurityUpdatesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	pin := "-o Dir::Etc::Preferences=/dev/null -o Dir::Etc::PreferencesParts=" + SecurityPrefs
-	if len(f.ran) != 3 || strings.Contains(f.ran[0], pin) || !strings.Contains(f.ran[1], pin) || !strings.Contains(f.ran[2], pin) {
+	if len(f.ran) != 5 || strings.Contains(f.ran[0], pin) || !strings.Contains(f.ran[1], pin) || !strings.Contains(f.ran[2], pin) {
 		t.Fatalf("ran:\n%s", strings.Join(f.ran, "\n"))
 	}
 	// The file the package ships says so.
@@ -174,10 +183,16 @@ func TestAFailedUpdateIsKept(t *testing.T) {
 		if f.rebooted {
 			t.Fatal("restarted after a failure")
 		}
+		// D388: a system that apt could not update is left as it is.
+		if all := strings.Join(f.ran, "\n"); strings.Contains(all, "autoremove") || strings.Contains(all, "purge") || strings.Contains(all, "clean") {
+			t.Fatalf("%s: removed or cleaned after a failure:\n%s", step, all)
+		}
 	}
 }
 
-// Nothing to install: done, without the upgrade.
+// Nothing to install: done, without the upgrade. The old kernels and the
+// package cache are looked at all the same (D388): a gateway that comes
+// from an earlier release has them.
 func TestNothingToInstall(t *testing.T) {
 	f := newFake(t)
 	exec := f.m.Exec
@@ -192,8 +207,143 @@ func TestNothingToInstall(t *testing.T) {
 	if err := Execute(context.Background(), f.m); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.last(); r.Phase != PhaseDone || len(r.Installed) != 0 || len(f.ran) != 2 {
+	if r := f.last(); r.Phase != PhaseDone || len(r.Installed) != 0 || len(f.ran) != 4 || f.ran[2] != "apt-get -s -q autoremove" || f.ran[3] != "apt-get clean" {
 		t.Fatalf("%+v %v", r, f.ran)
+	}
+}
+
+// What apt would remove by itself on a gateway with old kernels: two
+// kernels, the headers of one, and a library that nothing needs.
+const autoremoveOutput = `Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be REMOVED:
+  liblua5.3-0 linux-headers-6.12.107+deb13-amd64 linux-image-6.12.107+deb13-amd64
+  linux-image-6.12.116+deb13-amd64
+0 upgraded, 0 newly installed, 4 to remove and 0 not upgraded.
+Remv liblua5.3-0 [5.3.6-2+b4]
+Remv linux-headers-6.12.107+deb13-amd64 [6.12.107-1]
+Remv linux-image-6.12.107+deb13-amd64 [6.12.107-1]
+Remv linux-image-6.12.116+deb13-amd64 [6.12.116-1]
+`
+
+// D388: an update never removed a kernel, so each kernel update of Debian
+// added one, until /boot was full and the next kernel update failed. After
+// an update the gateway removes the kernels that apt no longer keeps, and
+// only those: no other package that apt could remove. Then it empties the
+// package cache.
+func TestAnUpdateRemovesTheOldKernels(t *testing.T) {
+	f := newFake(t)
+	f.autoremove = autoremoveOutput
+	f.ask(Run{ID: 20, Trigger: TriggerSchedule, Kind: KindSecurity})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"apt-get -s -q autoremove",
+		"apt-get -y -q -o DPkg::Lock::Timeout=600 purge linux-headers-6.12.107+deb13-amd64 linux-image-6.12.107+deb13-amd64 linux-image-6.12.116+deb13-amd64",
+		"apt-get clean"}
+	if len(f.ran) != 6 || strings.Join(f.ran[3:], "\n") != strings.Join(want, "\n") {
+		t.Fatalf("ran:\n%s", strings.Join(f.ran, "\n"))
+	}
+	r := f.last()
+	if r.Phase != PhaseDone || len(r.Installed) != 3 {
+		t.Fatalf("%+v", r)
+	}
+	if strings.Join(r.Removed, " ") != "linux-headers-6.12.107+deb13-amd64 linux-image-6.12.107+deb13-amd64 linux-image-6.12.116+deb13-amd64" {
+		t.Fatalf("removed: %q", r.Removed)
+	}
+}
+
+// D388: the kernel that runs is never removed, whatever apt says. (apt
+// keeps it; this is a second look.)
+func TestTheKernelThatRunsIsNeverRemoved(t *testing.T) {
+	f := newFake(t)
+	// The fake machine runs 6.12.119+deb13-amd64.
+	f.autoremove = "Remv linux-image-6.12.119+deb13-amd64 [6.12.119-1]\nRemv linux-headers-6.12.119+deb13-amd64 [6.12.119-1]\nRemv linux-image-6.12.107+deb13-amd64 [6.12.107-1]\n"
+	f.ask(Run{ID: 21, Trigger: TriggerManual, Kind: KindAll})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ran[4]; got != "apt-get -y -q -o DPkg::Lock::Timeout=600 purge linux-image-6.12.107+deb13-amd64" {
+		t.Fatalf("ran: %s", got)
+	}
+	// Only the kernel that runs is in the list: nothing to remove.
+	f = newFake(t)
+	f.autoremove = "Remv linux-image-6.12.119+deb13-amd64 [6.12.119-1]\n"
+	f.ask(Run{ID: 22, Trigger: TriggerManual, Kind: KindAll})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(f.ran, "\n"); strings.Contains(all, "purge") || len(f.last().Removed) != 0 {
+		t.Fatalf("ran:\n%s", all)
+	}
+}
+
+// D388: a gateway that cannot tell which kernel runs removes none.
+func TestNoKernelIsRemovedWhenTheRunningOneIsNotKnown(t *testing.T) {
+	f := newFake(t)
+	f.autoremove = autoremoveOutput
+	if err := os.Remove(filepath.Join(f.m.Root, "proc/sys/kernel/osrelease")); err != nil {
+		t.Fatal(err)
+	}
+	f.ask(Run{ID: 25, Trigger: TriggerManual, Kind: KindAll})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(f.ran, "\n"); strings.Contains(all, "purge") || !strings.HasSuffix(all, "\napt-get clean") {
+		t.Fatalf("ran:\n%s", all)
+	}
+}
+
+// D388: when the old kernels cannot be removed, the update is done all the
+// same: its packages are installed. The run says so, and the cache is
+// emptied.
+func TestARemovalThatFailsDoesNotFailTheUpdate(t *testing.T) {
+	f := newFake(t)
+	f.autoremove, f.fail = autoremoveOutput, "purge"
+	f.ask(Run{ID: 23, Trigger: TriggerManual, Kind: KindAll})
+	if err := Execute(context.Background(), f.m); err != nil {
+		t.Fatal(err)
+	}
+	r := f.last()
+	if r.Phase != PhaseDone || r.Error != "" || len(r.Installed) != 3 || len(r.Removed) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if !strings.Contains(r.Note, "The old kernels could not be removed") || !strings.Contains(r.Note, "Sub-process /usr/bin/dpkg returned an error code") {
+		t.Fatalf("note: %q", r.Note)
+	}
+	if f.ran[len(f.ran)-1] != "apt-get clean" {
+		t.Fatalf("ran:\n%s", strings.Join(f.ran, "\n"))
+	}
+}
+
+// D388: as the installation (D386), the removal is not stopped with the
+// service: dpkg must not stop half way.
+func TestTheRemovalIsNeverKilled(t *testing.T) {
+	f := newFake(t)
+	f.autoremove = autoremoveOutput
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	exec := f.m.Exec
+	var after []string
+	f.m.Exec = func(c context.Context, env []string, name string, args ...string) ([]byte, error) {
+		line := strings.Join(args, " ")
+		if strings.HasSuffix(line, "upgrade --with-new-pkgs") && args[0] == "-y" {
+			cancel()
+		}
+		if strings.Contains(line, "autoremove") || strings.Contains(line, "purge") || line == "clean" {
+			_, deadline := c.Deadline()
+			after = append(after, fmt.Sprintf("%s: deadline %v, ended %v", args[len(args)-1], deadline, c.Err()))
+		}
+		return exec(c, env, name, args...)
+	}
+	f.ask(Run{ID: 24, Trigger: TriggerManual, Kind: KindAll})
+	if err := Execute(ctx, f.m); err != nil {
+		t.Fatal(err)
+	}
+	want := "autoremove: deadline false, ended <nil>; linux-image-6.12.116+deb13-amd64: deadline false, ended <nil>; clean: deadline false, ended <nil>"
+	if strings.Join(after, "; ") != want {
+		t.Fatalf("%s", strings.Join(after, "; "))
 	}
 }
 
@@ -306,7 +456,7 @@ func TestTheServiceWaitsForTheListsLock(t *testing.T) {
 		err := Execute(context.Background(), f.m)
 		r := f.last()
 		if locked == 2 {
-			if err != nil || r.Phase != PhaseDone || len(waits) != 2 || len(f.ran) != 5 || f.ran[2] != "apt-get update -q" {
+			if err != nil || r.Phase != PhaseDone || len(waits) != 2 || len(f.ran) != 7 || f.ran[2] != "apt-get update -q" {
 				t.Fatalf("locked two times: %v %+v %v %v", err, r, waits, f.ran)
 			}
 			continue

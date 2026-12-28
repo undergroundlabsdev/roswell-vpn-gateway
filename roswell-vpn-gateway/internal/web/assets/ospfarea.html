@@ -17,11 +17,11 @@
     <div class="row narrow"><select id="kind" name="kind" data-noseg>
       <option value=""{{if eq .Kind ""}} selected{{end}}>Normal</option>
       <option value="stub"{{if eq .Kind "stub"}} selected{{end}}>Stub</option>
-      <option value="stub-only"{{if eq .Kind "stub-only"}} selected{{end}}>Totally stubby (stub, no summaries)</option>
+      <option value="stub-only"{{if eq .Kind "stub-only"}} selected{{end}}>Totally stubby</option>
       <option value="nssa"{{if eq .Kind "nssa"}} selected{{end}}>NSSA</option>
-      <option value="nssa-only"{{if eq .Kind "nssa-only"}} selected{{end}}>Totally NSSA (no summaries)</option>
+      <option value="nssa-only"{{if eq .Kind "nssa-only"}} selected{{end}}>Totally NSSA</option>
     </select></div>
-    <p class="hint">A stub area gets a default route instead of external routes. An NSSA can still bring in external routes. The backbone is always a normal area.</p>
+    <p class="hint">A stub area gets a default route instead of external routes. An NSSA can still bring in external routes. Totally stubby and Totally NSSA also keep out the summaries of the other areas. The backbone is always a Normal area.</p>
     <div class="label">Ranges</div>
     {{listbox "ranges" "" .Ranges true}}
     <p class="hint">Type the networks that summarize this area to the other areas. Use IPv4 for OSPFv2 and IPv6 for OSPFv3.</p>
@@ -32,7 +32,7 @@
     <a class="button quiet" href="/routing/ospf?vr={{$vr}}&amp;tab=areas">Cancel</a>
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

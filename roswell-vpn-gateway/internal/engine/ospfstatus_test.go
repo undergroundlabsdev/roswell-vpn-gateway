@@ -56,7 +56,7 @@ tunnel_interfaces:
 	if !st.Running || len(st.Instances) != 2 || st.Instances[0].RouterID != "10.201.20.1" || st.Instances[0].SPFAgo != "02:19:19" || !st.Instances[0].ASBR || st.Instances[1].Version != 3 || st.Instances[1].SPFAgo != "02:19:29" {
 		t.Errorf("instances: %+v", st.Instances)
 	}
-	if len(st.Areas) != 2 || st.Areas[0].Kind != "backbone" || st.Areas[0].Full != 1 || st.Areas[0].SPFRuns != 5 || st.Areas[1].Version != 3 || st.Areas[1].Interfaces != 1 {
+	if len(st.Areas) != 2 || st.Areas[0].Kind != "Backbone" || st.Areas[0].Full != 1 || st.Areas[0].SPFRuns != 5 || st.Areas[1].Version != 3 || st.Areas[1].Interfaces != 1 {
 		t.Errorf("areas: %+v", st.Areas)
 	}
 	// Neighbors by interface: OSPFv3 on LO-0001, OSPFv2 on TUN-0001.

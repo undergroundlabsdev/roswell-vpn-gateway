@@ -1,5 +1,6 @@
 {{template "top" .}}
 {{template "mgmttabs" .}}
+{{template "confirmcard" .}}
 <p class="lead">Two gateways that you manage as one. A cluster is not failover. Each gateway keeps its own addresses, tunnels and routing sessions. The management interfaces of the two gateways must be in the same network.</p>
 {{with .Cluster}}
 {{if eq .Mode "new-member"}}<meta http-equiv="refresh" content="2">{{end}}

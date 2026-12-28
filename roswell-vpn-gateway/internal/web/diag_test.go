@@ -69,14 +69,28 @@ func TestTroubleshootingPages(t *testing.T) {
 	has("a route", get("/troubleshooting/route?instance=VR-01&target=10.214.0.1"), `<th scope="row">Next Hop</th><td><code>169.254.9.2</code></td>`, "<code>169.254.9.1</code>", `<option selected>VR-01</option>`)
 	has("no route", get("/troubleshooting/route?instance=VR-01&target=8.8.8.8"), "<strong>No route to 8.8.8.8 in VR-01.</strong>Network is unreachable")
 
-	body = get("/troubleshooting/ike-log")
-	has("the IKE log", body, "<option>site-b</option>", "The range is 1 to 2000.")
-	if strings.Contains(body, "<h2>Log</h2>") {
-		t.Error("a log before one was asked for")
+	// The IKE log has one form, on Monitoring, Logs (D390). The tab IKE Log
+	// of Troubleshooting leads there, and so does its address of before,
+	// with what was asked for.
+	has("the tab IKE Log", get("/troubleshooting/ping"), `<a href="/logs/ike">IKE Log</a>`)
+	w = b.do("GET", "/troubleshooting/ike-log?vpn=site-b&contains=192.0.2.3&lines=50&show=vpn", nil, "")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/logs/ike?contains=192.0.2.3&lines=50&vpn=site-b" {
+		t.Errorf("the address of before: %d to %q", w.Code, w.Header().Get("Location"))
 	}
-	has("the IKE log shown", get("/troubleshooting/ike-log?vpn=site-b&contains=192.0.2.3&lines=50"), "<h2>Log</h2>", "received packet: from 192.0.2.3[500]", `<option selected>site-b</option>`, `value="50"`)
-	if api.gone != `POST /api/v1/troubleshooting/ike-log {"all":false,"contains":"192.0.2.3","lines":50,"vpn":"site-b"}` {
+	if w := b.do("GET", "/troubleshooting/ike-log", nil, ""); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/logs/ike" {
+		t.Errorf("the address of before, with nothing asked: %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	body = get("/logs/ike?contains=192.0.2.3&lines=50&vpn=site-b")
+	has("the IKE log of a VPN Connection", body, "received packet: from 192.0.2.3[500]", `<option selected>site-b</option>`, `value="50"`, `<label for="contains">Contains</label>`)
+	if strings.Contains(body, "Containing") {
+		t.Error("the form of the logs still says Containing")
+	}
+	if api.gone != `POST /api/v1/troubleshooting/ike-log {"contains":"192.0.2.3","lines":50,"vpn":"site-b"}` {
 		t.Errorf("the IKE log sent %s", api.gone)
+	}
+	// The Status tab of a VPN Connection that is not up leads to the same form.
+	if page := get("/vpn/edit?name=site-b"); strings.Contains(page, "/troubleshooting/ike-log") {
+		t.Error("the page of a VPN Connection leads to the form of before")
 	}
 
 	// The capture: the one kept is shown, run, downloaded and deleted.

@@ -58,7 +58,8 @@ func TestParseRestart(t *testing.T) {
 	if !strings.Contains(usage, "vgw restart ike [OUT-nnnn ...] [--replaced] [--yes]") {
 		t.Error("not in vgw --help")
 	}
-	if !strings.Contains(usage, "Status\n") || strings.Index(usage, "vgw restart ike") < strings.Index(usage, "vgw show watchdog") {
+	// With the acts of Maintenance (D392), not with the commands that read.
+	if !strings.Contains(usage, "\nMaintenance (") || strings.Index(usage, "vgw restart ike") < strings.Index(usage, "\nMaintenance (") {
 		t.Error("not beside vgw show watchdog")
 	}
 }

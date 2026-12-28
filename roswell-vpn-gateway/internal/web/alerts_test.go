@@ -72,7 +72,7 @@ func TestAlertsTab(t *testing.T) {
 	body := b.do("GET", "/management/alerts", nil, "").Body.String()
 	for _, want := range []string{`<a class="leaf" href="/management/alerts" aria-current="page">Alerts</a>`, "<h1>Alerts</h1>",
 		`id="email_server" name="email_server" type="text"`, `value="mail.lab.test"`, `<option value="starttls" selected>STARTTLS (recommended)</option>`,
-		`id="email_password" name="email_password" type="password"`, "A password is stored. Leave the field empty to keep it.",
+		`id="email_password" name="email_password" type="password"`, `placeholder="unchanged. Type a new one to replace it."`,
 		`id="recipient1" name="recipient" type="email"`, `value="noc@lab.test"`, `value="ops@lab.test"`, `id="recipient5" name="recipient"`,
 		`<input id="webhook_url" name="webhook_url"`, "A secret is stored.", "X-Roswell-Signature-256",
 		`<input type="checkbox" name="event" value="vpn" checked`, `<input type="checkbox" name="event" value="updates">`,

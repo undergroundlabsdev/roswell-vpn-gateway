@@ -97,7 +97,9 @@ type netNeighbor struct {
 
 	// Live, for the page; never sent back.
 	State, Class, Since string `json:"-"`
-	Received, Sent      int    `json:"-"`
+	// Detail is the state of the session as the protocol names it (D390).
+	Detail         string `json:"-"`
+	Received, Sent int    `json:"-"`
 }
 
 // ID is what names the neighbor: its address.
@@ -142,19 +144,19 @@ type netOSPFArea struct {
 	Options   bgpopt.Set `json:"options"`
 }
 
-// KindText is the kind of the area in words.
+// KindText is the type of the area in the words of the area's form (D390).
 func (a netOSPFArea) KindText() string {
 	switch {
 	case a.Type == "stub" && a.NoSummary:
-		return "stub, default route only"
+		return "Totally stubby"
 	case a.Type == "stub":
-		return "stub"
+		return "Stub"
 	case a.Type == "nssa" && a.NoSummary:
-		return "NSSA, default route only"
+		return "Totally NSSA"
 	case a.Type == "nssa":
 		return "NSSA"
 	}
-	return "ordinary"
+	return "Normal"
 }
 
 // AreaChoices are the areas the interfaces of the OSPF instance are in,
@@ -170,11 +172,15 @@ func (o *netOSPF) AreaChoices() []string {
 }
 
 type netOSPFIface struct {
-	Interface string     `json:"interface"`
-	Area      string     `json:"area"`
-	Families  []string   `json:"address_families"`
-	Cost      int        `json:"cost"`
-	Passive   bool       `json:"passive"`
+	Interface string   `json:"interface"`
+	Area      string   `json:"area"`
+	Families  []string `json:"address_families"`
+	Cost      int      `json:"cost"`
+	// Passive is the interface's own setting (D389): true, false, or
+	// nothing, which leaves it to the instance's Passive by Default.
+	// IsPassive is what results; the API gives it and does not read it.
+	Passive   *bool      `json:"passive"`
+	IsPassive bool       `json:"is_passive,omitempty"`
 	Network   string     `json:"network"`
 	Hello     int        `json:"hello"`
 	Dead      int        `json:"dead"`
@@ -240,11 +246,14 @@ type netVR struct {
 	Comment      string     `json:"comment"`
 	Tags         []string   `json:"tags"`
 	StaticRoutes []netRoute `json:"static_routes"`
-	NAT          []netNAT   `json:"nat"`
-	TunnelNAT    []netNAT   `json:"tunnel_nat"`
-	BGP          *netBGP    `json:"bgp"`
-	OSPF         *netOSPF   `json:"ospf"`
-	Interfaces   []string   `json:"interfaces"`
+	// Others is what the routing has different on each other member of
+	// the cluster (D393); the API gives it and takes no notice of it.
+	Others     []netOther `json:"other_members"`
+	NAT        []netNAT   `json:"nat"`
+	TunnelNAT  []netNAT   `json:"tunnel_nat"`
+	BGP        *netBGP    `json:"bgp"`
+	OSPF       *netOSPF   `json:"ospf"`
+	Interfaces []string   `json:"interfaces"`
 }
 
 // BGPMap is the route map through which BGP announces routes of an origin.
@@ -796,6 +805,13 @@ func (s *Server) vrPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
+	// "Edit" of a static route opens the form with that route in it (D393).
+	if vr := vrOf(p.Net, name); vr != nil && r.URL.Query().Get("tab") == "static" {
+		if i, err := strconv.Atoi(r.URL.Query().Get("edit")); err == nil && i >= 0 && i < len(vr.StaticRoutes) {
+			rt := vr.StaticRoutes[i]
+			p.RouteForm, p.RouteIndex = &rt, i
+		}
+	}
 	if !s.showVR(w, tok, &p, name, r.URL.Query().Get("tab"), r.URL.Query().Get("for")) {
 		http.Redirect(w, r, "/routing", http.StatusSeeOther)
 	}
@@ -855,6 +871,7 @@ func (s *Server) neighborStates(tok string, d *netData) {
 			for _, l := range ans.BGP {
 				if l.VirtualRouter == d.VRs[i].Name && l.Address == n.ID() {
 					n.State, n.Class, n.Since, n.Received, n.Sent = l.State, stateClass(l.State), l.Since, l.Received, l.Sent
+					n.Detail = l.Detail
 				}
 			}
 			if !n.Enabled {
@@ -906,13 +923,35 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 			p.Error = "This Virtual Router does not exist."
 			break
 		}
-		metric, _ := strconv.Atoi(f("metric"))
-		rt := netRoute{Destination: f("destination"), NextHop: f("next_hop"), Gateway: f("gateway"), Interface: f("interface"), Metric: metric}
-		if rt.NextHop == "discard" {
-			rt.Gateway, rt.Interface = "", ""
-		}
-		vr.StaticRoutes = append(vr.StaticRoutes, rt)
+		vr.StaticRoutes = append(vr.StaticRoutes, routeOf(f))
 		status, err = s.API.Do("PUT", vrPath, tok, vr, &ans)
+	case "route-save":
+		// A route is changed in its place (D393): before, it could only
+		// be deleted and added again.
+		vr := find()
+		i, cerr := strconv.Atoi(f("index"))
+		if vr == nil || cerr != nil || i < 0 || i >= len(vr.StaticRoutes) {
+			p.Error = "That route is not in the configuration now."
+			break
+		}
+		vr.StaticRoutes[i] = routeOf(f)
+		status, err = s.API.Do("PUT", vrPath, tok, vr, &ans)
+	case "copy-routing":
+		// The settings of BGP or OSPF as the other member has them (D393).
+		what := f("what")
+		if what != "bgp" && what != "ospf" {
+			http.Error(w, "The action is not known.", http.StatusBadRequest)
+			return
+		}
+		status, err = s.API.Do("POST", vrPath+"/copy-routing", tok, map[string]string{"what": what, "from": f("from")}, &ans)
+		if p.result(status, err, ans) {
+			back := bgpBack(strings.ToUpper(f("vr")), "neighbors")
+			if what == "ospf" {
+				back = ospfBack(strings.ToUpper(f("vr")), "interfaces")
+			}
+			http.Redirect(w, r, back+"&done=saved", http.StatusSeeOther)
+			return
+		}
 	case "route-delete":
 		vr := find()
 		i, cerr := strconv.Atoi(f("index"))
@@ -953,4 +992,83 @@ func (s *Server) routingPost(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Tab, p.FilterPath = "vrs", "/routing"
 	s.render(w, http.StatusOK, "routing.html", p)
+}
+
+// routeOf reads a static route from the form.
+func routeOf(f func(string) string) netRoute {
+	metric, _ := strconv.Atoi(f("metric"))
+	rt := netRoute{Destination: f("destination"), NextHop: f("next_hop"), Gateway: f("gateway"), Interface: f("interface"), Metric: metric, Comment: f("comment")}
+	if rt.NextHop == "discard" {
+		rt.Gateway, rt.Interface = "", ""
+	}
+	return rt
+}
+
+// RouteBackup reports whether a static route is the backup of another
+// (D393): one more route goes to the same destination with a lower
+// administrative distance. A route with no distance set has 10.
+func (v netVR) RouteBackup(i int) bool {
+	distance := func(r netRoute) int {
+		if r.Metric == 0 {
+			return 10
+		}
+		return r.Metric
+	}
+	for j, r := range v.StaticRoutes {
+		if j != i && r.Destination == v.StaticRoutes[i].Destination && distance(r) < distance(v.StaticRoutes[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// netOther is what the routing of a Virtual Router has different on
+// another member of the cluster (D393): the routing is each member's own.
+type netOther struct {
+	UUID   string   `json:"uuid"`
+	Name   string   `json:"name"`
+	BGP    []string `json:"bgp"`
+	OSPF   []string `json:"ospf"`
+	Static []string `json:"static_routes"`
+}
+
+// otherLine is the line of one page about one other member.
+type otherLine struct {
+	UUID, Name string
+	// Words is what is different, as one text.
+	Words string
+	// Copy: the other member has settings that this page can take.
+	Copy bool
+	// For the form of the copy.
+	VR, What, CSRF string
+	CanWrite       bool
+}
+
+// OtherMember returns, for the BGP ("bgp"), the OSPF ("ospf") or the
+// Static Routes ("static") page of a Virtual Router, one line for each
+// other member whose routing is different there.
+func (p page) OtherMember(vr *netVR, what string) []otherLine {
+	if vr == nil {
+		return nil
+	}
+	var out []otherLine
+	for _, o := range vr.Others {
+		words := map[string][]string{"bgp": o.BGP, "ospf": o.OSPF, "static": o.Static}[what]
+		if len(words) == 0 {
+			continue
+		}
+		l := otherLine{UUID: o.UUID, Name: o.Name, Words: strings.Join(words, ", "), VR: vr.Name, What: what, CSRF: p.CSRF, CanWrite: p.CanWrite}
+		if l.Name == "" {
+			l.Name = o.UUID
+		}
+		// The copy takes the settings and the redistribution: not the
+		// neighbors, and nothing when the other member has no BGP or OSPF.
+		for _, w := range words {
+			if what != "static" && !strings.HasPrefix(w, "the number of neighbors") && !strings.HasSuffix(w, "is set here and not there") {
+				l.Copy = true
+			}
+		}
+		out = append(out, l)
+	}
+	return out
 }

@@ -63,8 +63,13 @@
     <p class="hint">The gateway puts these AS numbers at the front of the path, in this order. Routers prefer a shorter path. The maximum is 10 numbers. The range is 1 to 4294967295.</p>
     <label for="sc">Communities</label>
     <input class="narrow" id="sc" name="set_communities" type="text" spellcheck="false" placeholder="none" value="{{range $i, $c := .Communities}}{{if $i}} {{end}}{{$c}}{{end}}">
-    <label class="check"><input type="checkbox" name="replace_communities" value="1" data-seg-yes{{if .ReplaceComms}} checked{{end}}><span>Replace the communities the route carries</span></label>
-    <p class="hint">If you do not select this, the gateway adds the communities to the communities that the route carries.</p>
+    <p class="hint">For example 65001:100, or a name such as no-export. Put spaces between them.</p>
+    <label for="cm">Communities of the Route</label>
+    <div class="row narrow"><select id="cm" name="communities_mode" data-seg>
+      <option value="add"{{if not .ReplaceComms}} selected{{end}}>Add to them</option>
+      <option value="replace"{{if .ReplaceComms}} selected{{end}}>Replace them</option>
+    </select></div>
+    <p class="hint">Add: the route keeps the communities that it carries and gets these too. Replace: the route carries only these.</p>
   </fieldset>
 {{opts "route-map" "set" .Options "o." "" $.Net ""}}
   </div>
@@ -76,7 +81,7 @@
     <a class="button quiet" href="{{if .NewMap}}/routing-profiles/route-maps{{else}}/routing-profiles/route-map?name={{.Map}}{{end}}">Cancel</a>
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

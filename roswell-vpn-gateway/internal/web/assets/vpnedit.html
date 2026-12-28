@@ -1,6 +1,6 @@
 {{template "top" .}}
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/vpn">VPN Connections</a> ›</p>
-  <h1>{{if .VPN.New}}New VPN Connection{{else}}{{.VPN.Form.Name}}{{end}}</h1>
+  <h1>{{if .VPN.New}}Add VPN Connection{{else}}{{.VPN.Form.Name}}{{end}}</h1>
   <p class="lead">A VPN Connection is one site-to-site tunnel to one peer. {{if .VPN.New}}Fill in the General tab. The other tabs have default values that are correct for most peers.{{else}}Make the necessary changes on any tab. Then save one time.{{end}}</p></div></div>
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
 {{if .Problems}}<div class="note bad" role="alert"><strong>The change is saved to the candidate configuration. It has these problems, and you cannot commit it yet:</strong>
@@ -35,7 +35,7 @@
       <tr><th scope="row">Bytes Sent</th><td>{{.Out}}</td></tr>{{end}}
     </table>
     {{if .Detail}}<h3>IKE Daemon</h3><pre class="box">{{.Detail}}</pre>
-    {{else}}<p class="hint">There is no negotiated connection with the peer. The IKE Log under <a href="/troubleshooting/ike-log?vpn={{.Name}}">Troubleshooting</a> shows why.</p>{{end}}
+    {{else}}<p class="hint">There is no negotiated connection with the peer. The <a href="/logs/ike?vpn={{.Name}}">IKE log</a> of this VPN Connection shows why.</p>{{end}}
   </fieldset></div>{{end}}
 
   <div class="panel" data-panel="general"{{if ne .Tab "general"}} hidden{{end}}>
@@ -220,7 +220,7 @@
   </div>
 
   <div class="actions">
-    <button type="submit" name="action" value="save">Save</button>
+    <button type="submit" name="action" value="save">{{if $.VPN.New}}Add{{else}}Save{{end}}</button>
     <a class="button quiet" href="/vpn">Cancel</a>
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
   </div>

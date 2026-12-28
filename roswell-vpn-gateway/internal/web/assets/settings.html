@@ -26,7 +26,7 @@
 {{if .External}}<p class="muted">The gateway does not keep your password. Change your password on the server that knows your account.</p>{{else}}<form method="post" action="/settings/password" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
   <fieldset><legend>Your password</legend>
     <div class="grid">
-      <div><label>Present password<input name="old" type="password" autocomplete="current-password" required></label></div>
+      <div><label>Your password<input name="old" type="password" autocomplete="current-password" required></label></div>
       <div><label>New password<input name="new" type="password" autocomplete="new-password" minlength="12" required></label></div>
       <div><label>New password again<input name="again" type="password" autocomplete="new-password" minlength="12" required></label></div>
     </div>

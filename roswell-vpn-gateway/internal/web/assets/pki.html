@@ -10,6 +10,7 @@
 {{if .Error}}<p class="note bad" role="alert">{{.Error}}</p>{{end}}
 {{if .Notice}}<p class="note ok" role="status">{{.Notice}}</p>{{end}}
 {{if .Closed}}<ul class="note">{{range .Closed}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{template "confirmcard" .}}
 {{if .PEM}}<div class="card" id="shown"><h2>{{.PEMName}}</h2><p class="muted">Give this certificate to the administrator of the peer. It contains no secret.</p><pre class="box">{{.PEM}}</pre>
   {{if .CAPEM}}<h3>The CA's certificate</h3><p class="muted">The peer must trust this CA to accept the certificate of this gateway. It contains no secret.</p><pre class="box">{{.CAPEM}}</pre>{{end}}
   <form method="post" action="{{.PKIPath}}" class="actions"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="name" value="{{.PEMName}}">
@@ -68,6 +69,7 @@
         <option value="mldsa65">ML-DSA-65: post-quantum</option></select></label></div></div>
     <p class="hint">A post-quantum CA issues only post-quantum certificates, ML-DSA-65 or ML-DSA-87. ML-DSA-87 is the level of CNSA 2.0. ML-DSA-65 makes smaller messages. Select a post-quantum CA if the peers support ML-DSA (for example, strongSwan 6.2 or later). For other peers, an ECDSA CA is necessary. A VPN Connection with a post-quantum certificate accepts only a peer that also signs with ML-DSA. Under a CNSA 2.0 profile, the peer must sign with ML-DSA-87. The first VPN Connection with a post-quantum certificate on an Outside interface restarts the IKE daemon of that interface one time. After this, the daemon can accept the larger messages. The other tunnels of that interface are negotiated again.</p>
     <div class="actions"><button type="submit" name="action" value="ca-create">Create</button></div>
+    {{template "nownote"}}
   </form></details>
 <details><summary>Sign a certificate request</summary>
   <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -79,6 +81,7 @@
     <label>Names in the certificate, one per line (optional)<textarea name="sans" rows="3" spellcheck="false"></textarea></label>
     <p class="hint">If this field is empty, the certificate gets the names in the request. If the request has only a common name, type the names. The IKE identity of the peer (its address or host name) must be one of them. The certificate is valid for two years. Only a superuser can sign a certificate with a name or address of the web interface of the gateways.</p>
     <div class="actions"><button type="submit" name="action" value="sign">Sign</button></div>
+    {{template "nownote"}}
   </form></details>
 {{else if eq .PKIView "trusted"}}
 <details><summary>Import a CA to trust</summary>
@@ -87,6 +90,7 @@
     <label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label>
     <label>The CA's certificate: paste the PEM text<textarea name="pem" rows="6" spellcheck="false" required></textarea></label>
     <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
+    {{template "nownote"}}
   </form></details>
 <details><summary>Import a revocation list for a trusted CA</summary>
   <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -95,6 +99,7 @@
     <label>Revocation list: paste the PEM text<textarea name="pem" rows="6" spellcheck="false" required></textarea></label>
     <p class="hint">After the import, the gateway refuses the certificates on the list. The list does not show which peer has which certificate. Thus, if the list has new entries, the gateway closes the tunnels of all VPN Connections that trust this CA. The peers that the gateway still accepts then connect again. The gateway refuses a list that is older than the list on the gateway, and a list that is out of date. This gateway signs the lists of its own CAs.</p>
     <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
+    {{template "nownote"}}
   </form></details>
 {{else}}
 <details><summary>Issue a certificate for this gateway</summary>
@@ -113,6 +118,7 @@
     <label>Names in the certificate, one per line<textarea name="sans" rows="3" spellcheck="false"></textarea></label>
     <p class="hint">Type addresses and host names. The local ID of a VPN Connection must be one of them. Only a superuser can issue a certificate with a name or address of the web interface of the gateways.</p>
     <div class="actions"><button type="submit" name="action" value="issue">Issue</button></div>
+    {{template "nownote"}}
   </form></details>
 <details><summary>Import a certificate</summary>
   <form method="post" action="{{$here}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -124,6 +130,7 @@
     <label>Private key (PEM text), only with this gateway's certificate<textarea name="key_pem" rows="4" spellcheck="false"></textarea></label>
     <p class="hint">The gateway keeps the key and does not show it again.</p>
     <div class="actions"><button type="submit" name="action" value="import">Import</button></div>
+    {{template "nownote"}}
   </form></details>
 {{end}}
 {{end}}

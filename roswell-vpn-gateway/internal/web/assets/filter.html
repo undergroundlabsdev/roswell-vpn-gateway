@@ -1,29 +1,9 @@
 {{template "top" .}}
-<div class="pagehead"><div class="titles"><h1>Packet filter</h1>
-  <p class="lead">What can reach the gateway itself. The gateway does not filter traffic through the tunnels.</p></div></div>
+<div class="pagehead"><div class="titles"><h1>Active Filter Rules</h1>
+  <p class="lead">The rules of the packet filter that are in force now, with their counters. They say what can reach the gateway itself. The gateway does not filter traffic through the tunnels. To change who can reach the web interface and SSH, go to Management, <a href="/management/admin-networks">Admin Networks</a>.</p></div></div>
 {{template "notes" .}}
+{{template "diagtabs" .}}
 {{with .Filter}}
-<div class="card">
-  <h2><svg class="icon"><use href="#i-lock"/></svg>Admin networks</h2>
-  <p class="muted">The networks that can reach the web interface and SSH on the management interface.
-    If this is empty, all addresses that can reach the management interface can connect.</p>
-  <form method="post" action="/filter">
-    <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <label for="networks">Networks, one per line</label>
-    <textarea id="networks" name="networks" rows="4" spellcheck="false" autocapitalize="none" autocomplete="off"{{if not $.CanWrite}} readonly{{end}}>{{.Networks}}</textarea>
-    <p class="hint">You are connected from <code>{{.Client}}</code>.</p>
-    {{if .ClientOutside}}<p class="note warn" role="alert"><strong>Your own address is not in these networks.</strong>
-      If you commit this, you cannot confirm the change from your location. Then the gateway undoes the change after 5 minutes.</p>{{end}}
-    {{if .Changed}}<p class="note warn">These networks are not active yet. Active now: {{if .Running}}<code>{{.Running}}</code>{{else}}any address{{end}}.</p>{{end}}
-    {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
-  </form>
-  <details><summary>What a commit does here</summary>
-    <p>The change takes effect immediately, as a trial. Then each page asks you to confirm that you can still reach the gateway.
-      If nobody confirms in 5 minutes, the gateway automatically goes back to the networks that it had before.
-      Thus a mistake here cannot lock you out for more than 5 minutes.</p></details>
-</div>
-
-<h2>Active rules</h2>
 {{if .Message}}<p class="note bad">{{.Message}}</p>{{end}}
 {{range .Chains}}
 <div class="card flush">

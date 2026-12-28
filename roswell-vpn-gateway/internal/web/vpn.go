@@ -102,9 +102,24 @@ type vpnTunnel struct {
 	ID            uint32   `json:"id"`
 	VirtualRouter string   `json:"virtual_router"`
 	Addresses     []string `json:"addresses"`
-	Comment       string   `json:"comment"`
-	Tags          []string `json:"tags"`
-	UsedBy        string   `json:"used_by"`
+	// MTU (D389): 0 is the default. MTUTyped is what the form held when
+	// that was no number, so that the form comes back with it.
+	MTU      int      `json:"mtu"`
+	MTUTyped string   `json:"-"`
+	Comment  string   `json:"comment"`
+	Tags     []string `json:"tags"`
+	UsedBy   string   `json:"used_by"`
+}
+
+// MTUText is the MTU as the form's field shows it: empty for the default.
+func (t vpnTunnel) MTUText() string {
+	switch {
+	case t.MTUTyped != "":
+		return t.MTUTyped
+	case t.MTU == 0:
+		return ""
+	}
+	return strconv.Itoa(t.MTU)
 }
 
 type vpnData struct {
@@ -578,6 +593,16 @@ func (s *Server) tunnels(w http.ResponseWriter, r *http.Request) {
 	var err error
 	edit := vpnTunnel{VirtualRouter: strings.TrimSpace(r.PostFormValue("virtual_router")), Addresses: listField(r, "addresses", true),
 		Comment: strings.TrimSpace(r.PostFormValue("comment")), Tags: tagsOf(r.PostForm)}
+	// The MTU (D389): empty is the default. What is no number is said
+	// before anything is sent.
+	badMTU := false
+	if typed := strings.TrimSpace(r.PostFormValue("mtu")); typed != "" {
+		if n, err := strconv.Atoi(typed); err == nil && n >= 0 {
+			edit.MTU = n
+		} else {
+			edit.MTUTyped, badMTU = typed, true
+		}
+	}
 	action, tab := r.PostFormValue("action"), tunTab(r.PostFormValue("tab"))
 	// Another tab, without the script: the form as it was typed.
 	if t, ok := strings.CutPrefix(action, "tab-"); ok {
@@ -594,11 +619,15 @@ func (s *Server) tunnels(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusOK, "tunneledit.html", p)
 		return
 	}
-	if action == "delete" {
+	switch {
+	case action == "delete":
 		status, err = s.API.Do("DELETE", path, tok, nil, &ans)
-	} else {
+	case badMTU:
+		status, tab = http.StatusOK, "advanced"
+		ans.Problems = []string{"The MTU must be a number, from 1280 to 9216. Leave the field empty for the default."}
+	default:
 		status, err = s.API.Do("PUT", path, tok, map[string]any{
-			"virtual_router": edit.VirtualRouter, "addresses": edit.Addresses, "comment": edit.Comment, "tags": edit.Tags}, &ans)
+			"virtual_router": edit.VirtualRouter, "addresses": edit.Addresses, "mtu": edit.MTU, "comment": edit.Comment, "tags": edit.Tags}, &ans)
 	}
 	if err == nil && status == http.StatusOK && len(ans.Problems) == 0 {
 		http.Redirect(w, r, "/interfaces/tunnel?done=saved", http.StatusSeeOther)
@@ -659,7 +688,7 @@ func (s *Server) tunnelEditPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func tunTab(t string) string {
-	if t == "tags" {
+	if t == "tags" || t == "advanced" {
 		return t
 	}
 	return "ip"

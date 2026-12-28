@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -37,6 +38,10 @@ type Time interface {
 	// ApplyTime gives chrony the time servers, and returns what it did, in
 	// words. It changes nothing when chrony has them already.
 	ApplyTime(ctx context.Context, t TimeSync) ([]string, error)
+	// ApplyTimeZone makes zone the system's time zone (D389), and reports
+	// whether that changed it. zone is a name of the time zone database
+	// that the system has.
+	ApplyTimeZone(ctx context.Context, zone string) (bool, error)
 }
 
 const (
@@ -197,4 +202,61 @@ func (l *Linux) ForgetSetupTimeChoice() error {
 		return err
 	}
 	return nil
+}
+
+// ApplyTimeZone implements Time: /etc/localtime becomes a link to the
+// zone's file, put in place in one step, and /etc/timezone, where the
+// system has that file, holds the name. It asks no other program: systemd reads the link by
+// itself, and so do the gateway's own programs (package localzone).
+func (l *Linux) ApplyTimeZone(_ context.Context, zone string) (bool, error) {
+	if zone == l.TimeZone() {
+		if _, err := os.Readlink(l.path(filepath.Join("etc", "localtime"))); err == nil {
+			return false, nil
+		}
+	}
+	// A name that leads out of the zone files is no zone, whoever calls.
+	if zone == "" || strings.HasPrefix(zone, "/") || strings.Contains(zone, "..") {
+		return false, fmt.Errorf("%q is not the name of a time zone", zone)
+	}
+	file := filepath.Join("/usr/share/zoneinfo", zone)
+	if st, err := os.Stat(l.path(file)); err != nil || !st.Mode().IsRegular() {
+		return false, fmt.Errorf("this system does not have the time zone %s", zone)
+	}
+	link := l.path(filepath.Join("etc", "localtime"))
+	next := link + ".roswell"
+	_ = os.Remove(next)
+	if err := os.Symlink(file, next); err != nil {
+		return false, err
+	}
+	if err := os.Rename(next, link); err != nil {
+		_ = os.Remove(next)
+		return false, err
+	}
+	// The file with the name, where the system keeps one (Debian 13 does
+	// not): it must not say another zone than the link.
+	name := l.path(filepath.Join("etc", "timezone"))
+	if _, err := os.Stat(name); err == nil {
+		_ = os.WriteFile(name, []byte(zone+"\n"), 0o644)
+	}
+	return true, nil
+}
+
+// ZoneNames lists the time zones that the system has, UTC first, from its
+// time zone files. It asks no other program, so the gateway's own daemon
+// can call it from inside its confinement.
+func (l *Linux) ZoneNames() []string {
+	root := l.path(filepath.Join("usr", "share", "zoneinfo"))
+	var zones []string
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		if strings.Contains(rel, "/") && !strings.HasPrefix(rel, "posix/") && !strings.HasPrefix(rel, "right/") && !strings.HasPrefix(rel, "Etc/") {
+			zones = append(zones, rel)
+		}
+		return nil
+	})
+	sort.Strings(zones)
+	return append([]string{"UTC"}, zones...)
 }

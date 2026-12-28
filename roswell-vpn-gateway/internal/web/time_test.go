@@ -19,7 +19,7 @@ func TestTimeServersTab(t *testing.T) {
 
 	// Nothing set: ntp.org is the choice, the three fields are empty.
 	body := b.do("GET", "/management/time", nil, "").Body.String()
-	for _, want := range []string{`<a href="/management/time" aria-current="page">Time Servers</a>`,
+	for _, want := range []string{`<a href="/management/time" aria-current="page">Date and Time</a>`,
 		`<input type="radio" name="time" value="default" checked`, `ntp.org (pool.ntp.org)`,
 		`<input type="radio" name="time" value="servers"`, `<input type="radio" name="time" value="off"`,
 		`<label for="time1">Primary time server</label>`, `<input id="time1" name="time_server" type="text" value=""`,

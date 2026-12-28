@@ -16,6 +16,7 @@ import (
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/engine"
 	"roswell-vpn-gateway/internal/identity"
+	"roswell-vpn-gateway/internal/localzone"
 	"roswell-vpn-gateway/internal/model"
 	"roswell-vpn-gateway/internal/osupdate"
 )
@@ -434,7 +435,7 @@ func (e daemonUpd) peer() (*osupdate.Peer, bool, bool) {
 // updateLoop looks at the run and the schedule every 30 seconds.
 func (d *daemon) updateLoop() {
 	e := daemonUpd{d}
-	d.osup.tick(e, time.Now())
+	d.osup.tick(e, localzone.Now())
 	t := time.NewTicker(updateEvery)
 	defer t.Stop()
 	for {
@@ -443,7 +444,7 @@ func (d *daemon) updateLoop() {
 			return
 		case <-t.C:
 		}
-		d.osup.tick(e, time.Now())
+		d.osup.tick(e, localzone.Now())
 	}
 }
 
@@ -456,7 +457,7 @@ func (d *daemon) updateRuns() bool {
 
 // updatesInfo is the whole of the updates: the counts and the runs.
 func (d *daemon) updatesInfo() *control.Updates {
-	st := d.osup.status(daemonUpd{d}, time.Now())
+	st := d.osup.status(daemonUpd{d}, localzone.Now())
 	if c := d.updates.get(); c != nil {
 		st.Checked, st.Total, st.Security, st.Packages, st.Reboot, st.Problem = c.Checked, c.Total, c.Security, c.Packages, c.Reboot, c.Problem
 	}
@@ -519,7 +520,7 @@ func (d *daemon) opUpdates(req control.Request) control.Response {
 		if !superuserOrRoot(req) {
 			return fail("only a superuser can install updates")
 		}
-		_, err := d.osup.install(e, time.Now(), committer(req))
+		_, err := d.osup.install(e, localzone.Now(), committer(req))
 		log.Print(auditLine(req, "install the updates of the operating system: "+auditOutcome(errResp(err))))
 		if err != nil {
 			return fail("%v", err)

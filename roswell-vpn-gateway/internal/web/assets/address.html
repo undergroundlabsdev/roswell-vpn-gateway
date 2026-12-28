@@ -17,7 +17,7 @@
 </div>
 
 {{if $.CanWrite}}
-<details id="form"{{if or (not .New) .FormAddr.Name .FormAddr.Value}} open{{end}}><summary>{{if .New}}Add an address{{else}}Change {{.FormAddr.Name}}{{end}}</summary>
+<details id="form"{{if or (not .New) .FormAddr.Name .FormAddr.Value}} open{{end}}><summary class="addbutton">{{if .New}}Add Address{{else}}Change {{.FormAddr.Name}}{{end}}</summary>
   <form method="post" action="/objects/addresses" autocomplete="off" class="card">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="new" value="{{if .New}}1{{end}}">
     <div class="grid">
@@ -32,6 +32,7 @@
     <div class="actions"><button type="submit" name="action" value="save">Save</button>
       {{if not .New}}<a class="button quiet" href="/objects/addresses">Cancel</a>
       <button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
+    {{template "savenote"}}
   </form></details>
 {{end}}
 {{end}}

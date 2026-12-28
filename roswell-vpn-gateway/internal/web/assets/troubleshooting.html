@@ -1,3 +1,15 @@
+{{define "diagtabs"}}
+<nav class="tabs" aria-label="Tools">
+  <a href="/troubleshooting/ping"{{if eq .Tab "ping"}} aria-current="page"{{end}}>Ping</a>
+  <a href="/troubleshooting/traceroute"{{if eq .Tab "traceroute"}} aria-current="page"{{end}}>Traceroute</a>
+  <a href="/troubleshooting/arp"{{if eq .Tab "arp"}} aria-current="page"{{end}}>ARP Table</a>
+  <a href="/troubleshooting/route"{{if eq .Tab "route"}} aria-current="page"{{end}}>Route Lookup</a>
+  <a href="/troubleshooting/counters"{{if eq .Tab "counters"}} aria-current="page"{{end}}>Interface Counters</a>
+  <a href="/logs/ike">IKE Log</a>
+  <a href="/troubleshooting/capture"{{if eq .Tab "capture"}} aria-current="page"{{end}}>Packet Capture</a>
+  <a href="/filter"{{if eq .Tab "filter-rules"}} aria-current="page"{{end}}>Active Filter Rules</a>
+</nav>
+{{end}}
 {{define "diag-from"}}
     <label for="inst">Routing Instance</label>
     <div class="row narrow"><select id="inst" name="instance" data-noseg>{{$cur := .Instance}}{{range .Instances}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
@@ -20,15 +32,7 @@
 <div class="pagehead"><div class="titles"><h1>Troubleshooting</h1>
   <p class="lead">The tools run on {{with .Diag}}<strong>{{.Gateway}}</strong>{{end}}{{if gt (len .Over.Members) 1}}, the gateway that you selected in the Gateway bar above{{end}}.</p></div></div>
 {{template "notes" .}}
-<nav class="tabs" aria-label="Tools">
-  <a href="/troubleshooting/ping"{{if eq .Tab "ping"}} aria-current="page"{{end}}>Ping</a>
-  <a href="/troubleshooting/traceroute"{{if eq .Tab "traceroute"}} aria-current="page"{{end}}>Traceroute</a>
-  <a href="/troubleshooting/arp"{{if eq .Tab "arp"}} aria-current="page"{{end}}>ARP Table</a>
-  <a href="/troubleshooting/route"{{if eq .Tab "route"}} aria-current="page"{{end}}>Route Lookup</a>
-  <a href="/troubleshooting/counters"{{if eq .Tab "counters"}} aria-current="page"{{end}}>Interface Counters</a>
-  <a href="/troubleshooting/ike-log"{{if eq .Tab "ike-log"}} aria-current="page"{{end}}>IKE Log</a>
-  <a href="/troubleshooting/capture"{{if eq .Tab "capture"}} aria-current="page"{{end}}>Packet Capture</a>
-</nav>
+{{template "diagtabs" .}}
 {{with .Diag}}{{$d := .}}
 {{if eq $.Tab "ping"}}
 {{if .CanAct}}<form method="post" action="/troubleshooting/ping" autocomplete="off">
@@ -134,35 +138,6 @@
   {{else}}<div class="empty"><strong>No interface.</strong></div>{{end}}
 </div>
 <p class="muted small">These are the counters of the kernel since the gateway started. To read them again, reload the page. A tunnel or loopback interface that operates correctly has the state UNKNOWN, because it has no link to report.</p>
-{{end}}
-{{end}}
-
-{{if eq $.Tab "ike-log"}}
-<form method="get" action="/troubleshooting/ike-log" autocomplete="off">
-  <fieldset>
-    <label for="vpn">VPN Connection</label>
-    <div class="row narrow"><select id="vpn" name="vpn" data-noseg>{{$cur := .VPN}}{{range .VPNs}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></div>
-    <label for="show">Show</label>
-    <div class="row narrow"><select id="show" name="show" data-seg>
-      <option value="vpn"{{if not .All}} selected{{end}}>This VPN Connection</option>
-      <option value="all"{{if .All}} selected{{end}}>Whole Outside Interface</option>
-    </select></div>
-    <p class="hint">One IKE daemon serves every VPN Connection of an Outside interface.</p>
-    <label for="contains">Contains</label>
-    <input class="narrow" id="contains" name="contains" type="text" spellcheck="false" autocapitalize="none" value="{{.Contains}}">
-    <p class="hint">The log shows only the lines that contain this text.</p>
-    <label for="lines">Lines</label>
-    <input class="narrow" id="lines" name="lines" type="text" inputmode="numeric" value="{{.Lines}}">
-    <p class="hint">The number of lines to show, from the end of the log. The range is 1 to {{.MaxLines}}.</p>
-  </fieldset>
-  <div class="actions"><button type="submit">Show</button></div>
-</form>
-{{if .Ran}}
-<div class="card">
-  <h2>Log</h2>
-  <p class="muted small">{{.Result.Command}}, since it started. The oldest line is first.</p>
-  {{if .Result.Output}}<pre class="box">{{.Result.Output}}</pre>{{else}}<div class="empty"><strong>The log has no line.</strong></div>{{end}}
-</div>
 {{end}}
 {{end}}
 

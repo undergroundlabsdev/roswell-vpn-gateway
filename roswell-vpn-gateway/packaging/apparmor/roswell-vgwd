@@ -93,6 +93,14 @@ profile roswell-vgwd /usr/sbin/vgwd flags=(attach_disconnected) {
   /etc/chrony/sources.d/roswell-setup.sources w,
   /run/chrony/ r,
   /run/chrony/** rw,
+  # The time zone (D389): the system's link to the zone's file, which is
+  # put in place in one step, and the file with the name, where the system
+  # keeps one. The zones that the system has are listed from their files.
+  /etc/localtime rw,
+  /etc/localtime.roswell rw,
+  /etc/timezone rw,
+  /usr/share/zoneinfo/ r,
+  /usr/share/zoneinfo/** r,
 
   # The rest of the system's settings, read only. Never the password
   # database (vtysh asks PAM, whose helper has a profile of its own).

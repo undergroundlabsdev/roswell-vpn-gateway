@@ -79,7 +79,7 @@
     <div class="row narrow"><select id="weekday" name="weekday" data-noseg>{{$d := .Backups.Weekday}}{{range .Weekdays}}<option{{if eq . $d}} selected{{end}}>{{.}}</option>{{end}}</select></div>
     <label for="time">At</label>
     <input class="narrow" id="time" name="time" type="text" placeholder="02:00" value="{{.Backups.Time}}">
-    <p class="hint">Use HH:MM in the time of the gateway. If the gateway is off at that time, it makes the backup when it is on again. If a backup fails, the gateway tries again every 30 minutes.</p>
+    <p class="hint">Use HH:MM in the time zone of the gateway{{zoneNow $.Over.Other}}. If the gateway is off at that time, it makes the backup when it is on again. If a backup fails, the gateway tries again every 30 minutes.</p>
   </div>
   </div>
   <div data-subpanel="encryption"{{if ne $sub "encryption"}} hidden{{end}}>
@@ -92,7 +92,7 @@
   </div>
   <div class="card">
     <h2>Confirm</h2>
-    <label for="password">Password of your account</label>
+    <label for="password">Your password</label>
     <input class="narrow" id="password" name="password" type="password" autocomplete="current-password">
     <p class="hint">The gateway asks for your password when you change the server, its key, the user, the directory or the passphrase. It also asks for it when you click Back up now. A backup contains all keys of the gateway.</p>
   </div>

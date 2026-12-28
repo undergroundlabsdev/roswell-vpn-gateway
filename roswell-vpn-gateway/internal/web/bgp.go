@@ -141,6 +141,11 @@ func (s *Server) bgpPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Tab, p.Sub = bgpTab(q.Get("tab")), subTab(q.Get("sub"))
+	// A Virtual Router with no BGP yet opens on the settings, where the
+	// Local AS is: BGP does not run without it (D390).
+	if p.BGPNew && q.Get("tab") == "" {
+		p.Tab = "settings"
+	}
 	if p.Tab == "networks" {
 		// Network has its own parts (D256): what is announced, the
 		// aggregates, and the routing daemon's detail of the routes.
@@ -269,6 +274,7 @@ func peerRead(r *http.Request, form *peerForm) {
 	form.Multihop = num(f("multihop"))
 	form.Passive, form.GracefulRestart, form.LocalAS = f("passive") != "", f("graceful_restart"), uint32(las)
 	form.Options = optRead(r, bgpopt.ScopePeer, "o.", nil)
+	form.BFD, form.Options = readBFD(r, form.Options)
 	form.IPv4 = optRead(r, bgpopt.ScopePeerAF, "v4.", nil)
 	form.IPv6 = optRead(r, bgpopt.ScopePeerAF, "v6.", nil)
 }

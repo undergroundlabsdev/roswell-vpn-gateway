@@ -14,7 +14,7 @@
 </div>
 
 {{if $.CanWrite}}
-<details id="form"{{if or (not .New) .FormTag.Name}} open{{end}}><summary>{{if .New}}Add a tag{{else}}Change {{.FormTag.Name}}{{end}}</summary>
+<details id="form"{{if or (not .New) .FormTag.Name}} open{{end}}><summary class="addbutton">{{if .New}}Add Tag{{else}}Change {{.FormTag.Name}}{{end}}</summary>
   <form method="post" action="/objects/tags" autocomplete="off" class="card">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="new" value="{{if .New}}1{{end}}">
     <div class="grid">
@@ -28,6 +28,7 @@
       {{if not .New}}<a class="button quiet" href="/objects/tags">Cancel</a>
       <button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
     {{if not .New}}<p class="hint">When you delete a tag, the gateway removes it from all items that have it. Nothing else changes.</p>{{end}}
+    {{template "savenote"}}
   </form></details>
 {{end}}
 {{end}}

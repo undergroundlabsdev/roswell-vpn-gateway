@@ -152,6 +152,13 @@ func TestMaintenanceUpdatesTab(t *testing.T) {
 			t.Errorf("the cluster part lacks %q", want)
 		}
 	}
+	// D388: the old kernels that a run removed.
+	m.state["run"] = map[string]any{"id": 3, "trigger": "schedule", "kind": "security", "asked": 1766480000, "start": 1766480010, "end": 1766480090, "phase": "done",
+		"installed": []string{"linux-image-6.12.122+deb13-amd64 (new) 6.12.122-1"}, "removed": []string{"linux-image-6.12.107+deb13-amd64", "linux-image-6.12.116+deb13-amd64"}}
+	body = b.do("GET", "/maintenance/updates", nil, "").Body.String()
+	if !strings.Contains(body, "<th>Removed (old kernels)</th><td><code>linux-image-6.12.107&#43;deb13-amd64</code><br><code>linux-image-6.12.116&#43;deb13-amd64</code><br></td>") {
+		t.Errorf("the run does not show the kernels that it removed:\n%s", body[strings.Index(body, "<th>State</th>"):])
+	}
 }
 
 // System, Maintenance, Restart and Shut Down (D374): a superuser, a

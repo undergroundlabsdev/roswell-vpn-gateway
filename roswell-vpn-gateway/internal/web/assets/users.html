@@ -4,7 +4,7 @@
 {{if not .NoAccess}}{{template "userstabs" .}}{{end}}
 {{if .NoAccess}}
 <div class="card"><div class="empty"><strong>Only a superuser can manage the accounts.</strong>
-  Your own password and theme are on <a href="/settings">Your Settings</a>.</div></div>
+  Your password and your theme are on <a href="/settings">Your Settings</a>.</div></div>
 {{else}}
 {{template "notes" .}}
 {{if .SSHProblem}}<p class="note bad" role="alert">At this time, nobody can log in over SSH with these keys: {{.SSHProblem}}. Run that command as root (with sudo) on the console of the gateway.</p>{{end}}
@@ -25,17 +25,18 @@
     </tbody>
   </table></div>
 </div>
-<details><summary>Add a user</summary>
+<details><summary class="addbutton">Add User</summary>
 <form method="post" action="/users" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="grid">
     <div><label>Name<input name="name" type="text" spellcheck="false" autocapitalize="none" required></label></div>
     <div><label>Role<select name="role">{{range .Roles}}<option>{{.}}</option>{{end}}</select></label></div>
     <div><label>Password of the account<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
-    <div><label>Your own password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
+    <div><label>Your password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
   </div>
   <p class="hint">superuser: all tasks, accounts included · admin: configure and commit · operator and read-only: see, but not change · auditor: logs only.
     At the first login, the account sets up its second factor. An admin of LDAP, RADIUS or TACACS+ is shown in the list after the first login. The server gives the password and the role. To change the password of an account, select its name.</p>
   <div class="actions"><button type="submit" name="action" value="create">Add account</button></div>
+  {{template "nownote"}}
 </form></details>
 <details><summary>Allow a name at a RADIUS or TACACS+ server</summary>
 <form method="post" action="/users" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -44,6 +45,7 @@
   <label for="allow-password">Your password</label>
   <input class="narrow" id="allow-password" name="own_password" type="password" autocomplete="current-password" required>
   <div class="actions"><button type="submit" name="action" value="allow">Allow</button></div>
+  {{template "nownote"}}
 </form></details>
 {{end}}
 {{end}}

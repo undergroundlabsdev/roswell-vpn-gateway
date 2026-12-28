@@ -121,6 +121,8 @@ type Run struct {
 	Note string `json:"note,omitempty"`
 	// Installed: "name old -> new", or "name (new) version".
 	Installed []string `json:"installed,omitempty"`
+	// Removed: the packages of old kernels that the run removed (D388).
+	Removed []string `json:"removed,omitempty"`
 	// Output: the last lines of apt's output.
 	Output []string `json:"output,omitempty"`
 	// RestartNecessary: after the run, a restart of the gateway is

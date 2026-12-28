@@ -33,6 +33,23 @@ negotiated again). Record the release's directory again in the same commit.
 
 ## What is here
 
+- `1.14.0`: the configuration of `1.13.2` with the keys that 1.13.2 and
+  1.14.0 added: a time zone on each gateway (`time_zone`, D389; the
+  expected time file has it), OSPF on gw1 that is passive by default with
+  one interface that is not (`passive: false`, D389) and that redistributes
+  the kernel's routes (D389), and a route map rule with
+  `set_large_communities_mode: add` (D390), which gives the routing daemon
+  what `set_large_communities_additive: true` gave it. The output differs
+  from that of `1.13.2` only in gw1's OSPF, as the configuration does. 1.14.0
+  changes pages, commands and words (D390 to D393), and nothing that a
+  commit gives the operating system: the directories before are as they
+  were.
+- `1.13.2`: the configuration of `1.13.1`, and its output is 1.13.1's to
+  the letter. 1.13.2 has fixes (D388: an update removes the old kernels
+  and empties the package cache; D389: the faults of function that the
+  structure review found); no IKE daemon and no routing daemon restarts at
+  the upgrade. The configuration does not use the keys that D389 added
+  (`time_zone`, `passive: false`): the next release's does.
 - `1.13.1`: the configuration of `1.13.0`, and its output is 1.13.0's to
   the letter. 1.13.1 has only fixes (D386); no IKE daemon and no routing
   daemon restarts at the upgrade.

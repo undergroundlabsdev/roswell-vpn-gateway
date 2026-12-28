@@ -153,6 +153,27 @@ func (s *Server) clusterPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// To leave the cluster, and to keep the data of one member where the
+	// two differ, cannot be undone: they ask first (D391).
+	if action == "leave" || action == "resolve" {
+		ask := confirmAsk{Path: "/cluster", Back: "/cluster", Action: r.PostFormValue("action"), Title: "Leave the cluster", Box: "Leave the cluster", Button: "Leave the cluster",
+			Text: "This gateway forgets the other member and gets a new cluster CA. Thus it does not trust anything that the other member has. To make a cluster again, you must establish it again. You cannot undo this."}
+		if action == "resolve" {
+			ask.Title, ask.Box, ask.Button = "Keep the data of this gateway", "Replace the data of the other member", "Keep this gateway's data"
+			ask.Text = "The data of this gateway replaces the data of the other member, where the two are different."
+			if keep == "theirs" {
+				ask.Title, ask.Box, ask.Button = "Keep the data of the other member", "Replace the data of this gateway", "Keep the other member's data"
+				ask.Text = "The data of the other member replaces the data of this gateway, where the two are different."
+			}
+			ask.Text += " A configuration that is replaced stays as an earlier revision. Certificates and accounts that are replaced do not stay."
+		}
+		if !sure(r, &p, ask) {
+			p.Cluster = s.loadCluster(tok, &p)
+			s.clusterTab(tok, &p, r)
+			s.render(w, http.StatusOK, "cluster.html", p)
+			return
+		}
+	}
 	// The password is sent on as typed: spaces in it count.
 	var ans apiError
 	status, err := s.API.Do("POST", "/api/v1/cluster", tok, map[string]string{

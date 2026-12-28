@@ -3,6 +3,7 @@
   <h1>{{.Title}}</h1>
   <p class="lead">An admin account of the gateway: its role, its password, its two-step login and its SSH keys.</p></div></div>
 {{template "notes" .}}
+{{template "confirmcard" .}}
 {{with .Person}}{{$me := eq .Name $.User}}
 {{with $.Again}}{{if .Action}}<form method="post" action="/users/edit?name={{.Name}}" autocomplete="off" class="card"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="role" value="{{.Role}}">
   <h2>{{.What}}</h2>
@@ -10,6 +11,7 @@
   <input class="narrow" id="again-password" name="own_password" type="password" autocomplete="current-password" required autofocus>
   <p class="hint">Type the password of your account again. Only a password can change who can log in. A session alone cannot.</p>
   <div class="actions"><button type="submit" name="action" value="{{.Action}}">{{if eq .Action "role"}}Set the role{{else}}Reset two-step login{{end}}</button> <a class="button quiet" href="/users/edit?name={{.Name}}">Cancel</a></div>
+  {{template "nownote"}}
 </form>{{end}}{{end}}
 
 {{$sub := $.Sub}}{{if ne $sub "keys"}}{{$sub = "general"}}{{end}}
@@ -47,11 +49,12 @@
   <fieldset><legend>Password</legend>
     <div class="grid">
       <div><label>New password of the account<input name="password" type="password" autocomplete="new-password" minlength="12" required></label></div>
-      <div><label>Your own password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
+      <div><label>Your password<input name="own_password" type="password" autocomplete="current-password" required></label></div>
     </div>
     <p class="hint">The password must have at least 12 characters. When you set a password, the refused logins of the account stop and the sessions of the account stop.
       After five failed logins to an account from one address, the gateway refuses more logins to that account from that address for 15 minutes. If failed logins come from more than one address, logins from addresses that the account did not use in the last 30 days must also wait. The maximum wait is 30 minutes. No account is locked for all persons.</p>
     <div class="actions"><button type="submit" name="action" value="password">Set password</button></div>
+    {{template "nownote"}}
   </fieldset></form>{{end}}
 
 <form method="post" action="/users/edit?name={{.Name}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -59,6 +62,7 @@
     <p class="hint">Reset two-step login if the person does not have the second factor any more. At the next login, the account sets up a new second factor. The gateway then asks for your password.
       The gateway identifies an LDAP admin by the entry in the directory. Another name of the same entry uses the same account. If the directory was replaced, reset two-step login. Then the account belongs to the entry that logs in next.</p>
     <div class="actions"><button class="quiet" type="submit" name="action" value="reset-mfa">Reset two-step login</button></div>
+    {{template "nownote"}}
   </fieldset></form>
 
 {{if $me}}<fieldset><legend>Delete</legend>
@@ -67,6 +71,7 @@
   <fieldset><legend>Delete</legend>
     <p class="hint">The account and its SSH keys are removed. Its sessions and its open SSH sessions stop.</p>
     <div class="actions"><button class="danger" type="submit" name="action" value="delete">Delete the account</button></div>
+    {{template "nownote"}}
   </fieldset></form>{{end}}
 </div>
 
@@ -98,6 +103,7 @@
   <input class="narrow" id="key-password" name="password" type="password" autocomplete="current-password" required>
   <p class="hint">Type the password of your account again. A key gives access that continues after this session stops.</p>
   <div class="actions"><button type="submit" name="action" value="add">Add key</button></div>
+  {{template "nownote"}}
 </form></details>
 <p class="hint">When you remove a key, the open SSH sessions of the account stop. If the account is deleted or is not a superuser after a change, it loses its keys. The gateway does not use keys in the home folder of a superuser on the gateway (~/.ssh).</p>
 {{else}}

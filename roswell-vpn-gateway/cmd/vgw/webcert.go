@@ -49,7 +49,7 @@ func webWords(w *config.WebCertificates) (string, string) {
 }
 
 func webCertCmd(args []string) int {
-	bad := func() int { fmt.Fprint(os.Stderr, usage); return 2 }
+	bad := func() int { fmt.Fprint(os.Stderr, mistake(append([]string{"web", "certificate"}, args...))); return 2 }
 	switch {
 	case len(args) == 0:
 		run, rc := webView("running")

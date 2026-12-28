@@ -56,7 +56,13 @@ func largeSet(s Set, _ namer) []string {
 	if !s.Has("set_large_communities") {
 		return nil
 	}
-	return []string{words("set large-community", s.Str("set_large_communities"), flag(s, "set_large_communities_additive", "additive"))}
+	// Added, or in place of the route's (D390): the one setting, or without
+	// it the yes of the form of before.
+	additive := ""
+	if mode := s.Str("set_large_communities_mode"); mode == "add" || mode == "" && s.Bool("set_large_communities_additive") {
+		additive = "additive"
+	}
+	return []string{words("set large-community", s.Str("set_large_communities"), additive)}
 }
 
 func aggregator(s Set, _ namer) []string {
@@ -123,7 +129,10 @@ func init() {
 		yes("set_community_none", "Remove All Communities", "set community none", "").both().bgp(),
 		ref("set_comm_list_delete", "Remove the Communities of a List", RefCommunity, "set comm-list %s delete", "none", "").both().bgp(),
 		text("set_large_communities", "Large Communities", "", "none", "Each one is three numbers, for example 65001:100:1. Put spaces between them.").by(largeSet).both().bgp().words(),
-		yes("set_large_communities_additive", "Add to the Large Communities", "", "If not set, they replace the large communities of the route.").when("set_large_communities").bgp(),
+		pick("set_large_communities_mode", "Large Communities of the Route", []Choice{{"add", "Add to them"}, {"replace", "Replace them"}}, "",
+			"Add: the route keeps the large communities that it carries and gets these too. Replace, or not set: the route carries only these.").when("set_large_communities").bgp(),
+		// The form of before D390: read, converted by the configuration, not offered.
+		yes("set_large_communities_additive", "Add to the Large Communities", "", "").when("set_large_communities").bgp().hidden(),
 		ref("set_large_comm_list_delete", "Remove the Large Communities of a List", RefLargeCommunity, "set large-comm-list %s delete", "none", "").both().bgp(),
 		text("set_extcommunity_rt", "Extended Communities: Route Target", "set extcommunity rt %s", "none", "For example 65001:100. Put spaces between them.").both().bgp().words(),
 		text("set_extcommunity_soo", "Extended Community: Site of Origin", "set extcommunity soo %s", "none", "").both().bgp(),

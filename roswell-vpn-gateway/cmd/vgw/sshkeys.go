@@ -162,7 +162,7 @@ func keyCheck(wait time.Duration, out io.Writer) int {
 var keyCheckWait = time.Minute
 
 func adminKey(a []string) int {
-	bad := func() int { fmt.Fprint(os.Stderr, usage); return 2 }
+	bad := func() int { fmt.Fprint(os.Stderr, mistake(append([]string{"admin", "key"}, a...))); return 2 }
 	accounts := func() ([]sshAccount, int) {
 		m, rc := local(map[string]string{"op": "list"})
 		if m == nil {

@@ -59,7 +59,9 @@ func init() {
 		pick("abr_type", "ABR Type", []Choice{{"cisco", "Cisco"}, {"ibm", "IBM"}, {"shortcut", "Shortcut"}, {"standard", "Standard"}}, "ospf abr-type %s", "How an area border router operates when it has no backbone link."),
 		yes("rfc1583", "RFC 1583 Compatibility", "compatible rfc1583", "Selects external routes with the method of older routers."),
 		num("default_metric", "Default Metric of Redistributed Routes", 0, 16777214, "default-metric %d", "20", ""),
-		yes("passive_default", "Passive by Default", "passive-interface default", "Each interface is passive if its own setting does not change this."),
+		// OSPFv3 has no such line in the routing daemon: there, each
+		// interface gets its own line (package frrrender, D393).
+		yes("passive_default", "Passive by Default", "passive-interface default", "Each interface is passive if its own setting does not change this.").v6lines(func(Set, func(string, string) string) []string { return nil }),
 		yes("opaque_lsa", "Opaque LSA Capability", "capability opaque", ""),
 		yes("flood_reduction", "Flood Reduction", "flood-reduction", "Unchanged LSAs are not refreshed (RFC 4136)."),
 	)
@@ -143,7 +145,8 @@ func init() {
 		tri("mtu_ignore", "MTU Ignore", "mtu-ignore", "Default: on for a Tunnel Interface, off for other interfaces.").both(),
 		yes("prefix_suppression", "Prefix Suppression", "prefix-suppression", "The network of the interface is not advertised (RFC 6860)."),
 		tri("capability_opaque", "Opaque LSA Capability", "capability opaque", ""),
-		ref("bfd_profile", "BFD Profile", RefBFD, "bfd profile %s", "default timers", "Used when BFD is enabled.").both(),
+		// On the page, the profile is a choice of the one field BFD (D393).
+		ref("bfd_profile", "BFD Profile", RefBFD, "bfd profile %s", "default timers", "").both().hidden(),
 		ref("neighbor_filter", "Neighbor Filter (Prefix List)", RefPrefixList, "neighbor-filter %s", "none", "Only neighbors with an address in the prefix list are accepted."),
 	)
 	add(ScopeOSPFIf, "timers", "Additional Timers",

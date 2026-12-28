@@ -27,7 +27,8 @@
     <p class="hint">For TLS only: the name that the certificate of the server must have. If the field is empty, the gateway uses the address.</p>
   </div>
   {{end}}
-  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

@@ -8,6 +8,14 @@
 <form method="post" action="/management/time" autocomplete="off">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   {{if .TimeFromSetup}}<input type="hidden" name="from_setup" value="1">{{end}}
+  <fieldset><legend>Time zone</legend>
+    <label for="tz">Time zone</label>
+    <div class="row narrow"><select id="tz" name="time_zone" data-noseg{{if not $.CanWrite}} disabled{{end}}>
+      {{$cur := .TimeZoneChoice}}<option value=""{{if eq $cur ""}} selected{{end}}>Not set: the gateway keeps its time zone</option>
+      {{range .TimeZones}}<option{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}
+    </select></div>
+    <p class="hint">The schedules of the updates and the backups use this time zone, and the pages show times in it.{{if and .Now .Now.TimeZone}} The time zone of the gateway is now {{.Now.TimeZone}}.{{end}}</p>
+  </fieldset>
   <fieldset class="bare"><legend>Time servers</legend>
     <div class="checks">
       <label class="check"><input type="radio" name="time" value="default"{{if eq .TimeChoice "default"}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>ntp.org (pool.ntp.org)</strong><br><span class="muted small">The gateway uses the public time servers of the NTP Pool Project. This is the default. The gateway must have access to the internet.</span></span></label>
@@ -25,7 +33,7 @@
     <p class="hint">For each server, type an IP address or a full host name, for example <code>ntp.example.com</code>. The gateway uses these fields only if you select These time servers. To use a host name, the gateway must have a DNS server.</p>
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit. In a cluster, each gateway has its own time servers.</p>{{end}}
+  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit. In a cluster, each gateway has its own time zone and its own time servers.</p>{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

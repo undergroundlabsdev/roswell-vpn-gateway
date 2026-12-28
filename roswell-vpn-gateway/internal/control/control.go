@@ -967,6 +967,10 @@ type SystemNow struct {
 	TimeFollows   string   `json:"time_follows"`
 	TimeSources   int      `json:"time_sources"`
 	TimeFromSetup []string `json:"time_from_setup,omitempty"`
+	// The time zone that the system has now, and the zones that it knows
+	// (D389).
+	TimeZone  string   `json:"time_zone"`
+	TimeZones []string `json:"time_zones,omitempty"`
 }
 
 // SystemRoute is a static route of the management side.

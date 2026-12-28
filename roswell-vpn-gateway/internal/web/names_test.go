@@ -165,21 +165,19 @@ func TestOverviewForANOC(t *testing.T) {
 	// The order: down, connecting, phase 1 only, partly up, up, standby, disabled.
 	last := -1
 	for _, name := range []string{"d-down", "f-connecting", "e-p1", "c-partial", "a-up", "g-standby", "b-disabled"} {
-		i := strings.Index(page, "<strong>"+name+"</strong></td>")
-		if i < 0 {
-			i = strings.Index(page, "<strong>"+name+"</strong> ")
-		}
+		// The name is a link to the VPN Connection (D390).
+		i := strings.Index(page, "<strong>"+name+"</strong></a>")
 		if i < 0 || i < last {
 			t.Errorf("%s is not in its place (at %d, after %d)", name, i, last)
 		}
 		last = i
 	}
 	for name, mark := range map[string]string{"d-down": "attn bad", "f-connecting": "attn bad", "e-p1": "attn warn", "c-partial": "attn warn"} {
-		if !regexp.MustCompile(`<tr data-find="[^"]*" class="` + mark + `"><td><strong>` + name + `</strong>`).MatchString(page) {
+		if !regexp.MustCompile(`<tr data-find="[^"]*" class="` + mark + `"><td><a href="/vpn/edit\?name=` + name + `"><strong>` + name + `</strong>`).MatchString(page) {
 			t.Errorf("%s has no mark %q", name, mark)
 		}
 	}
-	if strings.Contains(page, `class="attn bad"><td><strong>a-up`) || strings.Contains(page, `class="attn warn"><td><strong>a-up`) {
+	if strings.Contains(page, `class="attn bad"><td><a href="/vpn/edit?name=a-up">`) || strings.Contains(page, `class="attn warn"><td><a href="/vpn/edit?name=a-up">`) {
 		t.Error("a VPN Connection that is up has a mark")
 	}
 	// All up: a quiet strip.

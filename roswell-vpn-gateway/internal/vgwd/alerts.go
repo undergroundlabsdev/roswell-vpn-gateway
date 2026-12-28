@@ -17,6 +17,7 @@ import (
 	"roswell-vpn-gateway/internal/config"
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/engine"
+	"roswell-vpn-gateway/internal/localzone"
 	"roswell-vpn-gateway/internal/pkistore"
 	"roswell-vpn-gateway/internal/watch"
 )
@@ -74,7 +75,7 @@ func (o outage) span() string {
 }
 
 // when writes a time for an alert's text, in the gateway's time zone.
-func when(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05 MST") }
+func when(t time.Time) string { return localzone.In(t).Format("2006-01-02 15:04:05 MST") }
 
 // downFor says how long something was down, in words.
 func downFor(d time.Duration) string {
@@ -223,10 +224,10 @@ func expiryAlerts(host string, list []control.Expiry, shared bool, now time.Time
 		a := alerts.Alert{Event: config.AlertExpiry, Gateway: host, Object: what, Time: now}
 		if e.Expired {
 			a.State = alerts.StateExpired
-			a.Text = "The " + what + " expired on " + e.At.Local().Format("2006-01-02") + ". Renew or replace it (Certificates)."
+			a.Text = "The " + what + " expired on " + localzone.In(e.At).Format("2006-01-02") + ". Renew or replace it (Certificates)."
 		} else {
 			a.State = alerts.StateExpires
-			a.Text = fmt.Sprintf("The %s expires on %s, in %d days. Renew or replace it before then (Certificates).", what, e.At.Local().Format("2006-01-02"), int(e.At.Sub(now).Hours()/24))
+			a.Text = fmt.Sprintf("The %s expires on %s, in %d days. Renew or replace it before then (Certificates).", what, localzone.In(e.At).Format("2006-01-02"), int(e.At.Sub(now).Hours()/24))
 		}
 		out = append(out, a)
 	}

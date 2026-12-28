@@ -53,7 +53,7 @@ var placeholderKinds = map[string]complete.Kind{
 	"request.pem": complete.Files, "crl file": complete.Files, "FILE": complete.Files,
 	"label": kLabel, "device": kDevice, "number": complete.Free, "address": complete.Free,
 	"id": kRevision, "common name": complete.Free, "cn": complete.Free, "a,b,...": complete.Free,
-	"ca": kCA, "serial": kSerial, "trusted ca": kTrusted, "fingerprint": complete.Free,
+	"ca": kCA, "serial": kSerial, "trusted ca": kTrusted, "fingerprint": complete.Free, "uuid": complete.Free, "role": complete.Free,
 	"VR-nn": kVR, "neighbor": kNeighbor, "VR-nn|OUT-nnnn": kTable,
 	"NAME": kInstance, "ADDRESS": complete.Free, "ADDRESS|NAME": complete.Free, "N": complete.Free,
 	"key": complete.Free, "TEXT": complete.Free, "VPN": kVPN, "OUT-nnnn": kOutside, "LABEL": kIface,
@@ -64,7 +64,7 @@ var placeholderKinds = map[string]complete.Kind{
 var nameKinds = map[string]complete.Kind{
 	"pki cert show": kCert, "pki cert delete": kCert, "pki peer delete": kPeer,
 	"pki ca delete": kCA, "pki trust delete": kTrusted, "web certificate set": kCert,
-	"admin password": kAccount, "admin reset-mfa": kAccount, "admin delete": kAccount,
+	"admin password": kAccount, "admin reset-mfa": kAccount, "admin delete": kAccount, "admin role": kAccount,
 	"admin key list": kAccount, "admin key add": kAccount, "admin key delete": kAccount,
 }
 
@@ -80,9 +80,10 @@ func kindOf(path []string, ph string) (complete.Kind, bool) {
 // troubleshooting tools each take --other as well, which their part of
 // the text says in words.
 func commandTree() (*complete.Node, error) {
-	before, after, _ := strings.Cut(usage, diagUsage)
-	root, err := complete.ParseUsage(before+after, "vgw ", kindOf)
-	diag, err2 := complete.ParseUsage(diagUsage, "vgw ", kindOf)
+	// The tools and the logs are two parts of the text (D392).
+	rest := strings.Replace(strings.Replace(usage, diagUsage, "", 1), logUsage, "", 1)
+	root, err := complete.ParseUsage(rest, "vgw ", kindOf)
+	diag, err2 := complete.ParseUsage(diagUsage+logUsage, "vgw ", kindOf)
 	diag.AddOption(complete.Option{Name: "--other"})
 	root.Merge(diag)
 	return root, errors.Join(err, err2)

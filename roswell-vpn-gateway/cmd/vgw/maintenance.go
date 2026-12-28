@@ -41,7 +41,7 @@ func updateCmd(args []string) int {
 	}
 	yes, ok := yesFlag(args)
 	if !ok {
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, mistake(append([]string{"update"}, args...)))
 		return 2
 	}
 	if !yes {
@@ -80,12 +80,12 @@ func updateQuestion(u *control.Updates) string {
 // systemCmd is "vgw system restart|shutdown [--yes]".
 func systemCmd(args []string) int {
 	if len(args) == 0 || (args[0] != "restart" && args[0] != "shutdown") {
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, mistake(append([]string{"system"}, args...)))
 		return 2
 	}
 	yes, ok := yesFlag(args[1:])
 	if !ok {
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, mistake(append([]string{"system"}, args...)))
 		return 2
 	}
 	if !yes {
@@ -163,6 +163,12 @@ func showUpdates() int {
 		if len(r.Installed) > 0 {
 			fmt.Printf("Installed:               %d package(s)\n", len(r.Installed))
 			for _, p := range r.Installed {
+				fmt.Println("                         " + plain.Line(p))
+			}
+		}
+		if len(r.Removed) > 0 {
+			fmt.Printf("Removed:                 %d package(s) of old kernels\n", len(r.Removed))
+			for _, p := range r.Removed {
 				fmt.Println("                         " + plain.Line(p))
 			}
 		}

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // System is one gateway's own management settings (D174): its host name,
@@ -39,6 +40,10 @@ type System struct {
 	TimeServers []string `yaml:"time_servers,omitempty"`
 	// NoTimeServers: the gateway uses no time server at all (D372).
 	NoTimeServers bool `yaml:"no_time_servers,omitempty"`
+	// TimeZone is the gateway's time zone (D389), a name of the time zone
+	// database such as Europe/London or UTC. None: the zone stays as the
+	// system has it, which is what the setup wizard set.
+	TimeZone string `yaml:"time_zone,omitempty"`
 	// Ports are the addresses of further management interfaces, by their
 	// label (Mgmt-02, …; D177).
 	Ports []SystemPort `yaml:"ports,omitempty"`
@@ -96,7 +101,7 @@ type SystemRoute struct {
 
 // Empty reports whether nothing is set.
 func (s *System) Empty() bool {
-	return s == nil || s.Hostname == "" && s.Domain == "" && !s.NoDomain && !s.NoTimeServers &&
+	return s == nil || s.Hostname == "" && s.Domain == "" && !s.NoDomain && !s.NoTimeServers && s.TimeZone == "" &&
 		len(s.Addresses)+len(s.Gateways)+len(s.StaticRoutes)+len(s.DNSServers)+len(s.DNSSearch)+len(s.TimeServers)+len(s.Ports)+len(s.Services) == 0
 }
 
@@ -323,6 +328,9 @@ func (c *Config) validateSystem(ps *problems) {
 		}
 		seenTime[t] = true
 	}
+	if s.TimeZone != "" && !ValidTimeZone(s.TimeZone) {
+		ps.add(where, "time zone %q is not a name of the time zone database. Use a name such as Europe/London, America/New_York or UTC", s.TimeZone)
+	}
 	if len(s.DNSSearch) > 6 {
 		ps.add(where, "the gateway uses a maximum of six search domains")
 	}
@@ -355,4 +363,20 @@ func isBroadcast(p netip.Prefix) bool {
 		}
 	}
 	return true
+}
+
+// ValidTimeZone reports whether zone is a time zone that this system knows
+// by that name (D389): a name of the time zone database, as the setup
+// wizard lists them. "Local" is the system's own and names no zone.
+func ValidTimeZone(zone string) bool {
+	if zone == "" || zone == "Local" || len(zone) > 64 || strings.TrimSpace(zone) != zone {
+		return false
+	}
+	for _, r := range zone {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '/' || r == '_' || r == '-' || r == '+') {
+			return false
+		}
+	}
+	_, err := time.LoadLocation(zone)
+	return err == nil
 }

@@ -12,6 +12,7 @@ import (
 	"roswell-vpn-gateway/internal/confirm"
 	"roswell-vpn-gateway/internal/control"
 	"roswell-vpn-gateway/internal/localstate"
+	"roswell-vpn-gateway/internal/localzone"
 	"roswell-vpn-gateway/internal/trial"
 )
 
@@ -95,8 +96,8 @@ func (d *daemon) commit(st *localstate.State, req control.Request) control.Respo
 		resp.ConfirmSeconds = int(trial.Timeout.Seconds())
 		resp.Report = append(resp.Report, fmt.Sprintf(
 			"The admin networks or the management addresses and routes changed. Before %s, open a new connection and CONFIRM that you can still reach the gateway. If you do not, the gateway undoes the change.",
-			m.Deadline.Local().Format("15:04:05")))
-		log.Printf("the commit changed the admin networks and is undone at %s unless it is confirmed", m.Deadline.Local().Format("15:04:05"))
+			localzone.In(m.Deadline).Format("15:04:05")))
+		log.Printf("the commit changed the admin networks and is undone at %s unless it is confirmed", localzone.In(m.Deadline).Format("15:04:05"))
 	}
 	return resp
 }

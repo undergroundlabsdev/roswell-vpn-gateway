@@ -1,6 +1,6 @@
 {{template "top" .}}
 {{with .Net}}
-<div class="pagehead"><div class="titles">
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/interfaces">Ethernet Interfaces</a> ›</p>
   <h1>{{if .Port}}Interface {{.Port}}{{else if .New}}{{if .Form.Label}}Set up {{.Form.Label}}{{else}}Add a VLAN interface{{end}}{{else}}Interface {{.Form.Label}}{{end}}</h1>
   <p class="lead">{{if .IsOutside}}An Outside interface is where VPNs end. It is the only interface in its own routing instance.
     {{else if .Form.Label}}An Inside interface faces the networks behind this gateway. It belongs to a Virtual Router.
@@ -82,7 +82,8 @@
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete">Delete</button>
     {{else if and .PortParent (not .Form.Label)}}<button class="danger right" type="submit" name="action" value="delete-vlan" formnovalidate>Delete VLAN</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>
+  {{template "savenote"}}
+  {{if and .New .PortParent (not .Form.Label)}}<p class="muted small">Delete VLAN occurs immediately. It is not part of a commit.</p>{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

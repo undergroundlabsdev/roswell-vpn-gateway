@@ -435,17 +435,17 @@ func TestBGP(t *testing.T) {
 		t.Fatalf("a good BGP configuration is refused: %v", ps)
 	}
 	for change, want := range map[string]string{
-		"asn: 65001|asn: 0":                                     "Give the AS number of this gateway",
+		"asn: 65001|asn: 0":                                     "Set Local AS (1 to 4294967295)",
 		"router_id: 10.255.0.1|router_id: one":                  "must have the format of an IPv4 address",
 		"networks: [10.201.20.0/24]|networks: [10.201.20.5/24]": "Did you mean 10.201.20.0/24?",
 		"[connected, static]|[connected, rip]":                  "redistribute accepts connected, static, ospf, kernel and local",
-		"remote_as: 64512, bfd|remote_as: 0, bfd":               "give the AS of the neighbor",
+		"remote_as: 64512, bfd|remote_as: 0, bfd":               "set Remote AS (1 to 4294967295) or Remote AS Type",
 		// D63: BGP over a Tunnel Interface needs a tunnel IP.
 		"addresses: [169.254.1.1/30, \"fd00:ffff:1::1/64\"]|addresses: []": "For BGP, a Tunnel Interface must have a tunnel IP",
 		"address: 169.254.1.2,|address: 169.254.1.1,":                      "is an address of this gateway on TUN-0001",
 		"address: 169.254.1.2,|address: 169.254.9.2,":                      "is not in a network of an interface of this Virtual Router",
 		"update_source: LO-0001|update_source: LO-0009":                    "is not an interface of this Virtual Router",
-		"keepalive: 10, hold: 30|keepalive: 20, hold: 30":                  "at least three times the keepalive",
+		"keepalive: 10, hold: 30|keepalive: 20, hold: 30":                  "at least three times Keepalive",
 		"keepalive: 10, hold: 30|keepalive: 10":                            "together, or set neither of them",
 		"password: s3cret-md5|password: \"two words\"":                     "no spaces",
 		"address_families: [ipv6]|address_families: [ipx]":                 "the address family must be ipv4 or ipv6",
@@ -755,7 +755,7 @@ func TestOSPF(t *testing.T) {
 	}
 	for change, want := range map[string]string{
 		"router_id: 10.255.0.1|router_id: x":                             "must have the format of an IPv4 address",
-		"[connected, bgp]|[connected, rip]":                              "redistribute accepts connected, static and bgp",
+		"[connected, bgp]|[connected, rip]":                              "redistribute accepts connected, static, bgp and kernel",
 		"area: \"0\", address_families|area: backbone, address_families": "must be a number or a dotted number",
 		"area: 0.0.0.10|area: 0.0.0.300":                                 "must be a number or a dotted number",
 		// OSPF for IPv4 needs an IPv4 address on the interface.
@@ -857,7 +857,7 @@ func TestPrefixListsAndRouteMaps(t *testing.T) {
 		"le: 64|le: 129":                                          "the longest length must be from 33 to 128",
 		"action: deny, prefix|action: drop, prefix":               "the action must be permit or deny",
 		"match_prefix_list: BRANCH|match_prefix_list: OTHER":      "there is no prefix list \"OTHER\"",
-		"- {action: deny}|- {action: deny, set_metric: 5}":        "cannot also change them",
+		"- {action: deny}|- {action: deny, set_metric: 5}":        "a Deny rule cannot have settings on the Set tab",
 		"[65001, 65001]|[0]":                                      "must be 1 to 4294967295",
 		"route_map_in: FROM-PEER|route_map_in: NONE":              "there is no route map \"NONE\"",
 		"{static: TO-PEER}|{static: GONE}":                        "there is no route map \"GONE\" (named for static routes)",
@@ -1019,9 +1019,9 @@ func TestOSPFAreas(t *testing.T) {
 		t.Fatalf("good areas are refused: %v", ps)
 	}
 	for change, want := range map[string]string{
-		`{area: "1", type: stub, no_summary: true}|{area: "0", type: stub}`:       "area 0 is the backbone and cannot be a stub area",
-		`{area: "1", type: stub, no_summary: true}|{area: "1", type: transit}`:    "the type of area must be stub or nssa",
-		`{area: "1", type: stub, no_summary: true}|{area: "1", no_summary: true}`: "only a stub or NSSA area can keep out the routes of the other areas",
+		`{area: "1", type: stub, no_summary: true}|{area: "0", type: stub}`:       "area 0 is the backbone. It cannot have the Type Stub or NSSA",
+		`{area: "1", type: stub, no_summary: true}|{area: "1", type: transit}`:    "the Type must be Normal, Stub or NSSA",
+		`{area: "1", type: stub, no_summary: true}|{area: "1", no_summary: true}`: "Totally stubby and Totally NSSA (no_summary) are only for an area of the Type Stub or NSSA",
 		`{area: "1", type: stub, no_summary: true}|{area: "1"}`:                   "nothing is set for this area",
 		`{area: "1", type: stub, no_summary: true}|{area: "7", type: nssa}`:       "no interface of this Virtual Router is in this area",
 		`{area: "1", type: stub, no_summary: true}|{area: one, type: stub}`:       "the area must be a number or a dotted number",
@@ -1091,7 +1091,7 @@ tunnel_interfaces:
 		`match_community: "65001:100"|match_community: "65001"`:                                 "is not a community",
 		`set_communities: ["65001:200", no-export]|set_communities: [export]`:                   "is not a community",
 		`{set_communities: ["65001:1"], replace_communities: true}|{replace_communities: true}`: "it gives no community to put in their place",
-		`{action: deny, match_through_as: 65009}|{action: deny, set_communities: ["1:1"]}`:      "cannot also change them",
+		`{action: deny, match_through_as: 65009}|{action: deny, set_communities: ["1:1"]}`:      "a Deny rule cannot have settings on the Set tab",
 		// OSPF would drop the match and accept every route: refused at commit
 		`{static: PLAIN}|{static: BY-MARK}`: "Only BGP knows these properties of a route. OSPF cannot announce routes through this route map",
 	} {

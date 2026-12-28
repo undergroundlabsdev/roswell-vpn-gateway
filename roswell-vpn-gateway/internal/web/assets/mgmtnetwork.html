@@ -5,9 +5,10 @@
 {{with .System}}
 <nav class="tabs" aria-label="Parts of Management">
   <a href="/management/names"{{if eq $.Tab "names"}} aria-current="page"{{end}}>Host Name and DNS</a>
-  <a href="/management/time"{{if eq $.Tab "time"}} aria-current="page"{{end}}>Time Servers</a>
+  <a href="/management/time"{{if eq $.Tab "time"}} aria-current="page"{{end}}>Date and Time</a>
   <a href="/management/interface"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces{{if .Ifaces}} <span class="count">{{len .Ifaces}}</span>{{end}}</a>
   <a href="/management/address"{{if eq $.Tab "address"}} aria-current="page"{{end}}>IP Address</a>
+  <a href="/management/admin-networks"{{if eq $.Tab "admin"}} aria-current="page"{{end}}>Admin Networks</a>
   <a href="/management/routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes{{if .HasRoutes}} <span class="count">{{.RouteCount}}</span>{{end}}</a>
   <a href="/management/snmp"{{if eq $.Tab "snmp"}} aria-current="page"{{end}}>SNMP</a>
   <a href="/management/lldp"{{if eq $.Tab "lldp"}} aria-current="page"{{end}}>LLDP</a>
@@ -45,11 +46,11 @@
           <td>{{range .Addresses}}<code>{{.}}</code><br>{{else}}<span class="muted">none</span>{{end}}</td>
         </tr>{{end}}
       </tbody></table></div>
-    {{if $.CanWrite}}<div class="actions pad"><button type="submit">Save</button></div>{{end}}
+    {{if $.CanWrite}}<div class="actions pad"><button type="submit">Apply</button></div>{{end}}
   </div>
-  <details><summary>What Save does</summary>
-    <p>An interface that you select joins the management network immediately. After you give it an address on the IP Address tab, the web interface and SSH also answer on it.
-      An interface that you clear leaves the management network immediately. It becomes an unused interface again. You cannot clear the first management interface. Thus you cannot lose your connection to the gateway on this page.</p></details>
+  {{template "nownote"}}
+  <p class="muted small">An interface that you select joins the management network immediately. After you give it an address on the IP Address tab, the web interface and SSH also answer on it.
+    An interface that you clear leaves the management network immediately. It becomes an unused interface again. You cannot clear the first management interface. Thus you cannot lose your connection to the gateway on this page.</p>
 </form>
 {{end}}
 {{end}}
@@ -81,10 +82,11 @@
     <label class="check"><input type="checkbox" name="service" value="ssh"{{if .SSH}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>SSH</strong>: the command line</span></label>
     <label class="check"><input type="checkbox" name="service" value="ping"{{if .Ping}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Ping</strong>: answers reachability tests</span></label>
     <label class="check"><input type="checkbox" name="service" value="snmp"{{if .SNMP}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>SNMP</strong>: monitoring, after you enable it on the <a href="/management/snmp">SNMP</a> tab</span></label>
-    <p class="hint">You set which hosts can connect on the <a href="/filter">Packet filter</a> page, under Admin networks. At least one management interface must keep HTTPS or SSH.</p>
+    <p class="hint">You set which hosts can connect on the tab <a href="/management/admin-networks">Admin Networks</a>. At least one management interface must keep HTTPS or SSH.</p>
   </fieldset>
   </div>
-  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button> <a class="button quiet" href="/management/address">Cancel</a></div>{{end}}
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button> <a class="button quiet" href="/management/address">Cancel</a></div>
+  {{template "savenote"}}{{end}}
 </form>
 {{else}}
 <div class="card flush">
@@ -131,6 +133,7 @@
     <p class="hint pad">To remove a route, make its line empty. The gateway of a route must be in the network of a management address. Write an IPv6 network with its prefix length, for example <code>2001:db8:20::/48</code>. The gateway then does not use the mask.</p>
     {{if $.CanWrite}}<div class="actions pad"><button type="submit">Save</button></div>{{end}}
   </div>
+  {{if $.CanWrite}}{{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{end}}

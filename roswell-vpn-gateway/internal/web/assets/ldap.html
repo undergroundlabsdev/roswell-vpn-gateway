@@ -38,7 +38,7 @@
       <option value="starttls"{{if eq $l.Security "starttls"}} selected{{end}}>StartTLS</option></select></div>
     <label for="trusted_ca">Trusted CA</label>
     <select id="trusted_ca" name="trusted_ca">
-      <option value=""{{if not $l.TrustedCA}} selected{{end}}>Operating system's certificate authorities</option>
+      <option value=""{{if not $l.TrustedCA}} selected{{end}}>The CAs of the operating system</option>
       {{range .TrustedCAs}}<option value="{{.}}"{{if eq . $l.TrustedCA}} selected{{end}}>{{.}}</option>{{end}}</select>
     <p class="hint">The CA that signed the certificates of the servers. The gateway always verifies the certificate. While a CA of this gateway is selected here, only a superuser can sign or issue certificates with it. Do not select a CA that admins used before to sign certificates.</p>
   </fieldset></div>

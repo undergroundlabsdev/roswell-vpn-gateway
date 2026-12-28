@@ -27,6 +27,7 @@
     <label class="check"><input type="checkbox" name="family_ipv6" value="1"{{if .HasFamily "ipv6"}} checked{{end}}><span>OSPFv3 (IPv6)</span></label>
     <label for="cost">Cost</label>
     <input class="narrow" id="cost" name="cost" type="text" inputmode="numeric" placeholder="from the speed" value="{{if .Cost}}{{.Cost}}{{end}}">
+    <p class="hint">If this is empty, OSPF calculates the cost from the speed of the interface. Range: 1 to 65535.</p>
     <label for="net">Network Type</label>
     <div class="row narrow"><select id="net" name="network">
       <option value=""{{if eq .Network ""}} selected{{end}}>Default</option>
@@ -34,8 +35,20 @@
       <option value="point-to-point"{{if eq .Network "point-to-point"}} selected{{end}}>Point-to-point</option>
     </select></div>
     <p class="hint">The default is point-to-point on a Tunnel Interface and broadcast on Ethernet.</p>
-    <label class="check"><input type="checkbox" name="passive" value="1"{{if .Passive}} checked{{end}}><span>Passive: advertise the network, form no adjacency</span></label>
-    <label class="check"><input type="checkbox" name="bfd" value="1"{{if .BFD}} checked{{end}}><span><strong>BFD</strong>: sub-second failure detection</span></label>
+    <label for="passive">Passive</label>
+    <div class="row narrow"><select id="passive" name="passive">
+      <option value=""{{if eq .PassiveChoice ""}} selected{{end}}>Default</option>
+      <option value="passive"{{if eq .PassiveChoice "passive"}} selected{{end}}>Passive</option>
+      <option value="active"{{if eq .PassiveChoice "active"}} selected{{end}}>Active</option>
+    </select></div>
+    <p class="hint">Passive: OSPF advertises the network of the interface and forms no adjacency on it. Active: OSPF forms adjacencies on it. Default: the interface is active, unless Passive by Default is set in the settings of OSPF.</p>
+    <label for="bfd">BFD</label>
+    <div class="row narrow"><select id="bfd" name="bfd_choice" data-noseg>{{$b := .BFDChoice}}
+      <option value="off"{{if eq $b "off"}} selected{{end}}>Off</option>
+      <option value="on"{{if eq $b "on"}} selected{{end}}>On, with the default timers</option>
+      {{range $.Net.BFDProfiles}}<option value="profile:{{.Name}}"{{if eq $b (printf "profile:%s" .Name)}} selected{{end}}>On, with the BFD profile {{.Name}}</option>{{end}}
+    </select></div>
+    <p class="hint"><strong>BFD</strong>: finds a failure of the path to the neighbor in the detection time of the BFD profile (default: 300 ms x 3). The neighbor must also run BFD. To make a profile, go to Routing Profiles, <a href="/routing-profiles/bfd-profiles">BFD Profiles</a>.</p>
   </fieldset>
 {{opts "ospf-if" "general" .Options "o." "" $.Net $vr}}
   </div>
@@ -46,7 +59,7 @@
     <input class="narrow" id="hello" name="hello" type="text" inputmode="numeric" placeholder="10" value="{{if .Hello}}{{.Hello}}{{end}}">
     <label for="dead">Dead Interval</label>
     <input class="narrow" id="dead" name="dead" type="text" inputmode="numeric" placeholder="40" value="{{if .Dead}}{{.Dead}}{{end}}">
-    <p class="hint">Give the two values or no value.</p>
+    <p class="hint">Give the two values or no value. The dead interval must be at least two times the hello interval. Range: 1 to 65535.</p>
   </fieldset>
 {{opts "ospf-if" "timers" .Options "o." "" $.Net $vr}}
   </div>
@@ -58,6 +71,7 @@
     <p class="hint">If there is no key, OSPF does not authenticate the neighbors. The two routers on a link must use the same key, key ID and algorithm.</p>
     <label for="kid">Key ID</label>
     <input class="narrow" id="kid" name="key_id" type="text" inputmode="numeric" placeholder="1" value="{{if .KeyID}}{{.KeyID}}{{end}}">
+    <p class="hint">The routers on the link must use the same key ID. Range: 1 to 255.</p>
     <label for="alg">Algorithm</label>
     <div class="row narrow"><select id="alg" name="algorithm">
       <option value="hmac-sha-256"{{if ne .Algorithm "md5"}} selected{{end}}>HMAC-SHA-256</option>
@@ -73,7 +87,7 @@
     <a class="button quiet" href="/routing/ospf?vr={{$vr}}">Cancel</a>
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

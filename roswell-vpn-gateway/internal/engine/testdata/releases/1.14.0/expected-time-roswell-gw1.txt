@@ -1,0 +1,7 @@
+==== time servers (chrony) ====
+# Written by the Roswell VPN Gateway (vgwd) from the configuration: Management, Time Servers.
+# Do not change this file. vgwd writes it again at each commit (D372).
+server 172.31.10.123 iburst
+server ntp.lab.example.net iburst
+==== time zone ====
+America/New_York

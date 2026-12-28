@@ -73,6 +73,18 @@ func (o *netOSPF) tidy() {
 // HasFamily reports whether the interface speaks a version of OSPF.
 func (o netOSPFIface) HasFamily(f string) bool { return has(o.Families, f) }
 
+// PassiveChoice is the interface's own setting as the form's list has it:
+// passive, active, or empty for the instance's default (D389).
+func (o netOSPFIface) PassiveChoice() string {
+	switch {
+	case o.Passive == nil:
+		return ""
+	case *o.Passive:
+		return "passive"
+	}
+	return "active"
+}
+
 // Kind is the kind of an area as the choice on its page has it.
 func (a netOSPFArea) Kind() string {
 	switch {
@@ -273,7 +285,17 @@ func (s *Server) ospfIfPost(w http.ResponseWriter, r *http.Request) {
 			form.Families = append(form.Families, fam)
 		}
 	}
-	form.Cost, form.Passive, form.Network, form.BFD = num(f("cost")), f("passive") != "", f("network"), f("bfd") != ""
+	form.Cost, form.Network, form.BFD = num(f("cost")), f("network"), f("bfd") != ""
+	// Passive, Active, or neither: then the instance decides (D389).
+	form.Passive, form.IsPassive = nil, false
+	switch f("passive") {
+	case "passive":
+		yes := true
+		form.Passive = &yes
+	case "active":
+		no := false
+		form.Passive = &no
+	}
 	form.Hello, form.Dead = num(f("hello")), num(f("dead"))
 	// A key typed replaces the one there is; the box left empty keeps it,
 	// unless it is to be removed.
@@ -287,6 +309,7 @@ func (s *Server) ospfIfPost(w http.ResponseWriter, r *http.Request) {
 		form.KeyID, form.Algorithm = 0, ""
 	}
 	form.Options = optRead(r, bgpopt.ScopeOSPFIf, "o.", nil)
+	form.BFD, form.Options = readBFD(r, form.Options)
 	again := func() {
 		p.OSPFIf, p.Tab = form, tab
 		s.render(w, http.StatusOK, "ospfif.html", p)

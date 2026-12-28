@@ -34,7 +34,7 @@
     <a class="button quiet" href="{{.Path}}s">Cancel</a>
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

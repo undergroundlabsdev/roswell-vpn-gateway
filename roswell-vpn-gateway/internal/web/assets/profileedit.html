@@ -1,7 +1,7 @@
 {{template "top" .}}
 {{with .Prof}}
-<div class="pagehead"><div class="titles">
-  <h1>{{if .New}}New {{else}}{{end}}{{if eq .Kind "ike"}}IKE{{else}}IPSec{{end}} Crypto Profile{{if not .New}} {{if eq .Kind "ike"}}{{.FormIKE.Name}}{{else}}{{.FormIPsec.Name}}{{end}}{{end}}</h1>
+<div class="pagehead"><div class="titles"><p class="crumb"><a href="/objects/{{.Kind}}-crypto">{{if eq .Kind "ike"}}IKE{{else}}IPSec{{end}} Crypto Profiles</a> ›</p>
+  <h1>{{if .New}}Add {{else}}{{end}}{{if eq .Kind "ike"}}IKE{{else}}IPSec{{end}} Crypto Profile{{if not .New}} {{if eq .Kind "ike"}}{{.FormIKE.Name}}{{else}}{{.FormIPsec.Name}}{{end}}{{end}}</h1>
   <p class="lead">{{if .CloneOf}}This is a copy of {{.CloneOf}}. Give it a name. Then change the settings that the peer must have.
     {{else}}Select each choice that this gateway can use. The gateway uses the first selected choice that the peer also offers. Thus the order is the order of preference.{{end}}</p></div></div>
 {{end}}
@@ -56,7 +56,8 @@
   <fieldset><legend>Dead peer detection</legend>
     <label class="check"><input type="checkbox" name="dpd" value="1"{{if $f.DPD}} checked{{end}}> Check that the peer still answers</label>
     <div class="grid">
-      <div><label>Every<input name="dpd_interval" type="text" value="{{$f.DPDInterval}}" spellcheck="false"></label></div>
+      <div><label>Every<input name="dpd_interval" type="text" value="{{$f.DPDInterval}}" spellcheck="false"></label>
+        <p class="hint">The time between two checks that the peer answers. Type the time in this format: 30s, 5m or 1h.</p></div>
       <div><label>When the peer is gone<select name="dpd_action">
         <option value="restart"{{if eq $f.DPDAction "restart"}} selected{{end}}>connect again</option>
         <option value="hold"{{if eq $f.DPDAction "hold"}} selected{{end}}>connect again when there is traffic</option>
@@ -114,9 +115,10 @@
   </fieldset>
   </div>
 {{end}}
-  <div class="actions"><button type="submit" name="action" value="save">Save</button>
+  <div class="actions"><button type="submit" name="action" value="save">{{if .New}}Add{{else}}Save{{end}}</button>
     <a class="button quiet" href="/objects/{{.Kind}}-crypto">Cancel</a>
     {{if not .New}}<button class="danger right" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
+  {{template "savenote"}}
 </form>
 {{end}}
 {{template "bottom" .}}

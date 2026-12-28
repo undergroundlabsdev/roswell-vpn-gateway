@@ -1,3 +1,23 @@
+{{/* When a change takes effect: one of these two sentences is under the buttons of each form (D391). */}}
+{{define "othermember"}}{{range .}}<div class="note info othermember">Different on <strong>{{.Name}}</strong>: {{.Words}}.
+  {{if eq .What "static"}}<span class="muted">Each member has its own static routes. To see them, select {{.Name}} in the Gateway field.</span>{{else}}<span class="muted">Each member has its own {{if eq .What "bgp"}}BGP{{else}}OSPF{{end}} settings. To see them, select {{.Name}} in the Gateway field.</span>{{end}}
+  {{if and .Copy .CanWrite}}<form class="inline" method="post" action="/routing">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="vr" value="{{.VR}}"><input type="hidden" name="what" value="{{.What}}"><input type="hidden" name="from" value="{{.UUID}}">
+    <button class="quiet small" type="submit" name="action" value="copy-routing">Copy the settings and the redistribution from {{.Name}}</button></form>
+  <span class="muted">The copy does not change the router ID, the {{if eq .What "bgp"}}networks and the neighbors{{else}}interfaces{{end}} of this member.</span>{{end}}</div>
+{{end}}{{end}}
+{{define "savenote"}}<p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+{{/* The question before an act that occurs at once and cannot be undone (D391). */}}
+{{define "confirmcard"}}{{with .Confirm}}<form method="post" action="{{.Path}}" class="card" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="asked" value="1">
+  {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+  <h2>{{.Title}}</h2>
+  <p class="note warn">{{.Text}}</p>
+  <label class="check"><input type="checkbox" name="sure" value="1" data-seg-yes><span>{{.Box}}</span></label>
+  <div class="actions"><button class="danger" type="submit" name="action" value="{{.Action}}">{{.Button}}</button> <a class="button quiet" href="{{.Back}}">Cancel</a></div>
+  <p class="muted small gap-top">This occurs immediately. It is not part of a commit.</p>
+</form>{{end}}{{end}}
+{{define "nownote"}}<p class="muted small gap-top">This occurs immediately. It is not part of a commit.</p>{{end}}
 {{define "head"}}<!doctype html>
 <html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
 <head>
@@ -18,6 +38,12 @@
 <aside class="side">
   <div class="brand">Roswell VPN Gateway<small>{{.Over.Hostname}}</small></div>
   <nav aria-label="Sections">
+    {{if eq .Role "auditor"}}{{/* The auditor sees the logs only (SPEC 9): its menu holds what it can use (D389). */}}
+    <div class="group">System</div>
+    <details class="branch" data-menu="monitoring" open><summary><svg class="icon"><use href="#i-clock"/></svg>Monitoring</summary>
+      <a class="leaf" href="/logs"{{if eq .Section "logs"}} aria-current="page"{{end}}>Logs</a>
+    </details>
+    {{else}}
     <a href="/status"{{if eq .Section "status"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-overview"/></svg>Overview</a>
     <div class="group">VPN</div>
     <a href="/vpn"{{if eq .Section "vpn"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-vpn"/></svg>VPN Connections</a>
@@ -61,9 +87,9 @@
       <a class="leaf" href="/management/alerts"{{if eq .Section "alerts"}} aria-current="page"{{end}}>Alerts</a>
       <a class="leaf" href="/changes/history"{{if eq .Section "history"}} aria-current="page"{{end}}>History</a>
     </details>
-    <a href="/filter"{{if eq .Section "filter"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-lock"/></svg>Packet filter</a>
     <a href="/changes"{{if eq .Section "changes"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-edit"/></svg>Changes</a>
     <a href="/config"{{if eq .Section "config"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-config"/></svg>Configuration text</a>
+    {{end}}
   </nav>
   <div class="who">
     <a href="/settings"{{if eq .Section "settings"}} aria-current="page"{{end}}><svg class="icon"><use href="#i-users"/></svg>{{.User}}</a>

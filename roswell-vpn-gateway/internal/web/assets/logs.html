@@ -20,7 +20,7 @@
     <div class="row narrow"><select id="vpn" name="vpn" data-noseg><option value="">All of the IKE daemon</option>{{$v := .VPN}}{{range .VPNs}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select></div>
     <p class="hint">This shows only the lines of one VPN Connection, from the IKE daemon of its Outside interface.</p>
     {{end}}
-    <label for="contains">Containing</label>
+    <label for="contains">Contains</label>
     <input class="narrow" id="contains" name="contains" type="text" value="{{.Contains}}" spellcheck="false" autocapitalize="none" placeholder="any line">
     <label for="lines">Lines</label>
     <input class="narrow" id="lines" name="lines" type="text" inputmode="numeric" value="{{.Lines}}">

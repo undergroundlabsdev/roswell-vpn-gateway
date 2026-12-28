@@ -6,6 +6,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -155,7 +156,7 @@ func (d *diagData) family(v6 bool) []diagNeighbor {
 	return out
 }
 
-var diagTabs = []string{"ping", "traceroute", "arp", "route", "counters", "ike-log", "capture"}
+var diagTabs = []string{"ping", "traceroute", "arp", "route", "counters", "capture"}
 
 func canOperate(role string) bool { return canWrite(role) || role == "operator" }
 
@@ -213,6 +214,22 @@ func diagTab(t string) string {
 }
 
 func (s *Server) diagPage(w http.ResponseWriter, r *http.Request) {
+	// The IKE log has one form, on Monitoring, Logs (D390): the address
+	// of its form of before leads there, with what was asked for.
+	if r.PathValue("tab") == "ike-log" {
+		q, keep := r.URL.Query(), url.Values{}
+		for _, k := range []string{"vpn", "contains", "lines"} {
+			if v := strings.TrimSpace(q.Get(k)); v != "" {
+				keep.Set(k, v)
+			}
+		}
+		to := "/logs/ike"
+		if len(keep) > 0 {
+			to += "?" + keep.Encode()
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+		return
+	}
 	tab := diagTab(r.PathValue("tab"))
 	if tab == "" {
 		http.Redirect(w, r, "/troubleshooting/ping", http.StatusSeeOther)
@@ -241,18 +258,6 @@ func (s *Server) diagPage(w http.ResponseWriter, r *http.Request) {
 		if d.Target != "" {
 			if ans, ok := s.diagCall(tok, "route", map[string]any{"instance": d.Instance, "target": d.Target, "source": d.Source}, &p); ok {
 				d.Ran, d.Result = true, ans.Result
-			}
-		}
-	case "ike-log":
-		d.VPN, d.Contains, d.All = get("vpn"), get("contains"), get("show") == "all"
-		if v := get("lines"); v != "" {
-			d.Lines = v
-		}
-		if d.VPN != "" {
-			if n := diagNumber(&p, d.Lines, "The number of lines"); n >= 0 {
-				if ans, ok := s.diagCall(tok, "ike-log", map[string]any{"vpn": d.VPN, "lines": n, "contains": d.Contains, "all": d.All}, &p); ok {
-					d.Ran, d.Result = true, ans.Result
-				}
 			}
 		}
 	case "capture":

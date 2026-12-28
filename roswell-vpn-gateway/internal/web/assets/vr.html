@@ -1,3 +1,15 @@
+{{/* The bar of a Virtual Router (D391): on its own page, and on the pages of its BGP and OSPF, where that tab is the open one. */}}
+{{define "vrtabs"}}{{$cur := .Tab}}{{if or .BGPForm .BGPStatus}}{{$cur = "bgp"}}{{else if or .OSPFForm .OSPFStatus}}{{$cur = "ospf"}}{{end}}{{with .VR}}
+<nav class="tabs" aria-label="Parts of {{.Name}}">
+  <a href="/routing/vr?name={{.Name}}&amp;tab=general"{{if eq $cur "general"}} aria-current="page"{{end}}>General</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=static"{{if eq $cur "static"}} aria-current="page"{{end}}>Static Routes{{if .StaticRoutes}} <span class="count">{{len .StaticRoutes}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{.Name}}"{{if eq $cur "bgp"}} aria-current="page"{{end}}>BGP{{with .BGP}}{{if .Neighbors}} <span class="count">{{len .Neighbors}}</span>{{end}}{{end}}</a>
+  <a href="/routing/ospf?vr={{.Name}}"{{if eq $cur "ospf"}} aria-current="page"{{end}}>OSPF{{with .OSPF}}{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}{{end}}</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=nat"{{if eq $cur "nat"}} aria-current="page"{{end}}>NAT{{if .TunnelNAT}} <span class="count">{{len .TunnelNAT}}</span>{{end}}</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=routes"{{if eq $cur "routes"}} aria-current="page"{{end}}>Routing Table</a>
+  <a href="/routing/vr?name={{.Name}}&amp;tab=tags"{{if eq $cur "tags"}} aria-current="page"{{end}}>Tags{{if .Tags}} <span class="count">{{len .Tags}}</span>{{end}}</a>
+</nav>
+{{end}}{{end}}
 {{template "top" .}}
 {{with .VR}}
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> ›</p><h1>{{.Name}}</h1>
@@ -5,15 +17,7 @@
 {{end}}
 {{template "notes" .}}
 {{with .VR}}{{$vr := .Name}}{{$v := .}}
-<nav class="tabs" aria-label="Parts of {{.Name}}">
-  <a href="/routing/vr?name={{.Name}}&amp;tab=general"{{if eq $.Tab "general"}} aria-current="page"{{end}}>General</a>
-  <a href="/routing/vr?name={{.Name}}&amp;tab=static"{{if eq $.Tab "static"}} aria-current="page"{{end}}>Static Routes{{if .StaticRoutes}} <span class="count">{{len .StaticRoutes}}</span>{{end}}</a>
-  <a href="/routing/bgp?vr={{.Name}}">BGP{{with .BGP}}{{if .Neighbors}} <span class="count">{{len .Neighbors}}</span>{{end}}{{end}}</a>
-  <a href="/routing/ospf?vr={{.Name}}">OSPF{{with .OSPF}}{{if .Interfaces}} <span class="count">{{len .Interfaces}}</span>{{end}}{{end}}</a>
-  <a href="/routing/vr?name={{.Name}}&amp;tab=nat"{{if eq $.Tab "nat"}} aria-current="page"{{end}}>NAT{{if .TunnelNAT}} <span class="count">{{len .TunnelNAT}}</span>{{end}}</a>
-  <a href="/routing/vr?name={{.Name}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routing Table</a>
-  <a href="/routing/vr?name={{.Name}}&amp;tab=tags"{{if eq $.Tab "tags"}} aria-current="page"{{end}}>Tags{{if .Tags}} <span class="count">{{len .Tags}}</span>{{end}}</a>
-</nav>
+{{template "vrtabs" $}}
 
 {{if eq $.Tab "tags"}}
 <form method="post" action="/routing" autocomplete="off">
@@ -59,32 +63,43 @@
 {{end}}
 
 {{if eq $.Tab "static"}}
+{{template "othermember" ($.OtherMember $.VR "static")}}
 <div class="card flush">
   {{if .StaticRoutes}}<div class="scroll"><table>
-    <thead><tr><th>Destination</th><th>Next hop</th><th>Metric</th><th></th></tr></thead>
+    <thead><tr><th>Destination</th><th>Next hop</th><th>Administrative Distance</th><th>Comment</th><th></th></tr></thead>
     <tbody>
     {{range $i, $r := .StaticRoutes}}
-      <tr><td><code>{{$r.Destination}}</code></td>
+      <tr><td><code>{{$r.Destination}}</code>{{if $v.RouteBackup $i}} <span class="chip plain">backup</span>{{end}}</td>
         <td>{{if eq $r.NextHop "discard"}}discard{{else if eq $r.NextHop "ip"}}<code>{{$r.Gateway}}</code> through {{$r.Interface}}{{else}}through {{$r.Interface}}{{end}}</td>
         <td>{{if $r.Metric}}{{$r.Metric}}{{else}}10{{end}}</td>
-        <td class="act">{{if $.CanWrite}}<form class="inline" method="post" action="/routing">
+        <td>{{$r.Comment}}</td>
+        <td class="act">{{if $.CanWrite}}<a class="button small quiet" href="/routing/vr?name={{$vr}}&amp;tab=static&amp;edit={{$i}}">Edit</a>
+          <form class="inline" method="post" action="/routing">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{$vr}}"><input type="hidden" name="index" value="{{$i}}">
           <button class="quiet small" type="submit" name="action" value="route-delete">Delete</button></form>{{end}}</td></tr>
     {{end}}
     </tbody></table></div>
+  <p class="hint pad">If two routes go to one destination, the gateway uses the route with the lower administrative distance. The other route is the backup: the gateway uses it while the interface of the first route is down.</p>
   {{else}}<div class="empty"><strong>No static route.</strong>Add a static route for each network behind a peer, through the Tunnel Interface of that VPN.</div>{{end}}
-  {{if $.CanWrite}}<div class="empty">
-  <details><summary>Add a route to {{.Name}}</summary>
+  {{if $.CanWrite}}<div class="empty">{{$f := $.RouteForm}}
+  <details{{if $f}} open{{end}}><summary class="addbutton">{{if $f}}Change the route to {{$f.Destination}}{{else}}Add Route{{end}}</summary>
     <form method="post" action="/routing">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="vr" value="{{.Name}}">
+      {{if $f}}<input type="hidden" name="index" value="{{$.RouteIndex}}">{{end}}
       <div class="grid">
-        <div><label>Destination network<input name="destination" type="text" spellcheck="false" required></label></div>
-        <div><label>Send it<select name="next_hop" data-seg><option value="interface">through an interface</option><option value="ip">to a gateway address</option><option value="discard">nowhere (discard)</option></select></label></div>
-        <div><label>Interface<select name="interface"><option value=""></option>{{range .Interfaces}}<option>{{.}}</option>{{end}}</select></label></div>
-        <div><label>Gateway address<input name="gateway" type="text" spellcheck="false" placeholder="only with a gateway"></label></div>
-        <div><label>Metric<input name="metric" type="text" inputmode="numeric"></label></div>
+        <div><label>Destination network<input name="destination" type="text" spellcheck="false" required value="{{if $f}}{{$f.Destination}}{{end}}"></label></div>
+        <div><label>Send it<select name="next_hop" data-seg>
+          <option value="interface"{{if $f}}{{if eq $f.NextHop "interface"}} selected{{end}}{{end}}>through an interface</option>
+          <option value="ip"{{if $f}}{{if eq $f.NextHop "ip"}} selected{{end}}{{end}}>to a gateway address</option>
+          <option value="discard"{{if $f}}{{if eq $f.NextHop "discard"}} selected{{end}}{{end}}>nowhere (discard)</option></select></label></div>
+        <div><label>Interface<select name="interface"><option value=""></option>{{range .Interfaces}}<option{{if $f}}{{if eq . $f.Interface}} selected{{end}}{{end}}>{{.}}</option>{{end}}</select></label></div>
+        <div><label>Gateway address<input name="gateway" type="text" spellcheck="false" placeholder="only with a gateway" value="{{if $f}}{{$f.Gateway}}{{end}}"></label></div>
+        <div><label>Administrative Distance<input name="metric" type="text" inputmode="numeric" placeholder="10" value="{{if $f}}{{if $f.Metric}}{{$f.Metric}}{{end}}{{end}}"></label>
+          <p class="hint">The route with the lower distance wins. The range is 1 to 255. The default is 10.</p></div>
+        <div><label>Comment<input name="comment" type="text" maxlength="120" value="{{if $f}}{{$f.Comment}}{{end}}"></label></div>
       </div>
-      <div class="actions"><button type="submit" name="action" value="route-add">Add route</button></div>
+      <div class="actions"><button type="submit" name="action" value="{{if $f}}route-save{{else}}route-add{{end}}">{{if $f}}Save{{else}}Add route{{end}}</button>{{if $f}} <a class="button quiet" href="/routing/vr?name={{.Name}}&amp;tab=static">Cancel</a>{{end}}</div>
+      {{template "savenote"}}
     </form>
   </details>
   </div>{{end}}

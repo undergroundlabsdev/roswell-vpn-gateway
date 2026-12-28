@@ -16,7 +16,7 @@
     <p class="hint">The passphrase must have at least 12 characters. Nobody can read the file without it. The gateway does not keep the passphrase.</p>
     <label for="xp2">Passphrase Again</label>
     <input class="narrow" id="xp2" name="passphrase2" type="password" autocomplete="new-password">
-    <label for="xpw">Your Password</label>
+    <label for="xpw">Your password</label>
     <input class="narrow" id="xpw" name="password" type="password" autocomplete="current-password">
     <p class="hint">Type the password of your account again. The bundle contains all keys of the gateway. If a directory, a RADIUS server or a TACACS+ server knows your account, type your password from that server.</p>
   </fieldset>
@@ -30,7 +30,7 @@
     <input id="bf" name="file" type="file">
     <label for="ip">Passphrase of the Bundle</label>
     <input class="narrow" id="ip" name="passphrase" type="password" autocomplete="off">
-    <label for="ipw">Your Password</label>
+    <label for="ipw">Your password</label>
     <input class="narrow" id="ipw" name="password" type="password" autocomplete="current-password">
     <label class="check"><input type="checkbox" name="sure" value="1" data-seg-yes><span>Replace This Gateway with the Bundle</span></label>
     <p class="hint">This is necessary only for Import. This gateway takes the identity, configuration, certificates and admin accounts of the gateway that made the bundle. Then the gateway service restarts, and you must log in again with an account from the bundle. The gateway that made the bundle must not run at the same time as this gateway. A member of a cluster cannot import a bundle.</p>

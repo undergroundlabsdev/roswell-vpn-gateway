@@ -30,14 +30,14 @@
     <label for="email_port">Port</label>
     <input class="narrow" id="email_port" name="email_port" type="text" inputmode="numeric" placeholder="587 for STARTTLS, 465 for TLS, 25 otherwise" value="{{if .Port}}{{.Port}}{{end}}"{{if not $.CanWrite}} disabled{{end}}>
     <label for="email_trusted_ca">Trusted CA</label>
-    <div class="row narrow"><select id="email_trusted_ca" name="email_trusted_ca" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">The public CAs</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
-    <p class="hint">Select the CA that issued the certificate of the server. For a public mail service, keep "The public CAs". To add a CA, go to Certificates, Trusted CAs.</p>
+    <div class="row narrow"><select id="email_trusted_ca" name="email_trusted_ca" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">The CAs of the operating system</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <p class="hint">Select the CA that issued the certificate of the server. For a public mail service, keep "The CAs of the operating system". To add a CA, go to Certificates, Trusted CAs.</p>
     <label for="email_user">Login Name</label>
     <input class="narrow" id="email_user" name="email_user" type="text" spellcheck="false" autocapitalize="none" value="{{.User}}"{{if not $.CanWrite}} disabled{{end}}>
     <p class="hint">Optional. If the server asks for a login, type the name of the mail account.</p>
     <label for="email_password">Password</label>
-    <input class="narrow" id="email_password" name="email_password" type="password" autocomplete="new-password" value=""{{if not $.CanWrite}} disabled{{end}}>
-    <p class="hint">{{if $.Alerts.HasPassword}}A password is stored. Leave the field empty to keep it. Type a new one to replace it.{{else}}The password of the mail account.{{end}}</p>
+    <input class="narrow" id="email_password" name="email_password" type="password" autocomplete="new-password" value="" placeholder="{{if $.Alerts.HasPassword}}unchanged. Type a new one to replace it.{{end}}"{{if not $.CanWrite}} disabled{{end}}>
+    <p class="hint">The password of the mail account.</p>
     <label for="email_from">Sender Address</label>
     <input class="narrow" id="email_from" name="email_from" type="email" spellcheck="false" autocapitalize="none" placeholder="gateway@example.com" value="{{.From}}"{{if not $.CanWrite}} disabled{{end}}>
     <p class="hint">The address that the email comes from. Many servers accept only an address of the mail account.</p>
@@ -60,9 +60,9 @@
     <input id="webhook_url" name="webhook_url" type="url" spellcheck="false" autocapitalize="none" placeholder="https://hooks.example.com/roswell" value="{{.URL}}"{{if not $.CanWrite}} disabled{{end}}>
     <p class="hint">The gateway sends each alert as JSON in an HTTPS POST to this URL. The JSON has the fields event, gateway, object, state, time and text. If the field is empty, the gateway sends no webhook.</p>
     <label for="webhook_trusted_ca">Trusted CA</label>
-    <div class="row narrow"><select id="webhook_trusted_ca" name="webhook_trusted_ca" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">The public CAs</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <div class="row narrow"><select id="webhook_trusted_ca" name="webhook_trusted_ca" data-noseg{{if not $.CanWrite}} disabled{{end}}><option value="">The CAs of the operating system</option>{{$c := .TrustedCA}}{{range $cas}}<option{{if eq . $c}} selected{{end}}>{{.}}</option>{{end}}</select></div>
     <label for="webhook_secret">Secret</label>
-    <input class="narrow" id="webhook_secret" name="webhook_secret" type="password" autocomplete="new-password" value=""{{if not $.CanWrite}} disabled{{end}}>
+    <input class="narrow" id="webhook_secret" name="webhook_secret" type="password" autocomplete="new-password" value="" placeholder="{{if $.Alerts.HasSecret}}unchanged. Type a new one to replace it.{{end}}"{{if not $.CanWrite}} disabled{{end}}>
     <p class="hint">Optional, at least 16 characters. With a secret, each request has the header <code>X-Roswell-Signature-256: sha256=</code> and the HMAC-SHA256 of the body with the secret, in hexadecimal. The receiver can then make sure that the gateway sent it.{{if $.Alerts.HasSecret}} A secret is stored. Leave the field empty to keep it.{{end}}</p>
     {{if $.Alerts.HasSecret}}<label class="check"><input type="checkbox" name="webhook_remove_secret" value="1"{{if not $.CanWrite}} disabled{{end}}><span>Remove the Secret</span></label>{{end}}
   </div>
@@ -80,7 +80,8 @@
   </div>
   </div>
   {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="hint">To send a test alert, save the settings. Then go to Sent Alerts.</p>{{end}}
+  <p class="hint">To send a test alert, save the settings. Then go to Sent Alerts.</p>
+  {{template "savenote"}}{{end}}
 </form>
 <div data-subpanel="sent"{{if ne $sub "sent"}} hidden{{end}}>
 {{if $.CanWrite}}<form method="post" action="/management/alerts?sub=sent" autocomplete="off">

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"roswell-vpn-gateway/internal/localzone"
 )
 
 // System › Maintenance (D374): the Updates tab (the waiting updates, Check
@@ -40,6 +42,7 @@ type updRun struct {
 	Error            string   `json:"error"`
 	Note             string   `json:"note"`
 	Installed        []string `json:"installed"`
+	Removed          []string `json:"removed"`
 	Output           []string `json:"output"`
 	RestartNecessary bool     `json:"restart_necessary"`
 	Restarted        int64    `json:"restarted"`
@@ -97,7 +100,7 @@ func unixTime(unix int64) string {
 	if unix == 0 {
 		return ""
 	}
-	return time.Unix(unix, 0).Local().Format("2006-01-02 15:04")
+	return localzone.In(time.Unix(unix, 0)).Format("2006-01-02 15:04")
 }
 
 type updPeer struct {

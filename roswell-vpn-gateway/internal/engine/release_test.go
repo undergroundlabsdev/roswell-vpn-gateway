@@ -227,7 +227,13 @@ func commitOutput(t *testing.T, c *config.Config, name, dir string, peers map[st
 		ike[in.Label()] = "\n" + conf
 	}
 	section("IKE configuration", sortedMap(ike))
-	return out.String(), "==== time servers (chrony) ====\n" + platform.ChronySources(f.Time), nil
+	timeText := "==== time servers (chrony) ====\n" + platform.ChronySources(f.Time)
+	if f.TimeZone != "" {
+		// The time zone (D389) is printed only where a configuration sets
+		// it, so that the files of earlier releases stay as they were.
+		timeText += "==== time zone ====\n" + f.TimeZone + "\n"
+	}
+	return out.String(), timeText, nil
 }
 
 func sortedMap(m map[string]string) string {

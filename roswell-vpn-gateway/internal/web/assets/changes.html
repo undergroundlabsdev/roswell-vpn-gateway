@@ -3,7 +3,7 @@
   <p class="lead">Changes since the last commit. No change takes effect until you commit.</p></div></div>
 {{template "notes" .}}
 {{if .AskPassword}}<form method="post" action="{{.AskPassword}}" class="card"><input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="password">Password of your account</label>
+  <label for="password">Your password</label>
   <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" autofocus>
   <div class="actions"><button type="submit">Load the revision</button></div></form>{{end}}
 {{if .Pending}}

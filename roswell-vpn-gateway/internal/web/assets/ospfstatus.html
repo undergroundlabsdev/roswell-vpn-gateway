@@ -6,12 +6,13 @@
     <span class="muted small">{{range .Instances}}OSPFv{{.Version}} router ID {{.RouterID}} · {{end}}{{.Full}} of {{len .Neighbors}} neighbors full · what runs now, not the candidate configuration</span></p></div>
   <a class="button small quiet" href="/routing/ospf/status?vr={{$vr}}&amp;tab={{$.Tab}}">Refresh</a></div>
 {{template "notes" $}}
-<nav class="tabs" aria-label="Parts of the OSPF status">
+{{template "vrtabs" $}}
+{{template "ospftabs" $}}
+<nav class="tabs subtabs" aria-label="Parts of the OSPF status">
   <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=neighbors"{{if eq $.Tab "neighbors"}} aria-current="page"{{end}}>Neighbors <span class="count">{{len .Neighbors}}</span></a>
   <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=interfaces"{{if eq $.Tab "interfaces"}} aria-current="page"{{end}}>Interfaces <span class="count">{{len .Interfaces}}</span></a>
   <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=routes"{{if eq $.Tab "routes"}} aria-current="page"{{end}}>Routes <span class="count">{{len .Routes}}</span></a>
   <a href="/routing/ospf/status?vr={{$vr}}&amp;tab=database"{{if eq $.Tab "database"}} aria-current="page"{{end}}>Database <span class="count">{{len .LSAs}}</span></a>
-  <a href="/routing/ospf?vr={{$vr}}">Configuration</a>
 </nav>
 {{if eq $.Tab "neighbors"}}
 <div class="card flush">

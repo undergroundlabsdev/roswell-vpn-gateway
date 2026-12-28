@@ -457,7 +457,8 @@ type OSPF struct {
 	// Options are the further settings of the table in package bgpopt.
 	Options  bgpopt.OSPFSet `yaml:"options,omitempty"`
 	RouterID string         `yaml:"router_id,omitempty"`
-	// Redistribute announces routes of other origins: connected, static, bgp.
+	// Redistribute announces routes of other origins: connected, static,
+	// bgp, kernel.
 	Redistribute []string `yaml:"redistribute,omitempty"`
 	// RedistributeMaps names a route map per origin in Redistribute: only
 	// the routes it accepts are announced.
@@ -510,8 +511,10 @@ type OSPFInterface struct {
 	// Families: ipv4 (OSPFv2), ipv6 (OSPFv3). Blank: ipv4.
 	Families []string `yaml:"address_families,omitempty"`
 	Cost     int      `yaml:"cost,omitempty"`
-	// Passive announces the interface's networks without speaking OSPF on it.
-	Passive bool `yaml:"passive,omitempty"`
+	// Passive: true announces the interface's networks without speaking
+	// OSPF on it; false speaks OSPF on it, whatever the instance's
+	// "Passive by Default" says; not set: as the instance says (D389).
+	Passive *bool `yaml:"passive,omitempty"`
 	// Network is point-to-point or broadcast. Blank: point-to-point on a
 	// Tunnel Interface, broadcast elsewhere.
 	Network string `yaml:"network,omitempty"`
@@ -523,6 +526,16 @@ type OSPFInterface struct {
 	Key       string `yaml:"key,omitempty"`
 	KeyID     int    `yaml:"key_id,omitempty"`    // 1 when not set
 	Algorithm string `yaml:"algorithm,omitempty"` // hmac-sha-256 when not set
+}
+
+// IsPassive reports whether OSPF only announces the networks of the
+// interface and speaks to no neighbor on it: the interface's own setting,
+// or without one the instance's "Passive by Default" (D389).
+func (o *OSPF) IsPassive(oi OSPFInterface) bool {
+	if oi.Passive != nil {
+		return *oi.Passive
+	}
+	return o != nil && bgpopt.Set(o.Options).Bool("passive_default")
 }
 
 // Has reports whether the interface speaks OSPF for the family.
@@ -820,6 +833,20 @@ func (p *BGPPeer) settle(address string, standalone bool) {
 
 // settleBGP brings every BGP instance to the form of D211.
 func (c *Config) settleBGP() {
+	// A route map rule said "add" of its large communities with a yes of
+	// its own; it is one setting of two values now (D390).
+	for i := range c.RouteMaps {
+		for j := range c.RouteMaps[i].Rules {
+			o := bgpopt.Set(c.RouteMaps[i].Rules[j].Options)
+			if !o.Has("set_large_communities_additive") {
+				continue
+			}
+			if o.Bool("set_large_communities_additive") && !o.Has("set_large_communities_mode") {
+				o["set_large_communities_mode"] = "add"
+			}
+			delete(o, "set_large_communities_additive")
+		}
+	}
 	for j := range c.BGPPeerProfiles {
 		c.BGPPeerProfiles[j].settle("", false)
 	}

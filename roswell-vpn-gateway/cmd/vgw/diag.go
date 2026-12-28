@@ -17,20 +17,28 @@ import (
 
 // Troubleshooting from the console (D261).
 
+// diagUsage are the tools of the group Troubleshooting, and logUsage the
+// logs, which the help has in the group Monitoring (D392). The tools and
+// the logs are run by the same code, and each takes --other.
 const diagUsage = `  vgw ping [--instance NAME] [--source ADDRESS] [--count N] [--size N] [--df] ADDRESS|NAME
   vgw traceroute [--instance NAME] [--source ADDRESS] [--icmp] ADDRESS|NAME
   vgw route-lookup [--instance NAME] [--source ADDRESS] ADDRESS|NAME
-                                  NAME: a Virtual Router, an Outside interface, or Management (the default)
+                                  NAME: a Virtual Router, an Outside interface, or Management (the
+                                  default)
   vgw show arp                    shows the ARP and neighbor discovery table
   vgw show counters               shows the interfaces with their packet counters
-  vgw show ike-log VPN [--all] [--lines N] [--contains TEXT]
-                                  shows the IKE log of a VPN Connection. --all: the log of all VPN Connections of its
-                                  Outside interface
+  vgw capture --interface LABEL [--filter TEXT] [--packets N] [--seconds N] [--write FILE]
+`
+
+const logUsage = `  vgw show ike-log VPN [--all] [--lines N] [--contains TEXT]
+                                  shows the IKE log of a VPN Connection. --all: the log of all VPN
+                                  Connections of its Outside interface
   vgw show ike-log --interface OUT-nnnn [--lines N] [--contains TEXT]
                                   shows the IKE log of an Outside interface
-  vgw show audit-log [--lines N] [--contains TEXT]     shows the logins and what admins did (D319)
-  vgw show system-log [--lines N] [--contains TEXT]    shows the log of the services of the gateway
-  vgw capture --interface LABEL [--filter TEXT] [--packets N] [--seconds N] [--write FILE]
+  vgw show audit-log [--lines N] [--contains TEXT]
+                                  shows the logins and what admins did
+  vgw show system-log [--lines N] [--contains TEXT]
+                                  shows the log of the services of the gateway
 `
 
 // diagOptions are the options each tool has, besides --other, which all
@@ -50,17 +58,20 @@ var diagOptions = map[string][]string{
 // instanceName is a routing instance as vgwd knows it, however it was
 // typed: "vr-01" is VR-01, as for "vgw show routes" (D362).
 func instanceName(s string) string {
-	if strings.EqualFold(s, control.DiagManagement) {
-		return control.DiagManagement
-	}
-	return strings.ToUpper(s)
+	// Also as "vgw show ports" prints it: VR-OUT-0001, default (D392).
+	return shownInstance(s)
 }
 
 // diagCmd runs one troubleshooting tool; args[0] names it.
 func diagCmd(args []string) int {
 	bad := func(why string) int {
 		fmt.Fprintln(os.Stderr, "vgw:", why)
-		fmt.Fprint(os.Stderr, "usage:\n"+diagUsage)
+		// The lines of the tools, or of the logs (D392).
+		part := diagUsage
+		if len(args) > 0 && strings.HasSuffix(args[0], "-log") {
+			part = logUsage
+		}
+		fmt.Fprint(os.Stderr, "usage:\n"+part+"For all commands: vgw help\n")
 		return 2
 	}
 	q := &control.DiagRequest{Instance: control.DiagManagement}

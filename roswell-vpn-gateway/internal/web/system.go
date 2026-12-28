@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"strings"
+
+	"roswell-vpn-gateway/internal/localzone"
 )
 
 // System, Management (D174, D176): the gateway's own host name, management
@@ -43,6 +46,8 @@ type systemSet struct {
 	// None and not off is the default: the ntp.org pool (D372).
 	TimeServers   []string `json:"time_servers"`
 	NoTimeServers bool     `json:"no_time_servers"`
+	// None: the zone stays as the system has it (D389).
+	TimeZone string `json:"time_zone"`
 }
 
 type systemData struct {
@@ -66,7 +71,11 @@ type systemData struct {
 		TimeFollows   string   `json:"time_follows"`
 		TimeSources   int      `json:"time_sources"`
 		TimeFromSetup []string `json:"time_from_setup"`
+		// The time zone that the system has (D389).
+		TimeZone string `json:"time_zone"`
 	} `json:"now"`
+	// TimeZones are the zones that the system knows (D389).
+	TimeZones []string `json:"time_zones"`
 	// Interfaces are the gateway's Ethernet interfaces (D177).
 	Interfaces []struct {
 		Device     string   `json:"device"`
@@ -102,6 +111,9 @@ type systemData struct {
 	TimeChoice    string
 	TimeFields    []string
 	TimeFromSetup []string
+	// TimeZoneChoice is the zone that the list shows as selected (D389):
+	// the one set, or without one the zone that the gateway has now.
+	TimeZoneChoice string
 	// The domain name field (D376): the domain set, or else the system's.
 	// FullName is what it makes with the host name. CertNotes say which
 	// web certificate of the PKI does not contain the full name.
@@ -220,6 +232,16 @@ func (s *Server) loadSystem(tok string, p *page, r *http.Request) {
 		// Nothing set, and the earlier setup's servers are in use: shown
 		// as they are, so that Save keeps them.
 		d.TimeChoice, d.TimeFields, d.TimeFromSetup = timeServers, d.Now.TimeFromSetup, d.Now.TimeFromSetup
+	}
+	// The time zone (D389): the one set here; with none set, the zone
+	// that the gateway has, so that a Save changes nothing by itself. A
+	// zone that the list does not hold is added, so that it stays.
+	d.TimeZoneChoice = c.TimeZone
+	if d.TimeZoneChoice == "" && d.Now != nil {
+		d.TimeZoneChoice = d.Now.TimeZone
+	}
+	if d.TimeZoneChoice != "" && !has(d.TimeZones, d.TimeZoneChoice) {
+		d.TimeZones = append(d.TimeZones, d.TimeZoneChoice)
 	}
 	d.TimeFields = append([]string(nil), d.TimeFields...)
 	for len(d.TimeFields) < maxTimeServers {
@@ -520,7 +542,26 @@ func (s *Server) mgmtTimePost(w http.ResponseWriter, r *http.Request) {
 			servers = []string{"pool.ntp.org"}
 		}
 	}
-	s.mgmtSave(w, r, "Management", "mgmt-network", "time",
-		map[string]any{"part": "time", "time_servers": servers, "no_time_servers": off},
+	body := map[string]any{"part": "time", "time_servers": servers, "no_time_servers": off}
+	// The time zone (D389), when the form holds the field: a form of
+	// before does not, and then the zone stays as it is set.
+	if zone, sent := r.PostForm["time_zone"]; sent && len(zone) > 0 {
+		body["time_zone"] = strings.TrimSpace(zone[0])
+	}
+	s.mgmtSave(w, r, "Management", "mgmt-network", "time", body,
 		"The change is saved. It takes effect when you commit.")
+}
+
+// zoneNow names the time zone of this gateway for a hint beside a time of
+// day (D389): ", America/New_York". It names none while the page shows the
+// other member's settings, whose zone this gateway does not know.
+func zoneNow(other any) string {
+	if other != nil && !reflect.ValueOf(other).IsZero() {
+		return ""
+	}
+	name := localzone.Get().String()
+	if name == "" || name == "Local" {
+		return ""
+	}
+	return ", " + name
 }

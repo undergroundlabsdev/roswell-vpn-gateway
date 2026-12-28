@@ -275,6 +275,19 @@ func (e *Engine) Apply(ctx context.Context, c *config.Config, st *localstate.Sta
 		say("the time servers could not be given to chrony: %v", err)
 	}
 
+	// 0c. The time zone (D389), when the configuration names one: none
+	// named leaves the zone as the system has it. As with the time
+	// servers, only a name that validation accepts reaches the system,
+	// and a failure is said and the apply goes on.
+	if s := c.System; s != nil && config.ValidTimeZone(s.TimeZone) {
+		switch changed, err := e.P.ApplyTimeZone(ctx, s.TimeZone); {
+		case err != nil:
+			say("the time zone could not be set: %v", err)
+		case changed:
+			say("time zone: %s", s.TimeZone)
+		}
+	}
+
 	// 1. Routing instances.
 	outsideOf := map[string]platform.Instance{}
 	vrOf := map[string]platform.Instance{}

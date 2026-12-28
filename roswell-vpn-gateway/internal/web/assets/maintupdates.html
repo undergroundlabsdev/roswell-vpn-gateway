@@ -47,7 +47,7 @@
     <h2>Install Updates</h2>
     <p class="note warn">The gateway installs all waiting updates now. An update of strongSwan, OpenSSL or the routing daemon restarts it: tunnels and routing sessions can stop for a short time. The gateway does not restart itself after these updates.{{if .Peer}} In the cluster, {{.Peer.Name}} installs its updates after this gateway is back and its tunnels are up.{{end}}</p>
     <label class="check"><input type="checkbox" name="confirm" value="1" data-seg-yes><span>Install the updates on {{$.Over.OwnName}} now.</span></label>
-    <label for="password">Password of your account</label>
+    <label for="password">Your password</label>
     <input class="narrow" id="password" name="password" type="password" autocomplete="current-password" required>
     <div class="actions"><button type="submit" name="do" value="install">Install Updates</button></div>
   </div>
@@ -67,6 +67,7 @@
     {{if .Error}}<tr><th>Error</th><td><span class="state down">{{.Error}}</span></td></tr>{{end}}
     {{if .Note}}<tr><th>Note</th><td>{{.Note}}</td></tr>{{end}}
     {{if .Installed}}<tr><th>Installed</th><td>{{range .Installed}}<code>{{.}}</code><br>{{end}}</td></tr>{{end}}
+    {{if .Removed}}<tr><th>Removed (old kernels)</th><td>{{range .Removed}}<code>{{.}}</code><br>{{end}}</td></tr>{{end}}
     {{if .TunnelsUp}}<tr><th>Tunnels up again</th><td>{{.When .TunnelsUp}}</td></tr>{{end}}
     {{if .Down}}<tr><th>Not up again</th><td>{{range .Down}}<code>{{.}}</code> {{end}}</td></tr>{{end}}
   </tbody></table>
@@ -99,7 +100,7 @@
     <div class="row narrow"><select id="weekday" name="weekday" data-noseg{{if not $.CanWrite}} disabled{{end}}>{{$d := .Schedule.Weekday}}{{range .Weekdays}}<option{{if eq . $d}} selected{{end}}>{{.}}</option>{{end}}</select></div>
     <label for="time">At</label>
     <input class="narrow" id="time" name="time" type="text" placeholder="03:00" value="{{.Schedule.Time}}"{{if not $.CanWrite}} readonly{{end}}>
-    <p class="hint">Use HH:MM in the time of the gateway. The update window starts at this time and stops 4 hours later. The gateway starts a scheduled update only in the update window.</p>
+    <p class="hint">Use HH:MM in the time zone of the gateway{{zoneNow $.Over.Other}}. The update window starts at this time and stops 4 hours later. The gateway starts a scheduled update only in the update window.</p>
     <fieldset class="bare"><legend>Install</legend>
       <div class="checks">
         <label class="check"><input type="radio" name="install" value="security"{{if not .Schedule.InstallAll}} checked{{end}}{{if not $.CanWrite}} disabled{{end}}><span><strong>Security updates only</strong><br><span class="muted small">The updates from Debian's security repository and from the product's own repository. This is the default.</span></span></label>

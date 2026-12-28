@@ -63,7 +63,7 @@
   {{if .Tunnels}}<div class="scroll"><table>
     <thead><tr><th>Name</th><th>State</th><th>Peer</th><th>Up for</th><th>Received</th><th>Sent</th><th>Details</th></tr></thead>
     <tbody>{{range .Tunnels}}
-      <tr data-find="{{find .}}"{{if .Attn}} class="{{.Attn}}"{{else if eq .State "disabled"}} class="off"{{end}}><td><strong>{{.Name}}</strong> {{tagChips $.Net.Tags .Tags "/vpn"}}{{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}</td>
+      <tr data-find="{{find .}}"{{if .Attn}} class="{{.Attn}}"{{else if eq .State "disabled"}} class="off"{{end}}><td><a href="/vpn/edit?name={{.Name}}"><strong>{{.Name}}</strong></a> {{tagChips $.Net.Tags .Tags "/vpn"}}{{if .Comment}}<div class="muted small">{{.Comment}}</div>{{end}}</td>
         <td><span class="state {{.Class}}">{{.State}}</span></td>
         <td><code>{{.Peer}}</code></td><td class="since">{{.Since}}</td><td class="num">{{.In}}</td><td class="num">{{.Out}}</td>
         <td class="muted small">{{.Detail}}</td></tr>{{end}}
@@ -80,7 +80,7 @@
   {{if .BGP}}<div class="scroll"><table>
     <thead><tr><th>Neighbor</th><th>State</th><th>Virtual Router</th><th>Remote AS</th><th>For</th><th class="num">Routes received</th><th class="num">Routes sent</th></tr></thead>
     <tbody>{{range .BGP}}
-      <tr data-find="{{find .}}"{{if eq .State "disabled"}} class="off"{{end}}><td><code>{{.Address}}</code>{{if .Description}}<div class="muted small">{{.Description}}</div>{{end}}</td>
+      <tr data-find="{{find .}}"{{if eq .State "disabled"}} class="off"{{end}}><td><a href="/routing/bgp/status?vr={{.VirtualRouter}}&amp;neighbor={{.Address}}"><code>{{.Address}}</code></a>{{if .Description}}<div class="muted small">{{.Description}}</div>{{end}}</td>
         <td><span class="state {{.Class}}">{{.State}}</span>{{if and .Detail (ne .State "up")}} <span class="muted small">{{.Detail}}</span>{{end}}</td>
         <td>{{.VirtualRouter}}</td><td>{{.RemoteAS}}</td><td>{{.Since}}</td>
         <td class="num">{{if eq .State "up"}}{{.Received}}{{end}}</td><td class="num">{{if eq .State "up"}}{{.Sent}}{{end}}</td></tr>{{end}}
@@ -96,7 +96,7 @@
     <thead><tr><th>On</th><th>Neighbor</th><th>State</th><th>Virtual Router</th><th>For</th></tr></thead>
     <tbody>{{range .OSPF}}
       <tr data-find="{{find .}}"><td><span class="{{chipOf "chip plain" .Interface}}">{{.Interface}}</span> <span class="muted small">{{.Family}}</span></td>
-        <td>{{if .Neighbor}}<code>{{.Neighbor}}</code>{{else}}<span class="muted">none found</span>{{end}}</td>
+        <td>{{if .Neighbor}}<a href="/routing/ospf/status?vr={{.VirtualRouter}}"><code>{{.Neighbor}}</code></a>{{else}}<span class="muted">none found</span>{{end}}</td>
         <td><span class="state {{.Class}}">{{.State}}</span>{{if and .Detail (ne .Detail "Full")}} <span class="muted small">{{.Detail}}</span>{{end}}</td>
         <td>{{.VirtualRouter}}</td><td>{{.Since}}</td></tr>{{end}}
     </tbody></table></div>
@@ -106,7 +106,7 @@
 
 {{if eq .Tab "bfd"}}
 <div class="card flush">
-  <div class="cardhead"><h2>BFD sessions</h2><a class="button small quiet" href="/routing">Virtual Routers</a></div>
+  <div class="cardhead"><h2>BFD sessions</h2><a class="button small quiet" href="/routing">Manage</a></div>
   {{if .BFD}}<div class="scroll"><table>
     <thead><tr><th>Peer</th><th>State</th><th>On</th><th>Virtual Router</th><th>Watched by</th><th>For</th></tr></thead>
     <tbody>{{range .BFD}}
@@ -125,7 +125,7 @@
   <div class="scroll"><table>
     <thead><tr><th>Interface</th><th>Link</th><th>Label</th><th>Virtual Router</th><th>Addresses</th><th>Comment</th></tr></thead>
     <tbody>{{range .PortList}}
-      <tr data-find="{{find .}}"><td><code>{{.Device}}</code></td>
+      <tr data-find="{{find .}}"><td>{{if $.CanWrite}}<a href="/interfaces/edit?port={{.Device}}"><code>{{.Device}}</code></a>{{else}}<code>{{.Device}}</code>{{end}}</td>
         <td><span class="state {{if .Link}}up{{else}}disabled{{end}}">{{if .Link}}up{{else}}no link{{end}}</span></td>
         <td>{{if .Label}}<span class="{{chipOf "chip" .Label}}">{{.Label}}</span>{{else}}<span class="muted">none</span>{{end}} {{tagChips $.Net.Tags .Tags "/interfaces"}}</td>
         <td>{{.Where}}</td>

@@ -22,7 +22,10 @@ type OSPFStatus struct {
 	Since                    string
 }
 
-type ospfSeen struct{ id, state, since string }
+// ospfSeen is a neighbor as the routing daemon reports it. role is the
+// neighbor's part on the network: DR, Backup or BDR, DROther; "-" or
+// PointToPoint on a link with two ends.
+type ospfSeen struct{ id, state, role, since string }
 
 // collectOSPF finds every neighbor in the routing daemon's report, whatever
 // routing instance it is listed under, keyed by the device it was seen on.
@@ -52,10 +55,14 @@ func collectOSPF(text string) map[string][]ospfSeen {
 			id = str(m, "neighborId")
 		}
 		state := str(m, "converged", "state")
+		word, role, _ := strings.Cut(str(m, "nbrState"), "/") // OSPFv2: Full/DR, 2-Way/DROther, Full/-
 		if state == "" || state == "Down" {
-			state, _, _ = strings.Cut(str(m, "nbrState"), "/")
+			state = word
 		}
-		out[dev] = append(out[dev], ospfSeen{id, state, str(m, "upTime", "duration")})
+		if role == "" {
+			role = str(m, "ifState") // OSPFv3
+		}
+		out[dev] = append(out[dev], ospfSeen{id, state, role, str(m, "upTime", "duration")})
 	}
 	var walk func(v any)
 	walk = func(v any) {
@@ -113,7 +120,7 @@ func (e *Engine) OSPF(ctx context.Context, c *config.Config, st *localstate.Stat
 			dev, _, _ = devices(ctx, e.P, c, st)
 		}
 		for _, oi := range v.OSPF.Interfaces {
-			if oi.Passive || strings.HasPrefix(oi.Interface, "LO-") {
+			if v.OSPF.IsPassive(oi) || strings.HasPrefix(oi.Interface, "LO-") {
 				continue
 			}
 			d := dev[oi.Interface]
@@ -130,13 +137,8 @@ func (e *Engine) OSPF(ctx context.Context, c *config.Config, st *localstate.Stat
 					out = append(out, OSPFStatus{VirtualRouter: v.Name, Interface: oi.Interface, Family: name, State: "down"})
 				}
 				for _, n := range seen {
-					s := OSPFStatus{VirtualRouter: v.Name, Interface: oi.Interface, Family: name, Neighbor: n.id, Detail: n.state, Since: n.since, State: "connecting"}
-					// On a shared network two routers that are neither
-					// the designated one stay at 2-Way with each other,
-					// and that is their finished state.
-					if n.state == "Full" || n.state == "2-Way" || n.state == "Twoway" {
-						s.State = "up"
-					}
+					s := OSPFStatus{VirtualRouter: v.Name, Interface: oi.Interface, Family: name, Neighbor: n.id, Since: n.since}
+					s.State, s.Detail = ospfNeighborState(n.state, n.role)
 					out = append(out, s)
 				}
 			}

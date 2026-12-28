@@ -49,6 +49,8 @@ type systemJSON struct {
 	// pool.
 	TimeServers   []string `json:"time_servers"`
 	NoTimeServers bool     `json:"no_time_servers"`
+	// TimeZone (D389): none leaves the zone as the system has it.
+	TimeZone string `json:"time_zone"`
 }
 
 func systemOut(s *config.System) systemJSON {
@@ -60,6 +62,7 @@ func systemOut(s *config.System) systemJSON {
 	out.Domain, out.NoDomain = s.Domain, s.NoDomain
 	out.DNSServers, out.DNSSearch = list(s.DNSServers), list(s.DNSSearch)
 	out.TimeServers, out.NoTimeServers = list(s.TimeServers), s.NoTimeServers
+	out.TimeZone = s.TimeZone
 	for _, r := range s.StaticRoutes {
 		out.StaticRoutes = append(out.StaticRoutes, systemRouteJSON{Destination: r.Destination, Gateway: r.Gateway, Comment: r.Comment})
 	}
@@ -88,10 +91,19 @@ func (s *Server) systemGet(w http.ResponseWriter, _ *http.Request, sess *session
 		other = s.editing(sess, ov.Overview.Members) != nil
 	}
 	out["other"], out["clustered"] = other, clustered
+	// The time zones that this system knows (D389), for the list of the
+	// Date and Time tab: the other member has the same ones.
+	zones := []string{}
+	now, err := s.Backend(control.Request{Op: control.OpSystem})
+	if err == nil && now.System != nil {
+		zones = list(now.System.TimeZones)
+		now.System.TimeZones = nil
+	}
+	out["time_zones"] = zones
 	if !other {
 		// What the system has: shown beside the fields, and what the
 		// fields start from before anything was set here.
-		if now, err := s.Backend(control.Request{Op: control.OpSystem}); err == nil && now.System != nil {
+		if err == nil && now.System != nil {
 			out["now"] = now.System
 		}
 		// Every Ethernet interface of this gateway, for the Interfaces
@@ -196,6 +208,9 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 		// sends none.
 		Domain   *string `json:"domain"`
 		NoDomain *bool   `json:"no_domain"`
+		// For the part "time" (D389): a request without this key keeps the
+		// time zone as it is set.
+		TimeZone *string `json:"time_zone"`
 		systemJSON
 	}
 	if !read(w, r, &in) {
@@ -297,6 +312,9 @@ func (s *Server) systemPut(w http.ResponseWriter, r *http.Request, sess *session
 			for _, v := range trimAll(in.TimeServers) {
 				sys.TimeServers = append(sys.TimeServers, strings.ToLower(v))
 			}
+		}
+		if in.TimeZone != nil {
+			sys.TimeZone = strings.TrimSpace(*in.TimeZone)
 		}
 	default:
 		fail(w, http.StatusBadRequest, "bad_request", "give the part to set: interface, routes, names or time")

@@ -109,7 +109,7 @@ func TestUsersList(t *testing.T) {
 			t.Errorf("the list has %q", not)
 		}
 	}
-	add := formFrom(t, page, "<summary>Add a user</summary>")
+	add := formFrom(t, page, `<summary class="addbutton">Add User</summary>`)
 	for _, want := range []string{`action="/users"`, `name="name"`, `<select name="role">`, `name="password"`, `name="own_password"`, `value="create">Add account</button>`} {
 		if !strings.Contains(add, want) {
 			t.Errorf("Add a user: no %q", want)
@@ -218,7 +218,7 @@ func TestUserPage(t *testing.T) {
 		t.Errorf("%s\n%s", api.gone, body)
 	}
 	// Delete: back to the list, which says so.
-	w = b.do("POST", "/users/edit?name=bob", url.Values{"csrf": {csrf}, "action": {"delete"}}, own)
+	w = b.do("POST", "/users/edit?name=bob", url.Values{"csrf": {csrf}, "action": {"delete"}, "sure": {"1"}}, own)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/users?done=deleted" || !strings.Contains(api.gone, `"action":"delete"`) || !strings.Contains(api.gone, `"name":"bob"`) {
 		t.Errorf("delete: %d %s %s", w.Code, w.Header().Get("Location"), api.gone)
 	}

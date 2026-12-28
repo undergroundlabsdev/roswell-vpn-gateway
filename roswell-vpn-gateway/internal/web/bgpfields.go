@@ -22,8 +22,52 @@ import (
 // more is added to the heading of each box (the family, on a page that
 // shows both).
 func optFields(scope, tab string, set bgpopt.Set, prefix, more string, d *netData, vr string) template.HTML {
+	return optFieldsFrom(scope, tab, set, prefix, more, d, vr, nil)
+}
+
+// optFieldsFrom is optFields for a neighbor that uses a peer profile
+// (D393): a field that the neighbor leaves empty shows the value that it
+// gets from the profile, not the routing daemon's default. prof is nil for
+// a neighbor with no peer profile, and for every other object.
+func optFieldsFrom(scope, tab string, set bgpopt.Set, prefix, more string, d *netData, vr string, prof *netPeerProfile) template.HTML {
 	var b strings.Builder
 	esc := html.EscapeString
+	// from is the value of a setting in the peer profile, as an empty
+	// field shows it; empty when the profile does not set it.
+	from := func(o *bgpopt.Opt) string {
+		if prof == nil {
+			return ""
+		}
+		var ps bgpopt.Set
+		switch {
+		case scope == string(bgpopt.ScopePeer):
+			ps = prof.Options
+		case prefix == "v6.":
+			ps = prof.IPv6
+		default:
+			ps = prof.IPv4
+		}
+		if !ps.Has(o.Key) {
+			return ""
+		}
+		v := ps.Show(o.Key)
+		switch o.Kind {
+		case bgpopt.Bool:
+			v = "Enabled"
+		case bgpopt.Tri:
+			v = map[string]string{"on": "Enabled", "off": "Disabled"}[ps.Tri(o.Key)]
+		case bgpopt.Enum:
+			for _, c := range o.Choices {
+				if c.Value == v {
+					v = c.Label
+				}
+			}
+		}
+		if v == "" {
+			return ""
+		}
+		return "from " + prof.Name + ": " + v
+	}
 	section, open := "", false
 	for _, o := range bgpopt.Options(bgpopt.Scope(scope)) {
 		if o.Tab != tab || o.Hidden {
@@ -77,6 +121,9 @@ func optFields(scope, tab string, set bgpopt.Set, prefix, more string, d *netDat
 				}
 			}
 			b.WriteString(`<label for="` + id + `">` + esc(o.Label) + `</label><div class="row narrow"><select id="` + id + `" name="` + esc(name) + `"` + seg + `>`)
+			if f := from(o); f != "" {
+				empty = f
+			}
 			b.WriteString(`<option value="">` + esc(empty) + `</option>`)
 			cur := set.Show(o.Key)
 			if o.Kind == bgpopt.Tri {
@@ -102,6 +149,11 @@ func optFields(scope, tab string, set bgpopt.Set, prefix, more string, d *netDat
 				checked = " checked"
 			}
 			b.WriteString(`<label class="check"><input type="checkbox" name="` + esc(name) + `" value="1"` + checked + `><span>` + esc(o.Label) + "</span></label>\n")
+			// A setting of this kind is on when the neighbor or its peer
+			// profile switches it on.
+			if f := from(o); f != "" && checked == "" {
+				b.WriteString(`<p class="hint">` + esc("This setting is on for this neighbor: the peer profile "+prof.Name+" enables it.") + "</p>\n")
+			}
 		case bgpopt.Tri:
 			choose("Default", []string{"on", "off"}, []string{"Enabled", "Disabled"})
 		case bgpopt.Enum:
@@ -168,8 +220,12 @@ func optFields(scope, tab string, set bgpopt.Set, prefix, more string, d *netDat
 			if o.Kind == bgpopt.Int {
 				mode = ` inputmode="numeric"`
 			}
+			empty := o.Empty
+			if f := from(o); f != "" {
+				empty = f
+			}
 			b.WriteString(`<label for="` + id + `">` + esc(o.Label) + `</label><input class="narrow" id="` + id + `" name="` + esc(name) + `" type="text" spellcheck="false"` + mode +
-				` placeholder="` + esc(o.Empty) + `" value="` + esc(set.Show(o.Key)) + `">` + "\n")
+				` placeholder="` + esc(empty) + `" value="` + esc(set.Show(o.Key)) + `">` + "\n")
 		}
 		hint()
 		if o.When != "" {
@@ -283,6 +339,20 @@ func (d *netData) peerProfile(name string) *netPeerProfile {
 
 // Maps returns the route maps of a neighbor in one direction ("in",
 // "out"), over both families and with those of its peer profile.
+// PeerProfile returns the peer profile with a name, for the page of a
+// neighbor; nil when the neighbor has none.
+func (d *netData) PeerProfile(name string) *netPeerProfile { return d.peerProfile(name) }
+
+// BFDOn reports whether BFD is on for a neighbor: by its own setting or by
+// its peer profile's (D393). The Neighbors list marks it.
+func (d *netData) BFDOn(n netNeighbor) bool {
+	if n.BFD {
+		return true
+	}
+	g := d.peerProfile(n.Profile)
+	return g != nil && g.BFD
+}
+
 func (d *netData) Maps(n netNeighbor, dir string) []string {
 	var out []string
 	add := func(p *netPeer) {
@@ -346,4 +416,48 @@ func (e netEntry) Flags(scope string) string {
 		}
 	}
 	return strings.Join(out, " · ")
+}
+
+// BFD is one field on the pages (D393): off, on with the default timers,
+// or on with a BFD profile. In the configuration it is the pair of before:
+// the switch, and the profile among the further settings.
+
+// bfdChoice is that pair as the field has it.
+func bfdChoice(on bool, set bgpopt.Set) string {
+	switch p := set.Str("bfd_profile"); {
+	case !on:
+		return "off"
+	case p != "":
+		return "profile:" + p
+	}
+	return "on"
+}
+
+// BFDChoice is what the field BFD of a BGP neighbor or peer profile shows.
+func (p netPeer) BFDChoice() string { return bfdChoice(p.BFD, p.Options) }
+
+// BFDChoice is what the field BFD of an OSPF interface shows.
+func (o netOSPFIface) BFDChoice() string { return bfdChoice(o.BFD, o.Options) }
+
+// readBFD reads the field BFD of a form into the switch and the profile.
+// A form of before D393 had a box and the profile as a setting of its own.
+func readBFD(r *http.Request, set bgpopt.Set) (bool, bgpopt.Set) {
+	if set == nil {
+		set = bgpopt.Set{}
+	}
+	delete(set, "bfd_profile")
+	choice, sent := r.PostForm["bfd_choice"]
+	switch {
+	case !sent:
+		if p := strings.TrimSpace(r.PostFormValue("o.bfd_profile")); p != "" {
+			set["bfd_profile"] = p
+		}
+		return r.PostFormValue("bfd") != "", set
+	case len(choice) > 0 && choice[0] == "on":
+		return true, set
+	case len(choice) > 0 && strings.HasPrefix(choice[0], "profile:"):
+		set["bfd_profile"] = strings.TrimPrefix(choice[0], "profile:")
+		return true, set
+	}
+	return false, set
 }

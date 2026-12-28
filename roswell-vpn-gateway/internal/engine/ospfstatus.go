@@ -49,6 +49,27 @@ func (e *Engine) OSPFStatus(ctx context.Context, c *config.Config, vr string) (*
 	}
 	ospf2(out, ask)
 	ospf3(out, ask)
+	// The type of an area, in the words of the area's form (D390). The
+	// configuration says it where it has the area: the routing daemon's
+	// report does not name a stub area that takes summaries.
+	for i := range out.Areas {
+		for _, a := range v.OSPF.Areas {
+			id, ok := a.ID()
+			if !ok || id != out.Areas[i].Area || id == "0.0.0.0" {
+				continue
+			}
+			switch {
+			case a.Type == config.AreaStub && a.NoSummary:
+				out.Areas[i].Kind = "Totally stubby"
+			case a.Type == config.AreaStub:
+				out.Areas[i].Kind = "Stub"
+			case a.Type == config.AreaNSSA && a.NoSummary:
+				out.Areas[i].Kind = "Totally NSSA"
+			case a.Type == config.AreaNSSA:
+				out.Areas[i].Kind = "NSSA"
+			}
+		}
+	}
 	sort.SliceStable(out.Neighbors, func(i, j int) bool {
 		a, b := out.Neighbors[i], out.Neighbors[j]
 		if a.Interface != b.Interface {
@@ -73,16 +94,29 @@ func (e *Engine) OSPFStatus(ctx context.Context, c *config.Config, vr string) (*
 	return out, nil
 }
 
-// ospfState puts the routing daemon's word for a neighbor's state into
-// one of the gateway's three.
-func ospfState(word string) string {
+// ospfNeighborState puts the routing daemon's word for a neighbor's state
+// into one of the gateway's three, and gives the word to show. Every report
+// of OSPF neighbors uses it, so that one neighbor has one state (D389).
+// role is the neighbor's part on the network: DR, Backup or BDR, DROther;
+// "-" or PointToPoint on a link with two ends.
+//
+// On a shared network two routers that are neither the designated router
+// nor its backup stay at 2-Way with each other, and that is their final
+// state. With any other neighbor, and on a link with two ends, 2-Way is a
+// neighbor that does not go on to Full.
+func ospfNeighborState(word, role string) (state, detail string) {
+	if word == "Twoway" { // OSPFv3's word
+		word = "2-Way"
+	}
 	switch {
 	case strings.HasPrefix(word, "Full"):
-		return "up"
+		return "up", word
 	case word == "" || strings.HasPrefix(word, "Down"):
-		return "down"
+		return "down", word
+	case word == "2-Way" && role == "DROther":
+		return "up", word
 	}
-	return "connecting"
+	return "connecting", word
 }
 
 type ospfBFD struct {
@@ -106,8 +140,9 @@ func ospf2(out *control.OSPFStatus, ask func(bool, string, any) bool) {
 		External int    `json:"lsaExternalCounter"`
 		Areas    map[string]struct {
 			Backbone   bool   `json:"backbone"`
-			Stub       bool   `json:"stubNoSummary"`
+			StubOnly   bool   `json:"stubNoSummary"` // the report names a stub area only when it takes no summaries
 			NSSA       bool   `json:"nssa"`
+			NSSAOnly   bool   `json:"nssaNoSummary"`
 			Interfaces int    `json:"areaIfTotalCounter"`
 			Full       int    `json:"nbrFullAdjacentCounter"`
 			LSAs       int    `json:"lsaNumber"`
@@ -121,14 +156,16 @@ func ospf2(out *control.OSPFStatus, ask func(bool, string, any) bool) {
 	out.Instances = append(out.Instances, control.OSPFInstance{Version: 2, RouterID: top.RouterID, SPFAgo: span(top.SPFMs / 1000), ASBR: top.ASBR != "", External: top.External})
 	for _, name := range sortedKeys(top.Areas) {
 		a := top.Areas[name]
-		kind := "normal"
+		kind := "Normal"
 		switch {
 		case a.Backbone:
-			kind = "backbone"
+			kind = "Backbone"
+		case a.NSSA && a.NSSAOnly:
+			kind = "Totally NSSA"
 		case a.NSSA:
 			kind = "NSSA"
-		case a.Stub:
-			kind = "stub"
+		case a.StubOnly:
+			kind = "Totally stubby"
 		}
 		out.Areas = append(out.Areas, control.OSPFAreaStatus{Version: 2, Area: name, Kind: kind, Interfaces: a.Interfaces, Full: a.Full, LSAs: a.LSAs, SPFRuns: a.SPF})
 	}
@@ -149,8 +186,11 @@ func ospf2(out *control.OSPFStatus, ask func(bool, string, any) bool) {
 	if ask(false, platform.OSPFNeighbor, &nb) {
 		for _, id := range sortedKeys(nb.Neighbors) {
 			for _, n := range nb.Neighbors[id] {
-				word, _, _ := strings.Cut(n.State, "/")
-				out.Neighbors = append(out.Neighbors, control.OSPFPeer{Version: 2, RouterID: id, Address: n.Address, Interface: n.Interface, Area: n.Area, State: ospfState(n.State), Detail: word,
+				// The word after the slash is the neighbor's part on the
+				// network, or "-" on a link with two ends.
+				word, role, _ := strings.Cut(n.State, "/")
+				state, word := ospfNeighborState(word, role)
+				out.Neighbors = append(out.Neighbors, control.OSPFPeer{Version: 2, RouterID: id, Address: n.Address, Interface: n.Interface, Area: n.Area, State: state, Detail: word,
 					Role: n.Role, Priority: n.Priority, DeadIn: n.DeadMs / 1000, Since: span(n.SinceMs / 1000), Changes: n.Changes, BFD: n.BFD.text()})
 			}
 		}
@@ -307,10 +347,11 @@ func ospf3(out *control.OSPFStatus, ask func(bool, string, any) bool) {
 	}
 	if ask(true, platform.OSPFNeighbor, &nb) {
 		for _, n := range nb.Neighbors {
-			if ospfState(n.State) == "up" {
+			if strings.HasPrefix(n.State, "Full") {
 				full[n.Interface]++
 			}
-			out.Neighbors = append(out.Neighbors, control.OSPFPeer{Version: 3, RouterID: n.ID, Interface: n.Interface, Area: n.Area, State: ospfState(n.State), Detail: n.State, Role: n.IfState,
+			state, word := ospfNeighborState(n.State, n.IfState)
+			out.Neighbors = append(out.Neighbors, control.OSPFPeer{Version: 3, RouterID: n.ID, Interface: n.Interface, Area: n.Area, State: state, Detail: word, Role: n.IfState,
 				Priority: n.Priority, Since: n.Duration})
 		}
 	}
@@ -356,14 +397,14 @@ func ospf3(out *control.OSPFStatus, ask func(bool, string, any) bool) {
 	}
 	for _, name := range sortedKeys(top.Areas) {
 		a := top.Areas[name]
-		kind := "normal"
+		kind := "Normal"
 		switch {
 		case name == "0.0.0.0":
-			kind = "backbone"
+			kind = "Backbone"
 		case a.NSSA:
 			kind = "NSSA"
 		case a.Stub:
-			kind = "stub"
+			kind = "Stub"
 		}
 		out.Areas = append(out.Areas, control.OSPFAreaStatus{Version: 3, Area: name, Kind: kind, Interfaces: len(a.Interfaces), Full: areaFull[name], LSAs: a.LSAs})
 	}

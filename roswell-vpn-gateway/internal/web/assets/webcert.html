@@ -21,7 +21,8 @@
     <p class="hint">Optional. The gateway shows a certificate with an ML-DSA key to each browser or program that supports ML-DSA. It does this also if the browser or program does not trust the CA of the certificate. OpenSSL 3.5 (and thus curl) offers ML-DSA by default. Chrome 150 and later can offer it. Firefox 162 offers it with <code>security.tls.enable_mldsa</code>. <strong>Before you select a certificate here, install the ML-DSA CA on the computers of the admins.</strong> If you do not, they get a certificate error. Browsers without ML-DSA get the certificate above.</p>
   </fieldset>
   <p class="muted">You select these certificates for this gateway only. In a cluster, each member has its own certificates. If a CA above a certificate has an ECDSA P-256 key, the page shows a warning. From 2027-03-15, Chrome and Edge plan to not trust these CA keys.</p>
-  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>{{end}}
+  {{if $.CanWrite}}<div class="actions"><button type="submit">Save</button></div>
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{template "bottom" .}}

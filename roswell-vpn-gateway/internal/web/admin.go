@@ -6,6 +6,8 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -81,6 +83,43 @@ type accountRow struct {
 // for it (D363); What says it in words.
 type again struct{ Action, Name, Role, What string }
 
+// confirmAsk is the question before an act that occurs at once and cannot
+// be undone (D391): the page shows it in place of doing the act, with what
+// will occur, a box to select and the red button.
+type confirmAsk struct {
+	Path, Action, Title, Text, Box, Button, Back string
+	// Fields are the values of the form that asked, sent again with the answer.
+	Fields []confirmField
+}
+
+type confirmField struct{ Name, Value string }
+
+// sure reports whether the admin selected the box of the question. If not,
+// it puts the question on the page: the caller then shows the page and
+// does nothing.
+func sure(r *http.Request, p *page, ask confirmAsk) bool {
+	if r.PostFormValue("sure") != "" {
+		return true
+	}
+	if r.PostFormValue("asked") != "" {
+		p.Error = "Select the box to confirm. Then select the button again."
+	}
+	var names []string
+	for k := range r.PostForm {
+		if k != "csrf" && k != "sure" && k != "asked" && k != "action" {
+			names = append(names, k)
+		}
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		for _, v := range r.PostForm[k] {
+			ask.Fields = append(ask.Fields, confirmField{k, v})
+		}
+	}
+	p.Confirm = &ask
+	return false
+}
+
 // newKey is the form that adds an SSH key, as it was sent.
 type newKey struct{ Account, Key, Name string }
 
@@ -149,6 +188,23 @@ func (s *Server) pkiPost(w http.ResponseWriter, r *http.Request) {
 	name := f("name")
 	if action == "revoke" {
 		name = f("serial")
+	}
+	// A deletion and a revocation cannot be undone: they ask first (D391).
+	if action == "delete" || action == "revoke" {
+		ask := confirmAsk{Path: r.URL.Path, Back: r.URL.Path, Action: action, Title: "Delete " + name, Box: "Delete " + name, Button: "Delete",
+			Text: "The gateway deletes " + name + ". If a key is with it, the gateway deletes the key too. You cannot undo this."}
+		if action == "revoke" {
+			ask.Title, ask.Box, ask.Button = "Revoke certificate "+name+" of "+f("ca"), "Revoke this certificate", "Revoke"
+			ask.Text = "From now on, the gateway refuses a peer that shows this certificate, and closes the tunnels that use it. You cannot make a revoked certificate valid again."
+		}
+		if !sure(r, &p, ask) {
+			if view == "cas" && action == "revoke" {
+				p.ShownCA = f("ca")
+			}
+			s.fillPKI(tok, &p)
+			s.render(w, http.StatusOK, "pki.html", p)
+			return
+		}
 	}
 	body := map[string]any{"action": action, "kind": kind, "name": name, "ca": f("ca"), "cn": f("cn"),
 		"sans": lines(r.PostFormValue("sans")), "pem": r.PostFormValue("pem"), "key_pem": r.PostFormValue("key_pem")}
@@ -326,6 +382,14 @@ func (s *Server) accountPost(w http.ResponseWriter, r *http.Request, name string
 	}
 	f := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	action := f("action")
+	// The deletion of an account cannot be undone: it asks first (D391).
+	if action == "delete" && !sure(r, &p, confirmAsk{Path: "/users/edit?name=" + url.QueryEscape(name), Back: "/users/edit?name=" + url.QueryEscape(name), Action: "delete",
+		Title: "Delete the account " + name, Box: "Delete the account " + name, Button: "Delete the account",
+		Text: "The account and its SSH keys are removed. Its sessions and its open SSH sessions stop. You cannot undo this."}) {
+		p.Sub = "general"
+		s.showUser(w, tok, p, name)
+		return
+	}
 	var ans apiError
 	status, err := s.API.Do("POST", "/api/v1/accounts", tok, map[string]string{
 		"action": action, "name": name, "role": f("role"), "password": r.PostFormValue("password"), "own_password": r.PostFormValue("own_password")}, &ans)

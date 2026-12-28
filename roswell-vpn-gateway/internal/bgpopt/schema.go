@@ -187,6 +187,12 @@ func (o Opt) hidden() Opt { o.Hidden = true; return o }
 // it another, or the only one.
 func (o Opt) both() Opt          { o.FRR6, o.Lines6 = o.FRR, o.Lines; return o }
 func (o Opt) v6(line string) Opt { o.FRR6 = line; return o }
+
+// v6lines gives a setting of OSPF its own lines for OSPFv3.
+func (o Opt) v6lines(f func(Set, func(kind, value string) string) []string) Opt {
+	o.Lines6 = f
+	return o
+}
 func (o Opt) by(f func(s Set, name func(kind, value string) string) []string) Opt {
 	o.Lines, o.FRR = f, ""
 	return o

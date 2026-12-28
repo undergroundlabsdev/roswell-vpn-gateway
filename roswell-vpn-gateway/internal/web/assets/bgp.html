@@ -1,3 +1,12 @@
+{{define "bgptabs"}}{{$vr := .VR.Name}}{{$cur := .Tab}}{{if .BGPStatus}}{{$cur = "status"}}{{end}}
+<nav class="tabs subtabs" aria-label="Parts of BGP">
+  <a href="/routing/bgp/status?vr={{$vr}}"{{if eq $cur "status"}} aria-current="page"{{end}}>Status</a>
+  {{with .VR.BGP}}<a href="/routing/bgp?vr={{$vr}}&amp;tab=neighbors"{{if eq $cur "neighbors"}} aria-current="page"{{end}}>Neighbors{{if .Neighbors}} <span class="count">{{len .Neighbors}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks"{{if eq $cur "networks"}} aria-current="page"{{end}}>Network{{if or .Networks .Aggregates}} <span class="count">{{len .Networks | printf "%d"}}{{if .Aggregates}}+{{len .Aggregates}}{{end}}</span>{{end}}</a>
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=redistribution"{{if eq $cur "redistribution"}} aria-current="page"{{end}}>Redistribution{{if .Redistribute}} <span class="count">{{len .Redistribute}}</span>{{end}}</a>{{end}}
+  <a href="/routing/bgp?vr={{$vr}}&amp;tab=settings"{{if eq $cur "settings"}} aria-current="page"{{end}}>Settings</a>
+</nav>
+{{end}}
 {{template "top" .}}
 {{with .BGPForm}}{{$vr := $.VR.Name}}
 <div class="pagehead"><div class="titles"><p class="crumb"><a href="/routing">Virtual Routers</a> › <a href="/routing/vr?name={{$vr}}">{{$vr}}</a> ›</p>
@@ -5,13 +14,9 @@
   <p class="lead">{{if .Enabled}}<span class="state up">enabled</span>{{else}}<span class="state disabled">disabled</span>{{end}}
     <span class="muted small">{{if .ASN}}AS {{.ASN}}{{else}}no AS number yet{{end}}{{if .RouterID}} · router ID {{.RouterID}}{{end}}</span></p></div></div>
 {{template "notes" $}}
-<nav class="tabs" aria-label="Parts of BGP">
-  <a href="/routing/bgp?vr={{$vr}}&amp;tab=neighbors"{{if eq $.Tab "neighbors"}} aria-current="page"{{end}}>Neighbors{{if .Neighbors}} <span class="count">{{len .Neighbors}}</span>{{end}}</a>
-  <a href="/routing/bgp?vr={{$vr}}&amp;tab=networks"{{if eq $.Tab "networks"}} aria-current="page"{{end}}>Network{{if or .Networks .Aggregates}} <span class="count">{{len .Networks | printf "%d"}}{{if .Aggregates}}+{{len .Aggregates}}{{end}}</span>{{end}}</a>
-  <a href="/routing/bgp?vr={{$vr}}&amp;tab=redistribution"{{if eq $.Tab "redistribution"}} aria-current="page"{{end}}>Redistribution{{if .Redistribute}} <span class="count">{{len .Redistribute}}</span>{{end}}</a>
-  <a href="/routing/bgp?vr={{$vr}}&amp;tab=settings"{{if eq $.Tab "settings"}} aria-current="page"{{end}}>Settings</a>
-  <a href="/routing/bgp/status?vr={{$vr}}">Status</a>
-</nav>
+{{template "vrtabs" $}}
+{{template "bgptabs" $}}
+{{template "othermember" ($.OtherMember $.VR "bgp")}}
 
 {{if eq $.Tab "neighbors"}}
 {{if $.CanWrite}}<form method="post" action="/routing/bgp">
@@ -27,10 +32,10 @@
     <thead><tr><th>Neighbor</th><th>Peer profile</th><th>State</th><th>Remote AS</th><th>Route map in</th><th>Route map out</th><th class="num" title="Prefixes received and accepted">PfxRcd</th><th class="num" title="Prefixes sent">PfxSnt</th><th></th></tr></thead>
     <tbody>
     {{range $i, $n := .Neighbors}}
-      <tr{{if not $n.Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing/bgp/neighbor?vr={{$vr}}&amp;index={{$i}}"><strong><code>{{$n.ID}}</code></strong></a>{{else}}<code>{{$n.ID}}</code>{{end}}{{if $n.BFD}} <span class="chip plain">BFD</span>{{end}}{{if $n.Password}} <span class="chip plain">password</span>{{end}}
+      <tr{{if not $n.Enabled}} class="off"{{end}}><td>{{if $.CanWrite}}<a href="/routing/bgp/neighbor?vr={{$vr}}&amp;index={{$i}}"><strong><code>{{$n.ID}}</code></strong></a>{{else}}<code>{{$n.ID}}</code>{{end}}{{if $.Net.BFDOn $n}} <span class="chip plain">BFD</span>{{end}}{{if $n.Password}} <span class="chip plain">password</span>{{end}}
           {{if $n.Description}}<div class="muted small">{{$n.Description}}</div>{{end}}</td>
         <td>{{if $n.Profile}}<a class="chip plain" href="/routing-profiles/bgp-peer-profile?name={{$n.Profile}}">{{$n.Profile}}</a>{{end}}</td>
-        <td><span class="state {{$n.Class}}">{{$n.State}}</span>{{if $n.Since}} <span class="muted small">{{$n.Since}}</span>{{end}}</td>
+        <td><span class="state {{$n.Class}}">{{$n.State}}</span>{{if and $n.Detail (ne $n.State "up")}} <span class="muted small">{{$n.Detail}}</span>{{end}}{{if $n.Since}} <span class="muted small">{{$n.Since}}</span>{{end}}</td>
         <td>{{$.Net.AS $n}}</td>
         <td>{{range $.Net.Maps $n "in"}}<span class="chip plain">{{.}}</span> {{else}}<span class="muted">none</span>{{end}}</td>
         <td>{{range $.Net.Maps $n "out"}}<span class="chip plain">{{.}}</span> {{else}}<span class="muted">none</span>{{end}}</td>
@@ -135,7 +140,7 @@
     {{if not $.Net.RouteMaps}}<p class="hint">No route map exists yet. To make a route map, go to Routing Profiles, <a href="/routing-profiles/route-maps">Route Maps</a>.</p>{{end}}
   </fieldset>
   {{if $.CanWrite}}<div class="actions"><button type="submit" name="action" value="save">Save</button></div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 
@@ -162,7 +167,7 @@
     <p class="hint">The AS numbers for private use are 64512 to 65534 and 4200000000 to 4294967294.</p>
     <label for="rid">Router ID</label>
     <input class="narrow" id="rid" name="router_id" type="text" spellcheck="false" placeholder="selected automatically" value="{{.RouterID}}">
-    <p class="hint">Use the IPv4 address format. Usually, this is a loopback address.</p>
+    <p class="hint">If this is empty, the routing daemon selects the router ID. Type the router ID in the format of an IPv4 address. Usually, it is a loopback address.</p>
   </fieldset>
 {{opts "instance" "general" .Options "o." "" $.Net $vr}}
   </div>
@@ -173,7 +178,7 @@
     <input class="narrow" id="ka" name="keepalive" type="text" inputmode="numeric" placeholder="60" value="{{if .Keepalive}}{{.Keepalive}}{{end}}">
     <label for="hold">Hold Time</label>
     <input class="narrow" id="hold" name="hold" type="text" inputmode="numeric" placeholder="180" value="{{if .Hold}}{{.Hold}}{{end}}">
-    <p class="hint">If a session gets no message for the hold time, BGP stops the session. The hold time must be at least three times the keepalive. Set the two values or no value.</p>
+    <p class="hint">If a session gets no message for the hold time, BGP stops the session. The hold time must be at least three times the keepalive. Set the two values or no value. Range of the hold time: 3 to 65535.</p>
   </fieldset>
 {{opts "instance" "timers" .Options "o." "" $.Net $vr}}
   </div>
@@ -188,10 +193,10 @@
     <p class="hint">A helper continues to forward traffic on the routes of a neighbor while the BGP of that neighbor restarts (RFC 4724). A restarter asks its neighbors to do the same for it.</p>
     <label for="rt">Restart Time</label>
     <input class="narrow" id="rt" name="restart_time" type="text" inputmode="numeric" placeholder="120" value="{{if .RestartTime}}{{.RestartTime}}{{end}}">
-    <p class="hint">The time in seconds that the gateway advertises to neighbors. The neighbors wait this time for this gateway to connect again.</p>
+    <p class="hint">The time in seconds that the gateway advertises to neighbors. The neighbors wait this time for this gateway to connect again. Range: 1 to 4095.</p>
     <label for="st">Stale Path Time</label>
     <input class="narrow" id="st" name="stale_path_time" type="text" inputmode="numeric" placeholder="360" value="{{if .StalePathTime}}{{.StalePathTime}}{{end}}">
-    <p class="hint">The time in seconds that the gateway keeps the stale routes of a neighbor that restarts.</p>
+    <p class="hint">The time in seconds that the gateway keeps the stale routes of a neighbor that restarts. Range: 1 to 4095.</p>
   </fieldset>
 {{opts "instance" "restart" .Options "o." "" $.Net $vr}}
   </div>
@@ -229,7 +234,7 @@
     <button type="submit" name="action" value="save">Save</button>
     {{if not $.BGPNew}}<button class="danger right" type="submit" name="action" value="remove" formnovalidate>Remove BGP</button>{{end}}
   </div>
-  <p class="muted small gap-top">Saved changes go into the candidate configuration. They take effect when you commit.</p>{{end}}
+  {{template "savenote"}}{{end}}
 </form>
 {{end}}
 {{end}}
